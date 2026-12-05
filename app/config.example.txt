@@ -1,0 +1,16 @@
+# Konfiguracja stanowiska.
+# Skopiuj ten plik jako config.txt i wpisz wartości dla swojego komputera.
+# config.txt nie trafia do repo.
+
+# ID oddziału, w którym działa to stanowisko
+oddzial=ZAKOPANE
+
+# Port czytnika NFC: auto = wykrywany sam po identyfikatorze USB (zalecane).
+# Można też wpisać port na sztywno, np. /dev/cu.usbmodem3101 albo COM5.
+port_czytnika=auto
+
+# Adres serwera Supabase
+serwer_url=https://TWOJ-PROJEKT.supabase.co
+
+# Plik z kluczem do serwera (wzór: secrets.example.txt)
+plik_klucza=secrets.txt
