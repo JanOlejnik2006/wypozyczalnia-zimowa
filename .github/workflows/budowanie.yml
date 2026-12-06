@@ -1,4 +1,4 @@
-# Budowanie aplikacji na Linuksie, Windowsie (MinGW – jak u Matiego) i macOS
+# Budowanie aplikacji na Linuksie, Windowsie (MinGW – jak u Matiego) i macOS (Qt 6)
 # przy każdym Pull Requeście i pushu do main. Na koniec aplikacja startuje bez ekranu
 # i robi zrzut okna (do pobrania w zakładce Actions → Artifacts).
 
@@ -26,14 +26,20 @@ jobs:
           - nazwa: Linux
             system: ubuntu-latest
             generator: Ninja
+            qt: '6.12.1'
+          # Qt 6.11+ na Windowsie ma nowy układ pakietów, którego aqtinstall (instalator w akcji)
+          # jeszcze nie obsługuje – najnowsze, jakie umie, to 6.10.2 (z MinGW 13.1)
           - nazwa: Windows (MinGW)
             system: windows-latest
             generator: MinGW Makefiles
+            qt: '6.10.2'
             arch: win64_mingw
-            narzedzia: tools_mingw1510
+            narzedzia: tools_mingw1310
+            mingw: mingw1310_64
           - nazwa: macOS
             system: macos-latest
             generator: Ninja
+            qt: '6.12.1'
 
     steps:
       - uses: actions/checkout@v7
@@ -49,7 +55,7 @@ jobs:
       - name: Qt 6
         uses: jurplel/install-qt-action@v4
         with:
-          version: '6.12.1'
+          version: ${{ matrix.qt }}
           arch: ${{ matrix.arch }}
           modules: qtserialport
           tools: ${{ matrix.narzedzia }}
@@ -60,8 +66,8 @@ jobs:
         if: runner.os == 'Windows'
         shell: bash
         run: |
-          echo "$(cygpath -u "$IQTA_TOOLS")/mingw1510_64/bin" >> "$GITHUB_PATH"
-          echo "$(cygpath -u "$QT_ROOT_DIR")/bin" >> "$GITHUB_PATH"
+          echo "$(cygpath -w "$IQTA_TOOLS/${{ matrix.mingw }}/bin")" >> "$GITHUB_PATH"
+          echo "$(cygpath -w "$QT_ROOT_DIR/bin")" >> "$GITHUB_PATH"
 
       - name: Konfiguracja (CMake)
         working-directory: app
