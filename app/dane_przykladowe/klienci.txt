@@ -1,0 +1,6 @@
+# id;imie;nazwisko;telefon
+K000001;Anna;Nowak;600100200
+K000002;Piotr;Kowalski;601200300
+K000003;Katarzyna;Wiśniewska;602300400
+K000004;Tomasz;Wójcik;603400500
+K000005;Magdalena;Kamińska;604500600
