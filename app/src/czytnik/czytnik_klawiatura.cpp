@@ -4,39 +4,29 @@ CzytnikKlawiatura::CzytnikKlawiatura(QObject* rodzic) : Czytnik(rodzic) {}
 
 QString CzytnikKlawiatura::nazwa() const
 {
-    return "Klawiatura";
+    return "Wpisywanie UID";
 }
 
 bool CzytnikKlawiatura::uruchom(QString* /*blad*/)
 {
-    m_uruchomiony = true;
-    emit stanZmieniony("gotowy (UID wpisywany ręcznie)");
+    ustawStan(Stan::Gotowy, "gotowy");
     return true;
 }
 
 void CzytnikKlawiatura::zatrzymaj()
 {
-    if (!m_uruchomiony) {
-        return;
-    }
-    m_uruchomiony = false;
-    emit stanZmieniony("zatrzymany");
+    ustawStan(Stan::Zatrzymany, "zatrzymany");
 }
 
-bool CzytnikKlawiatura::gotowy() const
+bool CzytnikKlawiatura::wprowadz(const QString& tekst, QString* blad)
 {
-    return m_uruchomiony;
-}
-
-bool CzytnikKlawiatura::wprowadz(const QString& tekst)
-{
-    if (!m_uruchomiony) {
-        emit stanZmieniony("czytnik nie jest uruchomiony");
+    if (!gotowy()) {
+        if (blad) *blad = "wpisywanie UID nie jest włączone";
         return false;
     }
-    QString uid = normalizujUid(tekst);
+    const QString uid = normalizujUid(tekst);
     if (!poprawnyUid(uid)) {
-        emit stanZmieniony("niepoprawny UID: „" + tekst.trimmed() + "” (8–20 znaków 0–9, A–F)");
+        if (blad) *blad = "niepoprawny UID „" + tekst.trimmed() + "” – 8–20 znaków 0–9, A–F";
         return false;
     }
     emit tagOdczytany(uid);

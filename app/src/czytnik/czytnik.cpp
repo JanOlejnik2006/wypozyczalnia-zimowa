@@ -2,6 +2,31 @@
 
 Czytnik::Czytnik(QObject* rodzic) : QObject(rodzic) {}
 
+Czytnik::Stan Czytnik::stan() const
+{
+    return m_stan;
+}
+
+QString Czytnik::opisStanu() const
+{
+    return m_opisStanu;
+}
+
+bool Czytnik::gotowy() const
+{
+    return m_stan == Stan::Gotowy;
+}
+
+void Czytnik::ustawStan(Stan stan, const QString& opis)
+{
+    if (stan == m_stan && opis == m_opisStanu) {
+        return;
+    }
+    m_stan = stan;
+    m_opisStanu = opis;
+    emit stanZmieniony(stan, opis);
+}
+
 QString Czytnik::normalizujUid(const QString& tekst)
 {
     QString uid;

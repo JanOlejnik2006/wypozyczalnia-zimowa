@@ -1,0 +1,104 @@
+// Okno główne aplikacji: zakładki z ekranami, panel czytnika NFC, pasek stanu, ustawienia.
+//
+// Wymagania prowadzącego:
+//   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
+//   - POLIMORFIZM – oba czytniki (NFC i wpisywanie UID) obsługiwane przez Czytnik*;
+//                   okno nie wie, skąd pochodzi UID.
+//
+// Tryby:
+//   - produkcyjny (domyślny przy każdym starcie) – tak, jak aplikacja działa w wypożyczalni;
+//   - debugowania – Ustawienia → Tryb debugowania, kod 1234. Dochodzą: symulacja czasu
+//     i wpisywanie UID ręcznie (udawany skan, działa równolegle z czytnikiem NFC).
+//     Wyłączenie przywraca prawdziwą datę. Tryb się nie zapamiętuje.
+//
+// Ekrany (Wypożyczenie, Zwrot – Jan; Sprzęt, Klienci, Przeterminowane, Raporty – Mati) to osobne
+// klasy widoków. Na start są zaślepki; gotowy ekran wstawia się przez ustawEkran().
+// Ekrany, które obsługują skanowanie, łączą się z sygnałem tagZeskanowany.
+
+#pragma once
+
+#include <QMainWindow>
+
+#include "czytnik/czytnik.h"
+
+class QAction;
+class QFrame;
+class QLabel;
+class QLineEdit;
+class QMenu;
+class QPushButton;
+class QTabWidget;
+class CzytnikKlawiatura;
+class CzytnikSerial;
+class Zegar;
+
+class OknoGlowne : public QMainWindow {
+    Q_OBJECT
+
+public:
+    enum class Ekran {
+        Wypozyczenie,
+        Zwrot,
+        Sprzet,
+        Klienci,
+        Przeterminowane,
+        Raporty,
+    };
+
+    // portCzytnika – port_czytnika z config.txt ("auto" albo nazwa portu)
+    OknoGlowne(const QString& oddzial, const QString& portCzytnika, Zegar& zegar,
+               QWidget* rodzic = nullptr);
+
+    // Podmienia zaślepkę ekranu na gotowy widok (okno przejmuje go na własność)
+    void ustawEkran(Ekran ekran, QWidget* widok);
+    Ekran aktualnyEkran() const;
+
+    // Komunikat w pasku stanu (na dole po lewej); blad = na czerwono
+    void pokazKomunikat(const QString& tekst, bool blad = false);
+
+    bool trybDebug() const;
+    void ustawTrybDebug(bool wlaczony);
+
+    static constexpr const char* KOD_DEBUG = "1234";
+
+signals:
+    void tagZeskanowany(const QString& uid);   // z czytnika NFC albo (w debugu) wpisany ręcznie
+    void ekranZmieniony(OknoGlowne::Ekran ekran);
+    void trybDebugZmieniony(bool wlaczony);
+
+private:
+    void zbudujMenu();
+    void zbudujZakladki();
+    QWidget* zbudujPanelCzytnika();
+    void zbudujPasekStanu();
+
+    void przelaczTrybDebug();                  // menu: pyta o kod albo wyłącza
+    void wprowadzUidRecznie();
+    void obsluzTag(const QString& uid);
+    void odswiezStanCzytnika(Czytnik::Stan stan, const QString& opis);
+    void odswiezDate();
+    void przesunZegarOWybrane();
+
+    Zegar& m_zegar;
+    QString m_oddzial;
+    bool m_debug = false;
+
+    CzytnikSerial* m_czytnikNfc = nullptr;
+    CzytnikKlawiatura* m_wpisywanieUid = nullptr;
+
+    QTabWidget* m_zakladki = nullptr;
+    QAction* m_akcjaDebug = nullptr;
+    QMenu* m_menuCzasu = nullptr;
+
+    QFrame* m_panelCzytnika = nullptr;
+    QLabel* m_stanCzytnika = nullptr;
+    QPushButton* m_polaczPonownie = nullptr;
+    QWidget* m_debugUid = nullptr;             // pole i przycisk wpisywania UID (tylko debug)
+    QLineEdit* m_poleUid = nullptr;
+    QLabel* m_ostatniTag = nullptr;
+
+    QLabel* m_komunikat = nullptr;
+    QLabel* m_znacznikDebug = nullptr;
+    QLabel* m_stanOddzialu = nullptr;
+    QLabel* m_stanDaty = nullptr;
+};

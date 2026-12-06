@@ -1,0 +1,335 @@
+#include "gui/okno_glowne.h"
+
+#include <QAction>
+#include <QFontDatabase>
+#include <QFrame>
+#include <QHBoxLayout>
+#include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QMenuBar>
+#include <QPushButton>
+#include <QStatusBar>
+#include <QTabWidget>
+#include <QTime>
+#include <QTimer>
+#include <QVBoxLayout>
+
+#include "czytnik/czytnik_klawiatura.h"
+#include "czytnik/czytnik_serial.h"
+#include "logika/zegar.h"
+
+namespace {
+
+const char* KOLOR_OK = "#1a7f37";
+const char* KOLOR_BLAD = "#cf222e";
+const char* KOLOR_UWAGA = "#bc4c00";
+const char* KOLOR_SZARY = "#57606a";
+
+QString tytulEkranu(OknoGlowne::Ekran ekran)
+{
+    switch (ekran) {
+    case OknoGlowne::Ekran::Wypozyczenie: return "Wypożyczenie";
+    case OknoGlowne::Ekran::Zwrot: return "Zwrot";
+    case OknoGlowne::Ekran::Sprzet: return "Sprzęt";
+    case OknoGlowne::Ekran::Klienci: return "Klienci";
+    case OknoGlowne::Ekran::Przeterminowane: return "Przeterminowane";
+    case OknoGlowne::Ekran::Raporty: return "Raporty";
+    }
+    return {};
+}
+
+// Zaślepka ekranu, dopóki nie ma gotowego widoku
+QWidget* zaslepka(const QString& tytul, const QString& autor)
+{
+    auto* etykieta = new QLabel(QString("<h2>%1</h2><p style='color:%2'>Ekran w przygotowaniu (%3)</p>")
+                                    .arg(tytul, KOLOR_SZARY, autor));
+    etykieta->setAlignment(Qt::AlignCenter);
+    return etykieta;
+}
+
+}  // namespace
+
+OknoGlowne::OknoGlowne(const QString& oddzial, const QString& portCzytnika, Zegar& zegar, QWidget* rodzic)
+    : QMainWindow(rodzic), m_zegar(zegar), m_oddzial(oddzial)
+{
+    setWindowTitle("Sieć wypożyczalni sprzętu zimowego" + (oddzial.isEmpty() ? "" : " – " + oddzial));
+    resize(1100, 700);
+
+    m_czytnikNfc = new CzytnikSerial(portCzytnika, this);
+    m_wpisywanieUid = new CzytnikKlawiatura(this);
+
+    // Oba czytniki obsługiwane tak samo – przez klasę bazową Czytnik
+    for (Czytnik* czytnik : {static_cast<Czytnik*>(m_czytnikNfc), static_cast<Czytnik*>(m_wpisywanieUid)}) {
+        connect(czytnik, &Czytnik::tagOdczytany, this, &OknoGlowne::obsluzTag);
+    }
+    connect(m_czytnikNfc, &Czytnik::stanZmieniony, this, &OknoGlowne::odswiezStanCzytnika);
+
+    zbudujMenu();
+    zbudujZakladki();
+
+    auto* srodek = new QWidget;
+    auto* uklad = new QVBoxLayout(srodek);
+    uklad->setContentsMargins(8, 8, 8, 4);
+    uklad->addWidget(m_zakladki, 1);
+    uklad->addWidget(zbudujPanelCzytnika());
+    setCentralWidget(srodek);
+
+    zbudujPasekStanu();
+
+    connect(&m_zegar, &Zegar::zmieniono, this, &OknoGlowne::odswiezDate);
+    ustawTrybDebug(false);
+    odswiezStanCzytnika(m_czytnikNfc->stan(), m_czytnikNfc->opisStanu());
+
+    // Czytnik NFC działa zawsze; start po pokazaniu okna (otwarcie portu restartuje ESP)
+    QTimer::singleShot(0, this, [this] { m_czytnikNfc->uruchom(); });
+}
+
+// ------------------------------------------------------------------ budowa okna
+
+void OknoGlowne::zbudujMenu()
+{
+    QMenu* plik = menuBar()->addMenu("&Plik");
+    plik->addAction("&Zakończ", QKeySequence::Quit, this, &QWidget::close);
+
+    QMenu* ustawienia = menuBar()->addMenu("&Ustawienia");
+    m_akcjaDebug = ustawienia->addAction("Tryb debugowania…", this, &OknoGlowne::przelaczTrybDebug);
+    m_akcjaDebug->setCheckable(true);
+
+    m_menuCzasu = menuBar()->addMenu("&Symulacja czasu");
+    m_menuCzasu->addAction("Przesuń o 1 dzień", QKeySequence("Ctrl+]"), this, [this] { m_zegar.przesun(1); });
+    m_menuCzasu->addAction("Przesuń o 7 dni", this, [this] { m_zegar.przesun(7); });
+    m_menuCzasu->addAction("Przesuń o…", this, &OknoGlowne::przesunZegarOWybrane);
+    m_menuCzasu->addSeparator();
+    m_menuCzasu->addAction("Przywróć dzisiejszą datę", QKeySequence("Ctrl+0"), this, [this] { m_zegar.resetuj(); });
+}
+
+void OknoGlowne::zbudujZakladki()
+{
+    m_zakladki = new QTabWidget;
+    m_zakladki->setDocumentMode(true);
+
+    const std::pair<Ekran, const char*> ekrany[] = {
+        {Ekran::Wypozyczenie, "Jan"},
+        {Ekran::Zwrot, "Jan"},
+        {Ekran::Sprzet, "Mati"},
+        {Ekran::Klienci, "Mati"},
+        {Ekran::Przeterminowane, "Mati"},
+        {Ekran::Raporty, "Mati"},
+    };
+    for (const auto& [ekran, autor] : ekrany) {
+        m_zakladki->addTab(zaslepka(tytulEkranu(ekran), autor), tytulEkranu(ekran));
+    }
+
+    connect(m_zakladki, &QTabWidget::currentChanged, this, [this](int indeks) {
+        emit ekranZmieniony(static_cast<Ekran>(indeks));
+    });
+}
+
+QWidget* OknoGlowne::zbudujPanelCzytnika()
+{
+    m_panelCzytnika = new QFrame;
+    m_panelCzytnika->setObjectName("panelCzytnika");
+    auto* uklad = new QHBoxLayout(m_panelCzytnika);
+    uklad->setContentsMargins(12, 8, 12, 8);
+
+    m_stanCzytnika = new QLabel;
+    m_stanCzytnika->setTextFormat(Qt::RichText);
+    uklad->addWidget(m_stanCzytnika, 1);
+
+    m_polaczPonownie = new QPushButton("Połącz ponownie");
+    uklad->addWidget(m_polaczPonownie);
+
+    // Tylko w trybie debugowania: udawany skan – UID wpisany ręcznie
+    m_debugUid = new QWidget;
+    auto* ukladUid = new QHBoxLayout(m_debugUid);
+    ukladUid->setContentsMargins(16, 0, 0, 0);
+    ukladUid->addWidget(new QLabel("Wpisz UID (debug):"));
+    m_poleUid = new QLineEdit;
+    m_poleUid->setPlaceholderText("np. 6CB3DC42");
+    m_poleUid->setMaximumWidth(180);
+    ukladUid->addWidget(m_poleUid);
+    auto* skanuj = new QPushButton("Skanuj");
+    ukladUid->addWidget(skanuj);
+    uklad->addWidget(m_debugUid);
+
+    uklad->addSpacing(16);
+    uklad->addWidget(new QLabel("Ostatni tag:"));
+    m_ostatniTag = new QLabel("—");
+    m_ostatniTag->setTextInteractionFlags(Qt::TextSelectableByMouse);
+    QFont czcionkaUid = QFontDatabase::systemFont(QFontDatabase::FixedFont);
+    czcionkaUid.setBold(true);
+    m_ostatniTag->setFont(czcionkaUid);
+    m_ostatniTag->setMinimumWidth(110);
+    uklad->addWidget(m_ostatniTag);
+
+    connect(m_polaczPonownie, &QPushButton::clicked, m_czytnikNfc, &CzytnikSerial::polaczPonownie);
+    connect(m_poleUid, &QLineEdit::returnPressed, this, &OknoGlowne::wprowadzUidRecznie);
+    connect(skanuj, &QPushButton::clicked, this, &OknoGlowne::wprowadzUidRecznie);
+
+    return m_panelCzytnika;
+}
+
+void OknoGlowne::zbudujPasekStanu()
+{
+    m_komunikat = new QLabel;
+    m_znacznikDebug = new QLabel(" DEBUG ");
+    m_znacznikDebug->setStyleSheet(
+        QString("background: %1; color: white; font-weight: bold; border-radius: 3px;").arg(KOLOR_BLAD));
+    m_stanOddzialu = new QLabel(m_oddzial.isEmpty() ? "Oddział: brak w config.txt" : "Oddział: " + m_oddzial);
+    m_stanDaty = new QLabel;
+
+    statusBar()->addWidget(m_komunikat, 1);
+    statusBar()->addPermanentWidget(m_znacznikDebug);
+    statusBar()->addPermanentWidget(m_stanOddzialu);
+    statusBar()->addPermanentWidget(m_stanDaty);
+}
+
+// ------------------------------------------------------------------ ekrany i komunikaty
+
+void OknoGlowne::ustawEkran(Ekran ekran, QWidget* widok)
+{
+    const int indeks = static_cast<int>(ekran);
+    const bool aktualny = m_zakladki->currentIndex() == indeks;
+    QWidget* stary = m_zakladki->widget(indeks);
+    m_zakladki->removeTab(indeks);
+    m_zakladki->insertTab(indeks, widok, tytulEkranu(ekran));
+    delete stary;
+    if (aktualny) m_zakladki->setCurrentIndex(indeks);
+}
+
+OknoGlowne::Ekran OknoGlowne::aktualnyEkran() const
+{
+    return static_cast<Ekran>(m_zakladki->currentIndex());
+}
+
+void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)
+{
+    m_komunikat->setText(QTime::currentTime().toString("HH:mm:ss") + "  " + tekst);
+    m_komunikat->setStyleSheet(blad ? QString("color: %1;").arg(KOLOR_BLAD) : QString());
+    m_komunikat->setToolTip(tekst);
+}
+
+// ------------------------------------------------------------------ tryb debugowania
+
+bool OknoGlowne::trybDebug() const
+{
+    return m_debug;
+}
+
+void OknoGlowne::ustawTrybDebug(bool wlaczony)
+{
+    const bool zmiana = wlaczony != m_debug;
+    m_debug = wlaczony;
+
+    m_akcjaDebug->setChecked(wlaczony);
+    m_menuCzasu->menuAction()->setVisible(wlaczony);
+    m_debugUid->setVisible(wlaczony);
+    m_znacznikDebug->setVisible(wlaczony);
+
+    if (wlaczony) {
+        m_wpisywanieUid->uruchom();
+    } else {
+        m_wpisywanieUid->zatrzymaj();
+        m_zegar.resetuj();   // poza debugiem zawsze prawdziwa data
+    }
+    odswiezDate();
+
+    if (zmiana) {
+        pokazKomunikat(wlaczony ? "Włączono tryb debugowania" : "Wyłączono tryb debugowania – prawdziwa data");
+        emit trybDebugZmieniony(wlaczony);
+    }
+}
+
+void OknoGlowne::przelaczTrybDebug()
+{
+    if (m_debug) {
+        ustawTrybDebug(false);
+        return;
+    }
+
+    m_akcjaDebug->setChecked(false);   // zaznaczy się dopiero po poprawnym kodzie
+    bool ok = false;
+    const QString kod = QInputDialog::getText(this, "Tryb debugowania", "Kod:", QLineEdit::Password, {}, &ok);
+    if (!ok) {
+        return;
+    }
+    if (kod == KOD_DEBUG) {
+        ustawTrybDebug(true);
+    } else {
+        pokazKomunikat("Błędny kod trybu debugowania", true);
+    }
+}
+
+// ------------------------------------------------------------------ czytnik
+
+void OknoGlowne::wprowadzUidRecznie()
+{
+    QString blad;
+    if (m_wpisywanieUid->wprowadz(m_poleUid->text(), &blad)) {
+        m_poleUid->clear();
+    } else {
+        pokazKomunikat(blad, true);
+        m_poleUid->selectAll();
+    }
+}
+
+void OknoGlowne::obsluzTag(const QString& uid)
+{
+    m_ostatniTag->setText(uid);
+    pokazKomunikat("Zeskanowano " + uid);
+    emit tagZeskanowany(uid);
+}
+
+void OknoGlowne::odswiezStanCzytnika(Czytnik::Stan stan, const QString& opis)
+{
+    QString kolor = KOLOR_SZARY;
+    QString tlo;
+    switch (stan) {
+    case Czytnik::Stan::Gotowy:
+        kolor = KOLOR_OK;
+        break;
+    case Czytnik::Stan::Laczenie:
+        kolor = KOLOR_UWAGA;
+        break;
+    case Czytnik::Stan::Brak:
+    case Czytnik::Stan::Problem:
+        kolor = KOLOR_BLAD;
+        tlo = "background: #ffebe9;";
+        break;
+    case Czytnik::Stan::Zatrzymany:
+        break;
+    }
+
+    m_stanCzytnika->setText(QString("<span style='color:%1; font-size:18px'>●</span>&nbsp; "
+                                    "<b>Czytnik NFC:</b> <span style='color:%1'>%2</span>")
+                                .arg(kolor, opis.toHtmlEscaped()));
+    m_panelCzytnika->setStyleSheet(QString("QFrame#panelCzytnika { border: 1px solid %1; border-radius: 4px; %2 }")
+                                       .arg(stan == Czytnik::Stan::Gotowy ? "#d0d7de" : kolor, tlo));
+
+    if (stan == Czytnik::Stan::Problem) {
+        pokazKomunikat("Problem z czytnikiem NFC: " + opis, true);
+    }
+}
+
+// ------------------------------------------------------------------ symulacja czasu
+
+void OknoGlowne::odswiezDate()
+{
+    QString tekst = "Data: " + m_zegar.dzis().toString("dd.MM.yyyy");
+    if (m_zegar.symulacja()) {
+        tekst = QString("<span style='color:%1; font-weight:bold'>%2 (symulacja %3%4 dni)</span>")
+                    .arg(KOLOR_UWAGA, tekst, m_zegar.przesuniecie() > 0 ? "+" : "")
+                    .arg(m_zegar.przesuniecie());
+    }
+    m_stanDaty->setText(tekst);
+}
+
+void OknoGlowne::przesunZegarOWybrane()
+{
+    bool ok = false;
+    const int dni = QInputDialog::getInt(this, "Symulacja czasu",
+                                         "Przesuń datę o tyle dni (ujemne = wstecz):",
+                                         1, -365, 365, 1, &ok);
+    if (ok) m_zegar.przesun(dni);
+}
