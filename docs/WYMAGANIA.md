@@ -37,7 +37,7 @@ Legenda statusu: ✅ gotowe / uzgodnione · 🟡 w trakcie · ⬜ do zrobienia
 | Odczyt UID naklejki i przekazanie do programu | PN532 przez I2C (adres 0x24), UID wysyłany przez USB – [czytnik/czytnik_nfc](../czytnik/czytnik_nfc/czytnik_nfc.ino) | ✅ |
 | Protokół | `READY`, `TAG:<UID>`, `ERR:NO_PN532`, `INFO:...`; na `PING` odpowiedź `PONG` – opis w [czytnik/README.md](../czytnik/README.md) | ✅ |
 | Podwójny odczyt | ten sam UID wysyłany raz – dopóki tag leży przy czytniku i 2,5 s po zabraniu | ✅ |
-| Nieznany tag | aplikacja proponuje rejestrację nowego sprzętu | ⬜ |
+| Nieznany tag | komunikat „nieznany tag”; nowy sprzęt dodawany osobnym przyciskiem | ✅ |
 | Tryb pracy (wypożyczenie / zwrot) | wybierany w aplikacji na PC – czytnik pozostaje prosty | ⬜ |
 | Sygnalizacja odczytu (dodatek) | dioda WS2812B na ESP | ⬜ |
 
@@ -67,3 +67,27 @@ Legenda statusu: ✅ gotowe / uzgodnione · 🟡 w trakcie · ⬜ do zrobienia
 | Stawki godzinowe, weekendowe, tygodniowe; komplety tańsze niż sztuki osobno | ⬜ |
 | Strona WWW z backendem w C++ – podgląd dostępności sprzętu | ⬜ |
 | Logowanie pracowników | ⬜ |
+
+## 5. Podział pracy (MVP)
+
+Każdy z nas **samodzielnie** spełnia wszystkie wymagania dotyczące programu – własnym kodem.
+Interfejsy klas (nagłówki `.h`) są wspólne, w `app/src/`.
+
+| Wymaganie prowadzącego | Jan Olejnik | Mateusz Mazur |
+|---|---|---|
+| Klasa abstrakcyjna | `Czytnik`, `Repozytorium` | `Sprzet`, `StrategiaCeny`, `Raport` |
+| Dziedziczenie | `CzytnikSerial`, `CzytnikKlawiatura`, `RepozytoriumPlikowe` | `Narty`, `Snowboard`, `Buty`, `Kask`, `Kijki`, `CenaDzienna`, raporty |
+| Polimorfizm | GUI używa `Czytnik*`, `Wypozyczalnia` używa `Repozytorium&` | cechy sprzętu przez `Sprzet&`, ceny przez `StrategiaCeny&`, raporty przez `Raport*` |
+| Klasa wewnętrzna | `Cennik::Stawka`, `Wypozyczalnia::Wycena`, `Wypozyczalnia::WynikZwrotu` | `Wypozyczenie::Pozycja`, `Raport::Wiersz` |
+| Biblioteka graficzna (Qt) | okno główne, pasek stanu, ekrany Wypożyczenie i Zwrot | ekrany Sprzęt, Klienci, Przeterminowane, Raporty |
+| Odczyt z plików (baza) | `sprzet.txt`, `cennik.txt` | `klienci.txt`, `wypozyczenia.txt`, `pozycje.txt` |
+| Zapis do pliku | `sprzet.txt` | `klienci.txt`, `wypozyczenia.txt`, `pozycje.txt` |
+| Raport do pliku .txt | `RaportPrzeterminowanych` | `Raport` (zapis do pliku), `RaportWypozyczen`, `RaportPrzychodu` |
+| Pozostałe klasy | `Zegar`, `Cennik`, `Wypozyczalnia` (logika wypożyczeń i zwrotów) | `Klient`, `Wypozyczenie` |
+
+`RepozytoriumPlikowe` jest rozdzielone na dwa pliki, żeby nie pracować w tym samym:
+
+| Plik | Autor | Zawartość |
+|---|---|---|
+| `dane/repozytorium_plikowe.cpp` | Jan | konstruktor, `przygotuj()`, odczyt/zapis linii, sprzęt, cennik |
+| `dane/repozytorium_plikowe_wypozyczenia.cpp` | Mateusz | klienci, wypożyczenia, pozycje |

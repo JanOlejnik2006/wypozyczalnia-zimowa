@@ -1,0 +1,38 @@
+// Konkretne raporty MVP.
+//
+// Wymagania prowadzącego:
+//   - DZIEDZICZENIE – każdy raport dziedziczy po abstrakcyjnej Raport;
+//   - POLIMORFIZM   – każdy nadpisuje tytul(), nazwaPliku(), naglowki(), wiersze() (i podsumowanie()).
+
+#pragma once
+
+#include "raporty/raport.h"
+
+// Otwarte wypożyczenia: id, klient, telefon, od, do, sprzęt (niezwrócony), kaucja
+class RaportWypozyczen : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "wypozyczenia"
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+};
+
+// Przeterminowane: id, klient, telefon, termin, dni spóźnienia, sprzęt, naliczona kara
+class RaportPrzeterminowanych : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "przeterminowane"
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // suma kar
+};
+
+// Przychód: każde wypożyczenie – data, id, za wypożyczenie, kary, razem
+class RaportPrzychodu : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "przychod"
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // sumy
+};

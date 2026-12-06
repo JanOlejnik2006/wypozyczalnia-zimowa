@@ -1,0 +1,49 @@
+// Raport – zestawienie danych zapisywane do pliku tekstowego (i pokazywane w GUI).
+//
+// Wymagania prowadzącego:
+//   - KLASA ABSTRAKCYJNA – tytul(), nazwaPliku(), naglowki(), wiersze() czysto wirtualne;
+//   - KLASA WEWNĘTRZNA   – Raport::Wiersz (jeden wiersz tabeli raportu);
+//   - DZIEDZICZENIE      – RaportWypozyczen, RaportPrzeterminowanych, RaportPrzychodu (raporty.h);
+//   - POLIMORFIZM        – GUI trzyma listę std::unique_ptr<Raport> i woła zapisz() dla wybranego;
+//   - RAPORT Z DZIAŁANIA PROGRAMU DO PLIKU TEKSTOWEGO – zapisz().
+//
+// Plik: <folder>/<nazwaPliku>_<yyyy-MM-dd_HHmmss>.txt, data wg Zegar (symulowany czas).
+// Treść: tytuł, oddział, data, tabela z wyrównanymi kolumnami, podsumowanie.
+
+#pragma once
+
+#include <QString>
+#include <QStringList>
+#include <vector>
+
+class Wypozyczalnia;
+
+class Raport {
+public:
+    // Klasa wewnętrzna: jeden wiersz tabeli raportu
+    class Wiersz {
+    public:
+        explicit Wiersz(const QStringList& komorki);
+        const QStringList& komorki() const;
+
+    private:
+        QStringList m_komorki;
+    };
+
+    virtual ~Raport() = default;
+
+    virtual QString tytul() const = 0;          // "Aktualne wypożyczenia"
+    virtual QString nazwaPliku() const = 0;     // "wypozyczenia" (bez daty i .txt)
+    virtual QStringList naglowki() const = 0;   // nazwy kolumn
+    virtual std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const = 0;
+
+    // Linie pod tabelą, np. "Razem: 1250.00 zł"; domyślnie liczba wierszy
+    virtual QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const;
+
+    // Cały raport jako tekst (to samo, co trafia do pliku)
+    QString tekst(const Wypozyczalnia& wypozyczalnia) const;
+
+    // Zapis do pliku; sciezka – gdzie zapisano
+    bool zapisz(const Wypozyczalnia& wypozyczalnia, const QString& folder = "raporty",
+                QString* sciezka = nullptr, QString* blad = nullptr) const;
+};

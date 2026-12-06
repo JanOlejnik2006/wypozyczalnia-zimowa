@@ -22,8 +22,8 @@ config.txt
 # Dane generowane przez aplikację w trakcie działania
 # (przykładowe dane startowe trzymamy w repo w osobnym folderze)
 # ---------------------------------------------------------------------
-**/raporty/*
-!**/raporty/.gitkeep
+app/raporty/*
+!app/raporty/.gitkeep
 kolejka_sync.txt
 *.tmp
 *.log
