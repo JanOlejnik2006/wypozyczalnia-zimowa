@@ -1,0 +1,90 @@
+# Budowanie aplikacji na Linuksie, Windowsie (MinGW – jak u Matiego) i macOS
+# przy każdym Pull Requeście i pushu do main. Na koniec aplikacja startuje bez ekranu
+# i robi zrzut okna (do pobrania w zakładce Actions → Artifacts).
+
+name: Budowanie
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+concurrency:
+  group: budowanie-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  budowanie:
+    name: ${{ matrix.nazwa }}
+    runs-on: ${{ matrix.system }}
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - nazwa: Linux
+            system: ubuntu-latest
+            generator: Ninja
+          - nazwa: Windows (MinGW)
+            system: windows-latest
+            generator: MinGW Makefiles
+            arch: win64_mingw
+            narzedzia: tools_mingw1510
+          - nazwa: macOS
+            system: macos-latest
+            generator: Ninja
+
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Biblioteki systemowe (Linux)
+        if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev
+
+      - name: Ninja (macOS)
+        if: runner.os == 'macOS'
+        run: brew install ninja
+
+      - name: Qt 6
+        uses: jurplel/install-qt-action@v4
+        with:
+          version: '6.12.1'
+          arch: ${{ matrix.arch }}
+          modules: qtserialport
+          tools: ${{ matrix.narzedzia }}
+          cache: true
+
+      # Na Windowsie MinGW z instalatora Qt musi być pierwszy w PATH – runner ma własny, inny MinGW
+      - name: MinGW z Qt na początek PATH (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          echo "$(cygpath -u "$IQTA_TOOLS")/mingw1510_64/bin" >> "$GITHUB_PATH"
+          echo "$(cygpath -u "$QT_ROOT_DIR")/bin" >> "$GITHUB_PATH"
+
+      - name: Konfiguracja (CMake)
+        working-directory: app
+        shell: bash
+        run: cmake -S . -B build -G "${{ matrix.generator }}" -DCMAKE_BUILD_TYPE=Debug -DCMAKE_CXX_COMPILER=g++
+
+      - name: Budowanie
+        working-directory: app
+        run: cmake --build build --parallel
+
+      - name: Uruchomienie bez ekranu (zrzut okna)
+        working-directory: app
+        shell: bash
+        env:
+          QT_QPA_PLATFORM: offscreen
+        run: |
+          ./build/wypozyczalnia --zrzut "zrzut-${{ runner.os }}.png" 2
+          test -s "zrzut-${{ runner.os }}.png"
+
+      - name: Zrzut okna
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: zrzut-${{ runner.os }}
+          path: app/zrzut-*.png
+          if-no-files-found: ignore
