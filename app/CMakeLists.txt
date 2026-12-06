@@ -14,7 +14,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
 endif()
 
 # ---------------------------------------------------------------------------
-# Qt 6 – jedyna biblioteka projektu (instalacja: app/README.md)
+# Qt 6 – jedyna biblioteka projektu (instalacja: README.md w głównym folderze)
 #   Widgets    – okna aplikacji
 #   SerialPort – czytnik NFC przez USB
 #   Network    – serwer Supabase (HTTP + JSON)
