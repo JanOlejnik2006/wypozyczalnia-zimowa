@@ -89,6 +89,10 @@ OknoGlowne::OknoGlowne(const QString& oddzial, const QString& portCzytnika, Zega
 
 void OknoGlowne::zbudujMenu()
 {
+    // Menu zawsze w oknie (na macOS Qt domyślnie przenosi je do górnego paska systemu) –
+    // tak samo na każdym systemie i widoczne na zrzutach okna
+    menuBar()->setNativeMenuBar(false);
+
     QMenu* plik = menuBar()->addMenu("&Plik");
     plik->addAction("&Zakończ", QKeySequence::Quit, this, &QWidget::close);
 

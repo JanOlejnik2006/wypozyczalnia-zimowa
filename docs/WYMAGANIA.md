@@ -1,6 +1,6 @@
 # Wymagania projektu i sposób ich spełnienia
 
-Projekt: **Sieć wypożyczalni sprzętu zimowego** – aplikacja w C++ z czytnikiem NFC (ESP32-C6 + PN532).
+Projekt: **Wypożyczalnia sprzętu sportowego** – sieć wypożyczalni sprzętu zimowego, aplikacja w C++ z czytnikiem NFC (ESP32-C6 + PN532).
 
 Legenda statusu: ✅ gotowe / uzgodnione · 🟡 w trakcie · ⬜ do zrobienia
 
@@ -17,14 +17,13 @@ Legenda statusu: ✅ gotowe / uzgodnione · 🟡 w trakcie · ⬜ do zrobienia
 | **Odczyt danych z plików tekstowych (baza danych)** | `sprzet.txt`, `klienci.txt`, `wypozyczenia.txt`, `cennik.txt`, `config.txt` – jeden rekord w linii, pola rozdzielone `;` | ⬜ |
 | **Zapis danych do pliku** | każda zmiana zapisywana od razu do plików; operacje do wysłania na serwer w `kolejka_sync.txt` | ⬜ |
 | **Raport z działania programu do pliku tekstowego** | folder `raporty/`, plik z datą w nazwie; raporty: aktualne wypożyczenia, przeterminowane, przychód, najpopularniejszy sprzęt, stan magazynu | ⬜ |
-| **Zespół 3-osobowy** | zespół liczy **2 osoby** – uzgodnione z prowadzącym | ✅ |
 
 ## 2. Wymagania dotyczące sprawozdania
 
 | Element sprawozdania | Co w nim umieścimy | Status |
 |---|---|---|
-| **Temat pracy** | System obsługi sieci wypożyczalni sprzętu zimowego z czytnikiem NFC | ⬜ |
-| **Nazwiska autorów** | 2 osoby | ⬜ |
+| **Temat pracy** | Wypożyczalnia sprzętu sportowego | ✅ |
+| **Nazwiska autorów** | Jan Olejnik, Mateusz Mazur | ✅ |
 | **Wstęp teoretyczny** | programowanie obiektowe (dziedziczenie, polimorfizm, klasy abstrakcyjne i wewnętrzne); RFID/NFC 13,56 MHz i standard ISO14443A; magistrala I2C; komunikacja szeregowa UART/USB; REST API i synchronizacja offline | ⬜ |
 | **Opis implementacji z fragmentami kodu** | hierarchie klas, formaty plików, protokół czytnika, kolejka synchronizacji, liczenie ceny i kar | ⬜ |
 | **Przykłady działania ze zrzutami ekranu** | menu, wypożyczenie przez skan tagu, zwrot z karą, lista przeterminowanych, wygenerowany raport, zdjęcie czytnika | ⬜ |

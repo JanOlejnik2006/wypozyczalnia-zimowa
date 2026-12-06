@@ -1,6 +1,6 @@
-# Sieć wypożyczalni sprzętu zimowego
+# Wypożyczalnia sprzętu sportowego
 
-Projekt zaliczeniowy z programowania obiektowego w C++.
+Projekt zaliczeniowy z programowania obiektowego w C++ – sieć wypożyczalni sprzętu zimowego.
 
 Pracownik przykłada sprzęt z naklejką NFC do czytnika (ESP32-C6 + PN532), czytnik wysyła UID do
 aplikacji na komputerze, a aplikacja obsługuje wypożyczenia, zwroty, cennik, kary i raporty.
