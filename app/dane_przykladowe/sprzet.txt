@@ -1,0 +1,12 @@
+# uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
+6CB3DC42;narty;Narty allmountain 170;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8
+F2F0D56A;narty;Narty slalom 160;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=160,din=6
+62DFBD6A;snowboard;Snowboard freeride 155;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=155
+829BE36A;snowboard;Snowboard park 150;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=150
+A214986A;buty;Buty narciarskie 42;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=42
+22EED56A;buty;Buty narciarskie 44;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=44
+9234E26A;buty;Buty snowboardowe 40;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=40
+D0AC75E7;kask;Kask M;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=M
+3239C16A;kask;Kask L;w_serwisie;ZAKOPANE;ZAKOPANE;rozmiar=L
+9265786A;kijki;Kijki 120;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=120
+0CC3B042;kijki;Kijki 130;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=130

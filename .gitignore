@@ -25,6 +25,7 @@ config.txt
 app/raporty/*
 !app/raporty/.gitkeep
 kolejka_sync.txt
+app/dane/
 *.tmp
 *.log
 

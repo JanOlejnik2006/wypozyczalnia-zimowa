@@ -1,0 +1,26 @@
+#include "model/cennik.h"
+
+void Cennik::ustaw(const QString& typ, const Stawka& stawka)
+{
+    m_stawki.insert(typ, stawka);
+}
+
+bool Cennik::zawiera(const QString& typ) const
+{
+    return m_stawki.contains(typ);
+}
+
+Cennik::Stawka Cennik::stawka(const QString& typ) const
+{
+    return m_stawki.value(typ, Stawka{});
+}
+
+QStringList Cennik::typy() const
+{
+    return m_stawki.keys();
+}
+
+bool Cennik::pusty() const
+{
+    return m_stawki.isEmpty();
+}

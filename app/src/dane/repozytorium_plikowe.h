@@ -13,6 +13,9 @@
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara
 //   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie
 //
+// Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik)
+// i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
+//
 // Dane robocze leżą w app/dane/ (poza repo). Przy pierwszym uruchomieniu przygotuj() kopiuje tam
 // pliki z app/dane_przykladowe/ – testy nie zmieniają plików w repo.
 
@@ -42,13 +45,27 @@ public:
     bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) override;
 
 private:
+    // Klasa wewnętrzna: jeden rekord pliku – pola rozdzielone ';' i numer linii (do komunikatów o błędach)
+    struct Rekord {
+        int linia = 0;
+        QStringList pola;
+    };
+
     QString sciezka(const QString& plik) const;   // folderDanych/plik
 
-    // Linie rekordów (bez pustych i komentarzy), każda rozbita po ';'
-    bool wczytajRekordy(const QString& plik, std::vector<QStringList>& rekordy, QString* blad) const;
+    // Rekordy pliku (bez pustych linii i komentarzy), pola przycięte.
+    // Brak pliku = brak rekordów (true). wymaganePola > 0 – każdy rekord musi mieć tyle pól.
+    bool wczytajRekordy(const QString& plik, int wymaganePola, std::vector<Rekord>& rekordy, QString* blad) const;
 
-    // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje)
-    bool zapiszRekordy(const QString& plik, const std::vector<QStringList>& rekordy, QString* blad) const;
+    // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje).
+    // Pierwsza linia: komentarz z nazwami kolumn. ';' i znaki nowej linii w polach zamieniane na spacje.
+    bool zapiszRekordy(const QString& plik, const QString& kolumny, const std::vector<QStringList>& rekordy,
+                       QString* blad) const;
+
+    // Pomocnicze do pól
+    static bool liczba(const QString& tekst, double& wynik);    // kropka dziesiętna, np. "60.00"
+    static QString kwota(double wartosc);                       // zapis kwoty: "60.00"
+    static QString opisBledu(const QString& plik, const Rekord& rekord, const QString& opis);   // "cennik.txt, linia 3: …"
 
     QString m_folderDanych;
     QString m_folderPrzykladowy;
