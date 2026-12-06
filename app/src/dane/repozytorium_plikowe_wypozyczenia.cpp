@@ -9,17 +9,29 @@
 // Formaty (daty yyyy-MM-dd, kwoty z kropką):
 //   klienci.txt       id;imie;nazwisko;telefon
 //   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara
-//
-// TYMCZASOWE zaślepki – do zastąpienia właściwym kodem (Mateusz).
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara     data_zwrotu pusta = niezwrócona
 
 #include "dane/repozytorium_plikowe.h"
 
+#include <QHash>
 #include <QSet>
 
 namespace {
 
 const char* PLIK_KLIENTOW = "klienci.txt";
+const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
+const char* PLIK_POZYCJI = "pozycje.txt";
+const char* FORMAT_DATY = "yyyy-MM-dd";
+
+QString dataNaTekst(const QDate& data)
+{
+    return data.isValid() ? data.toString(FORMAT_DATY) : QString();
+}
+
+QDate dataZTekstu(const QString& tekst)
+{
+    return QDate::fromString(tekst, FORMAT_DATY);   // nieważna, gdy zły format
+}
 
 }  // namespace
 
@@ -67,14 +79,102 @@ bool RepozytoriumPlikowe::zapiszKlientow(const std::vector<Klient>& klienci, QSt
 
 // ------------------------------------------------------------------ wypożyczenia i pozycje
 
-bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& /*wynik*/, QString* blad)
+bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad)
 {
-    if (blad) *blad = "odczyt wypozyczenia.txt i pozycje.txt jeszcze nie zrobiony";
-    return false;
+    // 1. Wypożyczenia
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_WYPOZYCZEN, 7, rekordy, blad)) {
+        return false;
+    }
+
+    std::vector<Wypozyczenie> wypozyczenia;
+    QHash<QString, std::size_t> indeksy;   // id wypożyczenia → miejsce w wektorze
+    for (const Rekord& rekord : rekordy) {
+        const QString& id = rekord.pola[0];
+        const QDate od = dataZTekstu(rekord.pola[3]);
+        const QDate doDnia = dataZTekstu(rekord.pola[4]);
+        double kaucja = 0.0;
+        StatusWypozyczenia status = StatusWypozyczenia::Otwarte;
+
+        QString problem;
+        if (id.isEmpty())                                  problem = "brak identyfikatora wypożyczenia";
+        else if (indeksy.contains(id))                     problem = "wypożyczenie „" + id + "” występuje drugi raz";
+        else if (rekord.pola[1].isEmpty())                 problem = "brak klienta";
+        else if (!od.isValid())                            problem = "niepoprawna data od „" + rekord.pola[3] + "”";
+        else if (!doDnia.isValid())                        problem = "niepoprawna data do „" + rekord.pola[4] + "”";
+        else if (doDnia < od)                              problem = "data do jest wcześniejsza niż data od";
+        else if (!liczba(rekord.pola[5], kaucja) || kaucja < 0)
+                                                           problem = "niepoprawna kaucja „" + rekord.pola[5] + "”";
+        else if (!statusZTekstu(rekord.pola[6], status))   problem = "nieznany status „" + rekord.pola[6] + "”";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_WYPOZYCZEN, rekord, problem);
+            return false;
+        }
+
+        Wypozyczenie wypozyczenie(id, rekord.pola[1], rekord.pola[2], od, doDnia, kaucja);
+        if (status == StatusWypozyczenia::Zamkniete) {
+            wypozyczenie.zamknij();
+        }
+        indeksy.insert(id, wypozyczenia.size());
+        wypozyczenia.push_back(wypozyczenie);
+    }
+
+    // 2. Pozycje – każda należy do wypożyczenia z pliku wyżej
+    if (!wczytajRekordy(PLIK_POZYCJI, 5, rekordy, blad)) {
+        return false;
+    }
+    for (const Rekord& rekord : rekordy) {
+        const QString& idWypozyczenia = rekord.pola[0];
+        const QString& uid = rekord.pola[1];
+        const QDate dataZwrotu = dataZTekstu(rekord.pola[3]);
+        double cena = 0.0;
+        double kara = 0.0;
+
+        QString problem;
+        if (!indeksy.contains(idWypozyczenia))
+            problem = "nieznane wypożyczenie „" + idWypozyczenia + "”";
+        else if (uid.isEmpty())
+            problem = "brak UID sprzętu";
+        else if (wypozyczenia[indeksy.value(idWypozyczenia)].pozycja(uid))
+            problem = "sprzęt " + uid + " występuje drugi raz w wypożyczeniu " + idWypozyczenia;
+        else if (!liczba(rekord.pola[2], cena) || cena < 0)
+            problem = "niepoprawna cena „" + rekord.pola[2] + "”";
+        else if (!rekord.pola[3].isEmpty() && !dataZwrotu.isValid())
+            problem = "niepoprawna data zwrotu „" + rekord.pola[3] + "”";
+        else if (!liczba(rekord.pola[4], kara) || kara < 0)
+            problem = "niepoprawna kara „" + rekord.pola[4] + "”";
+        else if (!dataZwrotu.isValid() && kara > 0)
+            problem = "kara przy niezwróconym sprzęcie";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_POZYCJI, rekord, problem);
+            return false;
+        }
+
+        Wypozyczenie::Pozycja pozycja(uid, cena);
+        if (dataZwrotu.isValid()) {
+            pozycja.zwroc(dataZwrotu, kara);
+        }
+        wypozyczenia[indeksy.value(idWypozyczenia)].dodajPozycje(pozycja);
+    }
+
+    wynik = std::move(wypozyczenia);
+    return true;
 }
 
-bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& /*wypozyczenia*/, QString* blad)
+bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad)
 {
-    if (blad) *blad = "zapis wypozyczenia.txt i pozycje.txt jeszcze nie zrobiony";
-    return false;
+    std::vector<QStringList> naglowki;
+    std::vector<QStringList> pozycje;
+    for (const Wypozyczenie& w : wypozyczenia) {
+        naglowki.push_back({w.id(), w.idKlienta(), w.oddzial(), dataNaTekst(w.dataOd()), dataNaTekst(w.dataDo()),
+                            kwota(w.kaucja()), statusNaTekst(w.status())});
+        for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
+            pozycje.push_back({w.id(), p.uid(), kwota(p.cena()), dataNaTekst(p.dataZwrotu()), kwota(p.kara())});
+        }
+    }
+
+    // Najpierw wypożyczenia, potem pozycje: gdyby drugi zapis się nie udał, pliki dalej dadzą się
+    // wczytać (pozycja bez wypożyczenia byłaby błędem odczytu, wypożyczenie bez pozycji nie jest).
+    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status", naglowki, blad)
+        && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara", pozycje, blad);
 }
