@@ -18,20 +18,26 @@ endif()
 #   Widgets    – okna aplikacji
 #   SerialPort – czytnik NFC przez USB
 #   Network    – serwer Supabase (HTTP + JSON)
+#   Test       – testy jednostkowe (Qt Test)
 # ---------------------------------------------------------------------------
-find_package(Qt6 REQUIRED COMPONENTS Widgets SerialPort Network)
+find_package(Qt6 REQUIRED COMPONENTS Widgets SerialPort Network Test)
 qt_standard_project_setup()   # m.in. AUTOMOC – obsługa sygnałów i slotów
 
 set(QT_BIBLIOTEKI Qt6::Widgets Qt6::SerialPort Qt6::Network)
 
 # ---------------------------------------------------------------------------
-# Aplikacja – wszystkie pliki z folderu src/ (nowe pliki dodają się same)
+# Aplikacja – wszystkie pliki z folderu src/ (nowe pliki dodają się same).
+# Wszystko poza main.cpp to biblioteka "rdzen" – korzysta z niej aplikacja i testy.
 # ---------------------------------------------------------------------------
 file(GLOB_RECURSE ZRODLA CONFIGURE_DEPENDS src/*.cpp src/*.h)
+list(FILTER ZRODLA EXCLUDE REGEX "/src/main\\.cpp$")
 
-add_executable(wypozyczalnia ${ZRODLA})
-target_include_directories(wypozyczalnia PRIVATE src)
-target_link_libraries(wypozyczalnia PRIVATE ${QT_BIBLIOTEKI})
+add_library(rdzen STATIC ${ZRODLA})
+target_include_directories(rdzen PUBLIC src)
+target_link_libraries(rdzen PUBLIC ${QT_BIBLIOTEKI})
+
+add_executable(wypozyczalnia src/main.cpp)
+target_link_libraries(wypozyczalnia PRIVATE rdzen)
 
 # ---------------------------------------------------------------------------
 # Narzędzia
@@ -48,7 +54,22 @@ add_executable(podglad_czytnika narzedzia/podglad_czytnika.cpp ${CZYTNIK_ZRODLA}
 target_include_directories(podglad_czytnika PRIVATE src)
 target_link_libraries(podglad_czytnika PRIVATE ${QT_BIBLIOTEKI})
 
-set(CELE wypozyczalnia test_srodowiska podglad_czytnika)
+# ---------------------------------------------------------------------------
+# Testy jednostkowe (Qt Test) – folder testy/, uruchamianie: ctest --test-dir build
+# Każdy test pracuje na kopii danych w folderze tymczasowym – nie rusza app/dane/.
+# ---------------------------------------------------------------------------
+enable_testing()
+set(TESTY test_ceny test_pliki test_wypozyczalnia)
+foreach(test ${TESTY})
+    add_executable(${test} testy/${test}.cpp)
+    target_link_libraries(${test} PRIVATE rdzen Qt6::Test)
+    target_compile_definitions(${test} PRIVATE
+        DANE_PRZYKLADOWE="${CMAKE_CURRENT_SOURCE_DIR}/dane_przykladowe")
+    add_test(NAME ${test} COMMAND ${test})
+    set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
+endforeach()
+
+set(CELE rdzen wypozyczalnia test_srodowiska podglad_czytnika ${TESTY})
 
 # Ostrzeżenia kompilatora
 foreach(cel ${CELE})
