@@ -1,0 +1,298 @@
+// Wypozyczalnia – wczytanie danych, sprzęt i klienci.
+// Wypożyczenie, zwrot, kary i przedłużenie dochodzą w kolejnych częściach.
+
+#include "logika/wypozyczalnia.h"
+
+#include <algorithm>
+
+#include <QRegularExpression>
+#include <QSet>
+
+#include "czytnik/czytnik.h"
+#include "dane/repozytorium.h"
+#include "logika/strategia_ceny.h"
+#include "logika/zegar.h"
+
+Wypozyczalnia::Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, const QString& oddzial)
+    : m_repozytorium(repozytorium)
+    , m_zegar(zegar)
+    , m_oddzial(oddzial.trimmed().toUpper())
+    , m_strategia(std::make_unique<CenaDzienna>(m_cennik))
+{
+}
+
+// Destruktor tutaj, bo w nagłówku StrategiaCeny jest tylko zapowiedziana (unique_ptr musi znać pełny typ)
+Wypozyczalnia::~Wypozyczalnia() = default;
+
+// ------------------------------------------------------------------ wczytanie
+
+bool Wypozyczalnia::wczytaj(QString* blad)
+{
+    // Najpierw wszystko do zmiennych tymczasowych – przy błędzie dane w pamięci zostają bez zmian
+    std::vector<std::unique_ptr<Sprzet>> sprzet;
+    std::vector<Klient> klienci;
+    std::vector<Wypozyczenie> wypozyczenia;
+    Cennik cennik;
+
+    // Polimorfizm: Repozytorium& – tu nie wiadomo, czy dane są w plikach, czy na serwerze
+    if (!m_repozytorium.wczytajCennik(cennik, blad)
+        || !m_repozytorium.wczytajSprzet(sprzet, blad)
+        || !m_repozytorium.wczytajKlientow(klienci, blad)
+        || !m_repozytorium.wczytajWypozyczenia(wypozyczenia, blad)) {
+        return false;
+    }
+
+    // Powiązania między plikami: typ w cenniku, klient i sprzęt wypożyczenia istnieją
+    QSet<QString> uidy;
+    for (const std::unique_ptr<Sprzet>& sztuka : sprzet) {
+        if (!cennik.zawiera(sztuka->typ())) {
+            if (blad) *blad = "sprzęt " + sztuka->uid() + ": brak typu „" + sztuka->typ() + "” w cenniku";
+            return false;
+        }
+        uidy.insert(sztuka->uid());
+    }
+    QSet<QString> idKlientow;
+    for (const Klient& klient : klienci) {
+        idKlientow.insert(klient.id());
+    }
+    for (const Wypozyczenie& w : wypozyczenia) {
+        if (!idKlientow.contains(w.idKlienta())) {
+            if (blad) *blad = "wypożyczenie " + w.id() + ": nieznany klient " + w.idKlienta();
+            return false;
+        }
+        for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
+            if (!uidy.contains(p.uid())) {
+                if (blad) *blad = "wypożyczenie " + w.id() + ": nieznany sprzęt " + p.uid();
+                return false;
+            }
+        }
+    }
+
+    m_sprzet = std::move(sprzet);
+    m_klienci = std::move(klienci);
+    m_wypozyczenia = std::move(wypozyczenia);
+    m_cennik = cennik;   // strategia trzyma referencję do m_cennik, więc widzi nowy cennik
+    return true;
+}
+
+QString Wypozyczalnia::oddzial() const
+{
+    return m_oddzial;
+}
+
+const Zegar& Wypozyczalnia::zegar() const
+{
+    return m_zegar;
+}
+
+const Cennik& Wypozyczalnia::cennik() const
+{
+    return m_cennik;
+}
+
+const StrategiaCeny& Wypozyczalnia::strategia() const
+{
+    return *m_strategia;
+}
+
+// ------------------------------------------------------------------ sprzęt
+
+const std::vector<std::unique_ptr<Sprzet>>& Wypozyczalnia::sprzet() const
+{
+    return m_sprzet;
+}
+
+const Sprzet* Wypozyczalnia::znajdzSprzet(const QString& uid) const
+{
+    const QString szukany = uid.trimmed().toUpper();
+    for (const std::unique_ptr<Sprzet>& sztuka : m_sprzet) {
+        if (sztuka->uid() == szukany) {
+            return sztuka.get();
+        }
+    }
+    return nullptr;
+}
+
+Sprzet* Wypozyczalnia::sprzetDoZmiany(const QString& uid)
+{
+    return const_cast<Sprzet*>(znajdzSprzet(uid));
+}
+
+bool Wypozyczalnia::dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad)
+{
+    if (!nowy) {
+        if (blad) *blad = "brak sprzętu do dodania";
+        return false;
+    }
+    if (!Czytnik::poprawnyUid(nowy->uid())) {
+        if (blad) *blad = "niepoprawny UID „" + nowy->uid() + "”";
+        return false;
+    }
+    if (znajdzSprzet(nowy->uid())) {
+        if (blad) *blad = "sprzęt z UID " + nowy->uid() + " już jest";
+        return false;
+    }
+    if (nowy->nazwa().trimmed().isEmpty()) {
+        if (blad) *blad = "brak nazwy sprzętu";
+        return false;
+    }
+    if (!m_cennik.zawiera(nowy->typ())) {
+        if (blad) *blad = "brak typu „" + nowy->typ() + "” w cenniku";
+        return false;
+    }
+    // Cechy muszą dać się odczytać z pliku – inaczej następne wczytanie by się nie udało
+    std::unique_ptr<Sprzet> proba = Sprzet::utworz(nowy->typ(), nowy->uid(), nowy->nazwa());
+    if (!proba || !proba->ustawCechy(nowy->cechyTekst())) {
+        if (blad) *blad = "niepoprawne cechy „" + nowy->cechyTekst() + "” dla typu " + nowy->typ();
+        return false;
+    }
+    if (nowy->oddzial().isEmpty()) {
+        nowy->ustawOddzial(m_oddzial);
+    }
+    if (nowy->lokalizacja().isEmpty()) {
+        nowy->ustawLokalizacje(m_oddzial);
+    }
+
+    m_sprzet.push_back(std::move(nowy));
+    if (!m_repozytorium.zapiszSprzet(m_sprzet, blad)) {
+        m_sprzet.pop_back();
+        return false;
+    }
+    return true;
+}
+
+bool Wypozyczalnia::zmienStan(const QString& uid, StanSprzetu stan, QString* blad)
+{
+    Sprzet* sztuka = sprzetDoZmiany(uid);
+    if (!sztuka) {
+        if (blad) *blad = "nieznany sprzęt " + uid;
+        return false;
+    }
+    if (sztuka->stan() == stan) {
+        return true;
+    }
+    // Stan „wypożyczony” ustawia tylko wypożyczenie i zwrot – inaczej pliki przestałyby się zgadzać
+    if (stan == StanSprzetu::Wypozyczony) {
+        if (blad) *blad = "stan „wypożyczony” ustawia się przez wypożyczenie";
+        return false;
+    }
+    if (sztuka->stan() == StanSprzetu::Wypozyczony) {
+        if (blad) *blad = sztuka->nazwa() + " jest wypożyczony – najpierw zwrot";
+        return false;
+    }
+
+    const StanSprzetu poprzedni = sztuka->stan();
+    sztuka->ustawStan(stan);
+    if (!m_repozytorium.zapiszSprzet(m_sprzet, blad)) {
+        sztuka->ustawStan(poprzedni);
+        return false;
+    }
+    return true;
+}
+
+// ------------------------------------------------------------------ klienci
+
+const std::vector<Klient>& Wypozyczalnia::klienci() const
+{
+    return m_klienci;
+}
+
+const Klient* Wypozyczalnia::znajdzKlienta(const QString& id) const
+{
+    const QString szukany = id.trimmed().toUpper();
+    for (const Klient& klient : m_klienci) {
+        if (klient.id() == szukany) {
+            return &klient;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<const Klient*> Wypozyczalnia::szukajKlientow(const QString& fraza) const
+{
+    std::vector<const Klient*> wynik;
+    for (const Klient& klient : m_klienci) {
+        if (klient.pasuje(fraza)) {
+            wynik.push_back(&klient);
+        }
+    }
+    return wynik;
+}
+
+bool Wypozyczalnia::dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
+                                 QString* idNowego, QString* blad)
+{
+    const QString i = imie.trimmed();
+    const QString n = nazwisko.trimmed();
+    const QString t = telefon.trimmed();
+    if (i.isEmpty() || n.isEmpty()) {
+        if (blad) *blad = "podaj imię i nazwisko";
+        return false;
+    }
+    static const QRegularExpression wzorTelefonu("^\\+?[0-9 -]{9,}$");
+    if (!t.isEmpty() && !wzorTelefonu.match(t).hasMatch()) {
+        if (blad) *blad = "niepoprawny numer telefonu „" + t + "”";
+        return false;
+    }
+
+    const QString id = noweIdKlienta();
+    m_klienci.emplace_back(id, i, n, t);
+    if (!m_repozytorium.zapiszKlientow(m_klienci, blad)) {
+        m_klienci.pop_back();
+        return false;
+    }
+    if (idNowego) *idNowego = id;
+    return true;
+}
+
+QString Wypozyczalnia::noweIdKlienta() const
+{
+    // Największy numer + 1; ID nie są używane ponownie
+    static const QRegularExpression wzor("^K(\\d+)$");
+    int najwiekszy = 0;
+    for (const Klient& klient : m_klienci) {
+        const QRegularExpressionMatch dopasowanie = wzor.match(klient.id());
+        if (dopasowanie.hasMatch()) {
+            najwiekszy = std::max(najwiekszy, dopasowanie.captured(1).toInt());
+        }
+    }
+    return QString("K%1").arg(najwiekszy + 1, 6, 10, QChar('0'));
+}
+
+// ------------------------------------------------------------------ wypożyczenia (listy)
+
+const std::vector<Wypozyczenie>& Wypozyczalnia::wypozyczenia() const
+{
+    return m_wypozyczenia;
+}
+
+const Wypozyczenie* Wypozyczalnia::znajdzWypozyczenie(const QString& id) const
+{
+    const QString szukany = id.trimmed().toUpper();
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        if (w.id() == szukany) {
+            return &w;
+        }
+    }
+    return nullptr;
+}
+
+std::vector<const Wypozyczenie*> Wypozyczalnia::otwarte() const
+{
+    std::vector<const Wypozyczenie*> wynik;
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        if (w.otwarte()) {
+            wynik.push_back(&w);
+        }
+    }
+    return wynik;
+}
+
+// ------------------------------------------------------------------ zapis
+
+bool Wypozyczalnia::zapiszWszystko(QString* blad)
+{
+    return m_repozytorium.zapiszSprzet(m_sprzet, blad)
+        && m_repozytorium.zapiszKlientow(m_klienci, blad)
+        && m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, blad);
+}
