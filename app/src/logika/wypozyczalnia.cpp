@@ -1,5 +1,4 @@
-// Wypozyczalnia – wczytanie danych, sprzęt, klienci, wypożyczenie.
-// Wycena i wypożyczenie; zwrot, kary i przedłużenie dochodzą w kolejnej części.
+// Wypozyczalnia – wczytanie danych, sprzęt, klienci, wypożyczenie, przedłużenie, zwrot, kary.
 
 #include "logika/wypozyczalnia.h"
 
@@ -364,6 +363,126 @@ QString Wypozyczalnia::noweIdWypozyczenia() const
     return QString("%1-%2").arg(m_oddzial).arg(najwiekszy + 1, 6, 10, QChar('0'));
 }
 
+bool Wypozyczalnia::przedluz(const QString& idWypozyczenia, int dodatkoweDni, double* doplata, QString* blad)
+{
+    Wypozyczenie* w = const_cast<Wypozyczenie*>(znajdzWypozyczenie(idWypozyczenia));
+    if (!w) {
+        if (blad) *blad = "nieznane wypożyczenie " + idWypozyczenia;
+        return false;
+    }
+    if (!w->otwarte()) {
+        if (blad) *blad = "wypożyczenie " + w->id() + " jest już zamknięte";
+        return false;
+    }
+    if (dodatkoweDni < 1) {
+        if (blad) *blad = "przedłużenie o co najmniej 1 dzień";
+        return false;
+    }
+
+    const Wypozyczenie poprzednie = *w;
+    w->przedluz(w->dataDo().addDays(dodatkoweDni));
+
+    // Nowa cena niezwróconych sztuk za cały (dłuższy) okres; dopłata = różnica
+    double roznica = 0.0;
+    for (Wypozyczenie::Pozycja& p : w->pozycje()) {
+        if (p.zwrocona()) {
+            continue;
+        }
+        const double nowaCena = m_strategia->cena(*znajdzSprzet(p.uid()), w->liczbaDni());
+        roznica += nowaCena - p.cena();
+        p.ustawCene(nowaCena);
+    }
+
+    if (!m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, blad)) {
+        *w = poprzednie;
+        return false;
+    }
+    if (doplata) *doplata = roznica;
+    return true;
+}
+
+// ------------------------------------------------------------------ zwrot
+
+const Wypozyczenie* Wypozyczalnia::wypozyczenieSprzetu(const QString& uid) const
+{
+    const QString szukany = uid.trimmed().toUpper();
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        const Wypozyczenie::Pozycja* p = w.pozycja(szukany);
+        if (w.otwarte() && p && !p->zwrocona()) {
+            return &w;
+        }
+    }
+    return nullptr;
+}
+
+Wypozyczenie* Wypozyczalnia::wypozyczenieDoZmiany(const QString& uid)
+{
+    return const_cast<Wypozyczenie*>(wypozyczenieSprzetu(uid));
+}
+
+bool Wypozyczalnia::zwroc(const QString& uid, bool uszkodzony, WynikZwrotu* wynik, QString* blad)
+{
+    return zakonczSztuke(uid, uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny, wynik, blad);
+}
+
+bool Wypozyczalnia::zglosZgubienie(const QString& uid, WynikZwrotu* wynik, QString* blad)
+{
+    return zakonczSztuke(uid, StanSprzetu::Zgubiony, wynik, blad);
+}
+
+bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad)
+{
+    const QString u = uid.trimmed().toUpper();
+    Sprzet* sztuka = sprzetDoZmiany(u);
+    if (!sztuka) {
+        if (blad) *blad = "nieznany tag " + u;
+        return false;
+    }
+    Wypozyczenie* w = wypozyczenieDoZmiany(u);
+    if (!w) {
+        if (blad) *blad = sztuka->nazwa() + " nie jest wypożyczony";
+        return false;
+    }
+
+    // Kary przez StrategiaCeny& (polimorfizm)
+    const QDate dzis = m_zegar.dzis();
+    WynikZwrotu wy;
+    wy.idWypozyczenia = w->id();
+    wy.dniSpoznienia = w->dniSpoznienia(dzis);
+    wy.karaSpoznienie = m_strategia->karaZaSpoznienie(*sztuka, wy.dniSpoznienia);
+    if (nowyStan == StanSprzetu::Zgubiony) {
+        wy.karaUszkodzenie = m_strategia->karaZaZgubienie(*sztuka);
+    } else if (nowyStan == StanSprzetu::Uszkodzony) {
+        wy.karaUszkodzenie = m_strategia->karaZaUszkodzenie(*sztuka);
+    }
+    wy.kara = wy.karaSpoznienie + wy.karaUszkodzenie;
+
+    const Wypozyczenie poprzednie = *w;
+    const StanSprzetu poprzedniStan = sztuka->stan();
+    const QString poprzedniaLokalizacja = sztuka->lokalizacja();
+
+    w->pozycja(u)->zwroc(dzis, wy.kara);
+    sztuka->ustawStan(nowyStan);
+    if (nowyStan != StanSprzetu::Zgubiony) {
+        sztuka->ustawLokalizacje(m_oddzial);   // oddany w tym oddziale
+    }
+    if (w->wszystkoZwrocone()) {
+        w->zamknij();
+        wy.wszystkoZwrocone = true;
+        wy.rozliczenie = w->kaucja() - w->sumaKar();
+    }
+
+    if (!zapiszWszystko(blad)) {
+        *w = poprzednie;
+        sztuka->ustawStan(poprzedniStan);
+        sztuka->ustawLokalizacje(poprzedniaLokalizacja);
+        zapiszWszystko(nullptr);
+        return false;
+    }
+    if (wynik) *wynik = wy;
+    return true;
+}
+
 // ------------------------------------------------------------------ wypożyczenia (listy)
 
 const std::vector<Wypozyczenie>& Wypozyczalnia::wypozyczenia() const
@@ -380,6 +499,30 @@ const Wypozyczenie* Wypozyczalnia::znajdzWypozyczenie(const QString& id) const
         }
     }
     return nullptr;
+}
+
+bool Wypozyczalnia::maPrzeterminowane(const QString& idKlienta) const
+{
+    const QString szukany = idKlienta.trimmed().toUpper();
+    const QDate dzis = m_zegar.dzis();
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        if (w.idKlienta() == szukany && w.przeterminowane(dzis)) {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::vector<const Wypozyczenie*> Wypozyczalnia::przeterminowane() const
+{
+    std::vector<const Wypozyczenie*> wynik;
+    const QDate dzis = m_zegar.dzis();
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        if (w.przeterminowane(dzis)) {
+            wynik.push_back(&w);
+        }
+    }
+    return wynik;
 }
 
 std::vector<const Wypozyczenie*> Wypozyczalnia::otwarte() const

@@ -109,6 +109,8 @@ private:
     QString noweIdKlienta() const;         // "K000001"
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
+    // Wspólne dla zwroc() i zglosZgubienie(): kary, data zwrotu, nowy stan, ewentualne zamknięcie
+    bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad);
 
     Repozytorium& m_repozytorium;
     const Zegar& m_zegar;
