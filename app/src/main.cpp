@@ -7,8 +7,11 @@
 #include <QApplication>
 #include <QTimer>
 
+#include "dane/repozytorium_plikowe.h"
+#include "gui/ekran_wypozyczenie.h"
 #include "gui/okno_glowne.h"
 #include "konfiguracja.h"
+#include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
 int main(int argc, char* argv[])
@@ -21,8 +24,30 @@ int main(int argc, char* argv[])
 
     Zegar zegar;
     OknoGlowne okno(konfiguracja.oddzial(), konfiguracja.portCzytnika(), zegar);
+
+    // Dane w plikach (app/dane/); Wypozyczalnia zna tylko Repozytorium& – polimorfizm
+    RepozytoriumPlikowe repozytorium;
+    Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
+    QString bladDanych;
+    const bool saDane = repozytorium.przygotuj(&bladDanych) && wypozyczalnia.wczytaj(&bladDanych);
+
+    // Gotowe ekrany zamiast zaślepek; skan trafia do ekranu, który jest widoczny
+    auto* ekranWypozyczenie = new EkranWypozyczenie(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Wypozyczenie, ekranWypozyczenie);
+    QObject::connect(ekranWypozyczenie, &EkranWypozyczenie::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranWypozyczenie, [&okno, ekranWypozyczenie](const QString& uid) {
+        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Wypozyczenie) ekranWypozyczenie->obsluzTag(uid);
+    });
+
     if (!jestKonfiguracja) {
         okno.pokazKomunikat(bladKonfiguracji, true);
+    } else if (!saDane) {
+        okno.pokazKomunikat("Błąd danych: " + bladDanych, true);
+    } else {
+        okno.pokazKomunikat(QString("Wczytano: %1 szt. sprzętu, %2 klientów, %3 wypożyczeń")
+                                .arg(wypozyczalnia.sprzet().size())
+                                .arg(wypozyczalnia.klienci().size())
+                                .arg(wypozyczalnia.wypozyczenia().size()));
     }
     okno.show();
 
