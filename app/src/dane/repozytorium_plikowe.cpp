@@ -10,8 +10,11 @@
 #include <QSet>
 #include <QTextStream>
 
+#include "czytnik/czytnik.h"
+
 namespace {
 
+const char* PLIK_SPRZETU = "sprzet.txt";
 const char* PLIK_CENNIKA = "cennik.txt";
 
 // Wszystkie pliki danych – przygotuj() kopiuje brakujące z folderu przykładowego
@@ -101,18 +104,80 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
 }
 
 // ------------------------------------------------------------------ sprzęt
-// TYMCZASOWE zaślepki – właściwy odczyt/zapis, gdy będą klasy sprzętu (Sprzet::utworz, cechyTekst, ustawCechy).
 
-bool RepozytoriumPlikowe::wczytajSprzet(std::vector<std::unique_ptr<Sprzet>>& /*wynik*/, QString* blad)
+bool RepozytoriumPlikowe::wczytajSprzet(std::vector<std::unique_ptr<Sprzet>>& wynik, QString* blad)
 {
-    if (blad) *blad = "odczyt sprzet.txt jeszcze nie zrobiony";
-    return false;
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_SPRZETU, 7, rekordy, blad)) {
+        return false;
+    }
+
+    std::vector<std::unique_ptr<Sprzet>> sprzet;
+    QSet<QString> uidy;
+    for (const Rekord& rekord : rekordy) {
+        const QString uid = rekord.pola[0].toUpper();
+        const QString& typ = rekord.pola[1];
+        const QString& nazwa = rekord.pola[2];
+        const QString& oddzial = rekord.pola[4];
+        const QString& lokalizacja = rekord.pola[5];
+        const QString& cechy = rekord.pola[6];
+
+        if (!Czytnik::poprawnyUid(uid)) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord, "niepoprawny UID „" + rekord.pola[0] + "”");
+            return false;
+        }
+        if (uidy.contains(uid)) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord, "UID " + uid + " występuje drugi raz");
+            return false;
+        }
+        if (nazwa.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord, "brak nazwy");
+            return false;
+        }
+
+        // Fabryka tworzy obiekt właściwej klasy pochodnej – dalej program widzi tylko Sprzet
+        std::unique_ptr<Sprzet> sztuka = Sprzet::utworz(typ, uid, nazwa);
+        if (!sztuka) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord, "nieznany typ sprzętu „" + typ + "”");
+            return false;
+        }
+
+        StanSprzetu stan;
+        if (!stanZTekstu(rekord.pola[3], stan)) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord, "nieznany stan „" + rekord.pola[3] + "”");
+            return false;
+        }
+        if (oddzial.isEmpty() || lokalizacja.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord, "brak oddziału albo lokalizacji");
+            return false;
+        }
+        // Polimorfizm: każdy rodzaj sam odczytuje swoje cechy
+        if (!sztuka->ustawCechy(cechy)) {
+            if (blad) *blad = opisBledu(PLIK_SPRZETU, rekord,
+                                        "niepoprawne cechy „" + cechy + "” dla typu " + sztuka->typ());
+            return false;
+        }
+
+        sztuka->ustawStan(stan);
+        sztuka->ustawOddzial(oddzial.toUpper());
+        sztuka->ustawLokalizacje(lokalizacja.toUpper());
+        uidy.insert(uid);
+        sprzet.push_back(std::move(sztuka));
+    }
+
+    wynik = std::move(sprzet);
+    return true;
 }
 
-bool RepozytoriumPlikowe::zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& /*sprzet*/, QString* blad)
+bool RepozytoriumPlikowe::zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad)
 {
-    if (blad) *blad = "zapis sprzet.txt jeszcze nie zrobiony";
-    return false;
+    std::vector<QStringList> rekordy;
+    rekordy.reserve(sprzet.size());
+    for (const std::unique_ptr<Sprzet>& sztuka : sprzet) {
+        rekordy.push_back({sztuka->uid(), sztuka->typ(), sztuka->nazwa(), stanNaTekst(sztuka->stan()),
+                           sztuka->oddzial(), sztuka->lokalizacja(), sztuka->cechyTekst()});
+    }
+    return zapiszRekordy(PLIK_SPRZETU, "uid;typ;nazwa;stan;oddzial;lokalizacja;cechy", rekordy, blad);
 }
 
 // ------------------------------------------------------------------ odczyt i zapis rekordów
