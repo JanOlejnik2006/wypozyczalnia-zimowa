@@ -1,5 +1,5 @@
-// Wypozyczalnia – wczytanie danych, sprzęt i klienci.
-// Wypożyczenie, zwrot, kary i przedłużenie dochodzą w kolejnych częściach.
+// Wypozyczalnia – wczytanie danych, sprzęt, klienci, wypożyczenie.
+// Wycena i wypożyczenie; zwrot, kary i przedłużenie dochodzą w kolejnej części.
 
 #include "logika/wypozyczalnia.h"
 
@@ -257,6 +257,111 @@ QString Wypozyczalnia::noweIdKlienta() const
         }
     }
     return QString("K%1").arg(najwiekszy + 1, 6, 10, QChar('0'));
+}
+
+// ------------------------------------------------------------------ wypożyczenie
+
+const Sprzet* Wypozyczalnia::sprzetDoWypozyczenia(const QString& uid, QString* blad) const
+{
+    const Sprzet* sztuka = znajdzSprzet(uid);
+    if (!sztuka) {
+        if (blad) *blad = "nieznany tag " + uid.trimmed().toUpper() + " – dodaj sprzęt w zakładce Sprzęt";
+        return nullptr;
+    }
+    if (!sztuka->dostepny()) {
+        if (blad) *blad = sztuka->nazwa() + ": " + stanDoWyswietlenia(sztuka->stan());
+        return nullptr;
+    }
+    if (sztuka->lokalizacja() != m_oddzial) {
+        if (blad) *blad = sztuka->nazwa() + " jest w oddziale " + sztuka->lokalizacja();
+        return nullptr;
+    }
+    return sztuka;
+}
+
+Wypozyczalnia::Wycena Wypozyczalnia::wycen(const QStringList& uidy, int dni) const
+{
+    // Polimorfizm: cena przez StrategiaCeny& – tu nie wiadomo, jak strategia ją liczy
+    Wycena wycena;
+    for (const QString& uid : uidy) {
+        if (const Sprzet* sztuka = znajdzSprzet(uid)) {
+            wycena.cena += m_strategia->cena(*sztuka, std::max(1, dni));
+            wycena.kaucja += m_strategia->kaucja(*sztuka);
+        }
+    }
+    wycena.razem = wycena.cena + wycena.kaucja;
+    return wycena;
+}
+
+bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, int dni,
+                             QString* idNowego, QString* blad)
+{
+    const Klient* klient = znajdzKlienta(idKlienta);
+    if (!klient) {
+        if (blad) *blad = "nieznany klient " + idKlienta;
+        return false;
+    }
+    if (uidy.isEmpty()) {
+        if (blad) *blad = "nie zeskanowano żadnego sprzętu";
+        return false;
+    }
+    if (dni < 1) {
+        if (blad) *blad = "wypożyczenie musi trwać co najmniej 1 dzień";
+        return false;
+    }
+
+    // Każda sztuka raz i każda dostępna w tym oddziale
+    QStringList czyste;
+    for (const QString& uid : uidy) {
+        const QString u = uid.trimmed().toUpper();
+        if (czyste.contains(u)) {
+            if (blad) *blad = "sprzęt " + u + " zeskanowano dwa razy";
+            return false;
+        }
+        if (!sprzetDoWypozyczenia(u, blad)) {
+            return false;
+        }
+        czyste.append(u);
+    }
+
+    const QDate dzis = m_zegar.dzis();
+    const QString id = noweIdWypozyczenia();
+    const Wycena wycena = wycen(czyste, dni);
+    Wypozyczenie nowe(id, klient->id(), m_oddzial, dzis, dzis.addDays(dni), wycena.kaucja);
+    for (const QString& uid : czyste) {
+        nowe.dodajPozycje(Wypozyczenie::Pozycja(uid, m_strategia->cena(*znajdzSprzet(uid), dni)));
+    }
+
+    m_wypozyczenia.push_back(nowe);
+    for (const QString& uid : czyste) {
+        sprzetDoZmiany(uid)->ustawStan(StanSprzetu::Wypozyczony);
+    }
+
+    if (!zapiszWszystko(blad)) {
+        // Cofnięcie w pamięci i próba przywrócenia plików
+        m_wypozyczenia.pop_back();
+        for (const QString& uid : czyste) {
+            sprzetDoZmiany(uid)->ustawStan(StanSprzetu::Dostepny);
+        }
+        zapiszWszystko(nullptr);
+        return false;
+    }
+    if (idNowego) *idNowego = id;
+    return true;
+}
+
+QString Wypozyczalnia::noweIdWypozyczenia() const
+{
+    // "<ODDZIAL>-000123": największy numer tego oddziału + 1
+    const QRegularExpression wzor("^" + QRegularExpression::escape(m_oddzial) + "-(\\d+)$");
+    int najwiekszy = 0;
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        const QRegularExpressionMatch dopasowanie = wzor.match(w.id());
+        if (dopasowanie.hasMatch()) {
+            najwiekszy = std::max(najwiekszy, dopasowanie.captured(1).toInt());
+        }
+    }
+    return QString("%1-%2").arg(m_oddzial).arg(najwiekszy + 1, 6, 10, QChar('0'));
 }
 
 // ------------------------------------------------------------------ wypożyczenia (listy)
