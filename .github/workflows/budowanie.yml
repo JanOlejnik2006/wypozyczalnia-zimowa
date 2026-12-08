@@ -46,10 +46,11 @@ jobs:
       - uses: actions/checkout@v7
 
       # Biblioteki potrzebne Qt na Linuksie. Pakiety trzymane w pamięci podręcznej GitHuba –
-      # serwery Ubuntu bywają bardzo wolne, więc pobieramy je tylko przy pierwszym przebiegu.
+      # serwery Ubuntu bywają bardzo wolne, więc pobieramy je tylko przy pierwszym przebiegu
+      # (dlatego długi limit – pamięć podręczna zapisuje się dopiero po udanym pobraniu).
       - name: Biblioteki systemowe (Linux)
         if: runner.os == 'Linux'
-        timeout-minutes: 10
+        timeout-minutes: 30
         uses: awalsh128/cache-apt-pkgs-action@v2.0.4
         with:
           packages: libgl1-mesa-dev libxkbcommon-dev
