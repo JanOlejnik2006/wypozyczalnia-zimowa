@@ -44,15 +44,22 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Pobieranie z internetu potrafi się zawiesić po stronie GitHuba – limit czasu i ponawianie,
+      # żeby zawieszenie kończyło się błędem po kilku minutach (wtedy: Re-run failed jobs)
       - name: Biblioteki systemowe (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev
+        timeout-minutes: 5
+        run: |
+          APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+          sudo apt-get $APT update
+          sudo apt-get $APT install -y --no-install-recommends ninja-build libgl1-mesa-dev libxkbcommon-dev
 
       - name: Ninja (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja
 
       - name: Qt 6
+        timeout-minutes: 10
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ matrix.qt }}
