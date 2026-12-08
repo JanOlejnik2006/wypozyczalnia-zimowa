@@ -6,14 +6,20 @@
 
 #include <QApplication>
 #include <QTimer>
+#include <memory>
 
 #include "dane/repozytorium_plikowe.h"
+#include "gui/ekran_klienci.h"
+#include "gui/ekran_przeterminowane.h"
+#include "gui/ekran_raporty.h"
+#include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
 #include "konfiguracja.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
+#include "raporty/raporty.h"
 
 int main(int argc, char* argv[])
 {
@@ -46,6 +52,26 @@ int main(int argc, char* argv[])
     QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranZwrot, [&okno, ekranZwrot](const QString& uid) {
         if (okno.aktualnyEkran() == OknoGlowne::Ekran::Zwrot) ekranZwrot->obsluzTag(uid);
     });
+
+    auto* ekranSprzet = new EkranSprzet(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Sprzet, ekranSprzet);
+    QObject::connect(ekranSprzet, &EkranSprzet::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranSprzet, [&okno, ekranSprzet](const QString& uid) {
+        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Sprzet) ekranSprzet->obsluzTag(uid);
+    });
+
+    auto* ekranKlienci = new EkranKlienci(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Klienci, ekranKlienci);
+    QObject::connect(ekranKlienci, &EkranKlienci::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+
+    okno.ustawEkran(OknoGlowne::Ekran::Przeterminowane, new EkranPrzeterminowane(wypozyczalnia));
+
+    // Raporty przez Raport* – ekran nie wie, który to raport (polimorfizm)
+    auto* ekranRaporty = new EkranRaporty(wypozyczalnia);
+    ekranRaporty->dodajRaport(std::make_unique<RaportWypozyczen>());
+    ekranRaporty->dodajRaport(std::make_unique<RaportPrzychodu>());
+    okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
+    QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
     if (!jestKonfiguracja) {
         okno.pokazKomunikat(bladKonfiguracji, true);
