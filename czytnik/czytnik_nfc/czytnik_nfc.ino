@@ -10,6 +10,13 @@
 //               ERR:NO_PN532      brak komunikacji z PN532 (czytnik sam próbuje dalej)
 //               INFO:...          informacje dodatkowe (aplikacja może je pomijać)
 //   PC -> ESP:  PING              ESP odpowiada PONG (sprawdzenie, czy to nasz czytnik)
+//
+// Dioda RGB WS2812B na GPIO8 (ta na płytce Super Mini; zewnętrzną można podłączyć równolegle –
+// DIN do GPIO8, zasilanie z 3V3, nie z 5 V):
+//   żółta  – uruchamianie PN532
+//   zielona (słaba) – czytnik gotowy
+//   niebieskie mignięcie – odczytano nowy tag
+//   czerwona – brak komunikacji z PN532
 
 #include <Wire.h>
 #include <Adafruit_PN532.h>
@@ -24,6 +31,11 @@ const int PIN_IRQ = 18;
 // dajemy GPIO4. Jeśli połączyć z nim pad RSTPDN płytki PN532, biblioteka
 // będzie resetować PN532 przy każdym starcie (wyjście z każdego zawieszenia).
 const int PIN_RESET_NIEUZYWANY = 4;
+
+// Dioda WS2812B i jasność kolorów (0–255; mała, żeby nie oślepiała i nie brała dużo prądu)
+const int PIN_DIODY = 8;
+const uint8_t JASNOSC = 24;
+const unsigned long MIGNIECIE_MS = 200;
 
 // Ten sam tag jest ignorowany, dopóki leży przy czytniku
 // i jeszcze przez tyle milisekund po zabraniu go.
@@ -46,6 +58,54 @@ unsigned long ostatnieSprawdzenie = 0;
 String polecenie = "";
 int poziomSDA = 1;   // stan linii I2C zmierzony przy ostatnim odblokowaniu
 int poziomSCL = 1;
+
+// --- Dioda ---
+enum Kolor { WYLACZONA, ZOLTY, ZIELONY, NIEBIESKI, CZERWONY };
+Kolor kolorDiody = WYLACZONA;
+Kolor kolorStanu = WYLACZONA;   // kolor, do którego dioda wraca po mignięciu
+unsigned long koniecMigniecia = 0;
+
+void ustawDiode(Kolor kolor)
+{
+    if (kolor == kolorDiody) {
+        return;   // zapis do diody tylko przy zmianie
+    }
+    kolorDiody = kolor;
+    switch (kolor) {
+    case ZOLTY:     rgbLedWrite(PIN_DIODY, JASNOSC, JASNOSC / 2, 0); break;
+    case ZIELONY:   rgbLedWrite(PIN_DIODY, 0, JASNOSC / 3, 0); break;   // stan spoczynku – słabiej
+    case NIEBIESKI: rgbLedWrite(PIN_DIODY, 0, 0, JASNOSC * 4); break;   // mignięcie – wyraźnie
+    case CZERWONY:  rgbLedWrite(PIN_DIODY, JASNOSC, 0, 0); break;
+    default:        rgbLedWrite(PIN_DIODY, 0, 0, 0); break;
+    }
+}
+
+// Stan czytnika – dioda świeci tym kolorem, gdy nie miga
+void ustawStan(Kolor kolor)
+{
+    kolorStanu = kolor;
+    if (koniecMigniecia == 0) {
+        ustawDiode(kolor);
+    }
+}
+
+void mignij()
+{
+    ustawDiode(NIEBIESKI);
+    koniecMigniecia = millis() + MIGNIECIE_MS;
+    if (koniecMigniecia == 0) {
+        koniecMigniecia = 1;   // 0 znaczy „nie miga”
+    }
+}
+
+// Po mignięciu powrót do koloru stanu
+void odswiezDiode()
+{
+    if (koniecMigniecia != 0 && (long)(millis() - koniecMigniecia) >= 0) {
+        koniecMigniecia = 0;
+        ustawDiode(kolorStanu);
+    }
+}
 
 String uidNaTekst(uint8_t* uid, uint8_t dlugosc)
 {
@@ -81,6 +141,7 @@ void czekaj(unsigned long ms)
     unsigned long start = millis();
     while (millis() - start < ms) {
         obsluzPolecenia();
+        odswiezDiode();
         delay(10);
     }
 }
@@ -172,6 +233,7 @@ int przywrocPN532()
 // Uruchamia PN532; jeśli nie odpowiada – próbuje do skutku
 void uruchomPN532()
 {
+    ustawStan(ZOLTY);
     while (true) {
         odblokujI2C();
         int adres = przywrocPN532();
@@ -185,6 +247,7 @@ void uruchomPN532()
             break;
         }
         Serial.println("ERR:NO_PN532");
+        ustawStan(CZERWONY);
         // 0 = PN532 potwierdza adres, 2 = brak odpowiedzi na adres, inne = błąd magistrali
         Serial.print("INFO:I2C 0x24 wynik ");
         Serial.print(adres);
@@ -201,6 +264,7 @@ void uruchomPN532()
 
     nfc.SAMConfig();   // normalny tryb odczytu tagów
     ostatnieSprawdzenie = millis();
+    ustawStan(ZIELONY);
     Serial.println("READY");
 }
 
@@ -231,6 +295,7 @@ void setup()
 void loop()
 {
     obsluzPolecenia();
+    odswiezDiode();
 
     uint8_t uid[10];
     uint8_t dlugosc = 0;
@@ -242,6 +307,7 @@ void loop()
             ostatnieSprawdzenie = millis();
             if (!pn532Odpowiada()) {
                 Serial.println("ERR:NO_PN532");
+                ustawStan(CZERWONY);
                 uruchomPN532();
             }
         }
@@ -263,4 +329,5 @@ void loop()
 
     Serial.print("TAG:");
     Serial.println(tekst);
+    mignij();
 }
