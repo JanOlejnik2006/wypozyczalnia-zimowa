@@ -8,6 +8,7 @@
 #include <QTimer>
 
 #include "dane/repozytorium_plikowe.h"
+#include "gui/ekran_klienci.h"
 #include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
@@ -54,6 +55,10 @@ int main(int argc, char* argv[])
     QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranSprzet, [&okno, ekranSprzet](const QString& uid) {
         if (okno.aktualnyEkran() == OknoGlowne::Ekran::Sprzet) ekranSprzet->obsluzTag(uid);
     });
+
+    auto* ekranKlienci = new EkranKlienci(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Klienci, ekranKlienci);
+    QObject::connect(ekranKlienci, &EkranKlienci::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
     if (!jestKonfiguracja) {
         okno.pokazKomunikat(bladKonfiguracji, true);
