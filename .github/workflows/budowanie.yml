@@ -23,8 +23,9 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Ubuntu 24.04 zamiast ubuntu-latest (26.04) – tam pobieranie pakietów apt trwa minutami
           - nazwa: Linux
-            system: ubuntu-latest
+            system: ubuntu-24.04
             generator: Ninja
             qt: '6.12.1'
           # Qt 6.11+ na Windowsie ma nowy układ pakietów, którego aqtinstall (instalator w akcji)
