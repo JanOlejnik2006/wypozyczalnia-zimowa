@@ -1,6 +1,6 @@
 # Budowanie aplikacji na Linuksie, Windowsie (MinGW – jak u Matiego) i macOS (Qt 6)
-# przy każdym Pull Requeście i pushu do main. Na koniec aplikacja startuje bez ekranu
-# i robi zrzut okna (do pobrania w zakładce Actions → Artifacts).
+# przy każdym Pull Requeście i pushu do main. Potem testy jednostkowe (Qt Test), a na koniec
+# aplikacja startuje bez ekranu i robi zrzut okna (do pobrania w zakładce Actions → Artifacts).
 
 name: Budowanie
 
@@ -77,6 +77,10 @@ jobs:
       - name: Budowanie
         working-directory: app
         run: cmake --build build --parallel
+
+      - name: Testy jednostkowe
+        working-directory: app
+        run: ctest --test-dir build --output-on-failure
 
       - name: Uruchomienie bez ekranu (zrzut okna)
         working-directory: app

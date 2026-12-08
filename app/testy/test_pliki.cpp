@@ -1,0 +1,236 @@
+// Testy plików danych (RepozytoriumPlikowe): dane przykładowe, zapis i ponowny odczyt,
+// komunikaty o błędach w plikach (z nazwą pliku i numerem linii).
+// Każdy test pracuje w osobnym folderze tymczasowym.
+
+#include <QtTest>
+
+#include <QFile>
+#include <QTemporaryDir>
+
+#include "dane/repozytorium_plikowe.h"
+#include "model/rodzaje_sprzetu.h"
+
+class TestPliki : public QObject {
+    Q_OBJECT
+
+private:
+    std::unique_ptr<QTemporaryDir> m_folder;
+
+    QString sciezka(const QString& plik) const { return m_folder->filePath(plik); }
+
+    void zapisz(const QString& plik, const QString& tekst)
+    {
+        QFile f(sciezka(plik));
+        QVERIFY(f.open(QIODevice::WriteOnly | QIODevice::Text));
+        f.write(tekst.toUtf8());
+    }
+
+    // Repozytorium na pustym folderze tymczasowym (bez kopiowania danych przykładowych)
+    RepozytoriumPlikowe puste() const { return RepozytoriumPlikowe(m_folder->path(), "brak"); }
+
+private slots:
+    void init()
+    {
+        m_folder = std::make_unique<QTemporaryDir>();
+        QVERIFY(m_folder->isValid());
+    }
+
+    void danePrzykladowe()
+    {
+        RepozytoriumPlikowe repozytorium(m_folder->path(), DANE_PRZYKLADOWE);
+        QString blad;
+        QVERIFY2(repozytorium.przygotuj(&blad), qPrintable(blad));
+        QVERIFY(QFile::exists(sciezka("sprzet.txt")));
+
+        Cennik cennik;
+        std::vector<std::unique_ptr<Sprzet>> sprzet;
+        std::vector<Klient> klienci;
+        std::vector<Wypozyczenie> wypozyczenia;
+        QVERIFY2(repozytorium.wczytajCennik(cennik, &blad), qPrintable(blad));
+        QVERIFY2(repozytorium.wczytajSprzet(sprzet, &blad), qPrintable(blad));
+        QVERIFY2(repozytorium.wczytajKlientow(klienci, &blad), qPrintable(blad));
+        QVERIFY2(repozytorium.wczytajWypozyczenia(wypozyczenia, &blad), qPrintable(blad));
+
+        QCOMPARE(cennik.typy().size(), 5);
+        QCOMPARE(sprzet.size(), std::size_t(11));
+        QCOMPARE(klienci.size(), std::size_t(5));
+        QVERIFY(wypozyczenia.empty());   // brak plików wypożyczeń = brak wypożyczeń
+
+        // Każda sztuka ma typ z cennika
+        for (const auto& sztuka : sprzet) {
+            QVERIFY2(cennik.zawiera(sztuka->typ()), qPrintable(sztuka->uid()));
+        }
+    }
+
+    // przygotuj() nie nadpisuje danych, które już są
+    void przygotujNieNadpisuje()
+    {
+        zapisz("klienci.txt", "K000009;Jan;Testowy;\n");
+        RepozytoriumPlikowe repozytorium(m_folder->path(), DANE_PRZYKLADOWE);
+        QVERIFY(repozytorium.przygotuj());
+        std::vector<Klient> klienci;
+        QVERIFY(repozytorium.wczytajKlientow(klienci));
+        QCOMPARE(klienci.size(), std::size_t(1));
+        QCOMPARE(klienci[0].id(), QString("K000009"));
+    }
+
+    void komentarzeIPusteLinie()
+    {
+        zapisz("klienci.txt", "# id;imie;nazwisko;telefon\n\n  K000001 ; Anna ; Nowak ; 600100200 \n# koniec\n");
+        RepozytoriumPlikowe repozytorium = puste();
+        std::vector<Klient> klienci;
+        QString blad;
+        QVERIFY2(repozytorium.wczytajKlientow(klienci, &blad), qPrintable(blad));
+        QCOMPARE(klienci.size(), std::size_t(1));
+        QCOMPARE(klienci[0].nazwisko(), QString("Nowak"));   // pola przycięte
+    }
+
+    void zapisIOdczytSprzetu()
+    {
+        RepozytoriumPlikowe repozytorium = puste();
+        std::vector<std::unique_ptr<Sprzet>> sprzet;
+        sprzet.push_back(Sprzet::utworz("narty", "6CB3DC42", "Narty 170"));
+        QVERIFY(sprzet.back()->ustawCechy("dlugosc=170,din=8.5"));
+        sprzet.back()->ustawStan(StanSprzetu::WSerwisie);
+        sprzet.back()->ustawOddzial("ZAKOPANE");
+        sprzet.back()->ustawLokalizacje("KRAKOW");
+        sprzet.push_back(Sprzet::utworz("kask", "D0AC75E7", "Kask M"));
+        QVERIFY(sprzet.back()->ustawCechy("rozmiar=M"));
+        sprzet.back()->ustawOddzial("ZAKOPANE");
+        sprzet.back()->ustawLokalizacje("ZAKOPANE");
+
+        QString blad;
+        QVERIFY2(repozytorium.zapiszSprzet(sprzet, &blad), qPrintable(blad));
+        std::vector<std::unique_ptr<Sprzet>> odczytany;
+        QVERIFY2(repozytorium.wczytajSprzet(odczytany, &blad), qPrintable(blad));
+
+        QCOMPARE(odczytany.size(), std::size_t(2));
+        QVERIFY(dynamic_cast<Narty*>(odczytany[0].get()));   // polimorfizm: właściwa klasa pochodna
+        QVERIFY(dynamic_cast<Kask*>(odczytany[1].get()));
+        QCOMPARE(odczytany[0]->cechyTekst(), QString("dlugosc=170,din=8.5"));
+        QCOMPARE(odczytany[0]->stan(), StanSprzetu::WSerwisie);
+        QCOMPARE(odczytany[0]->lokalizacja(), QString("KRAKOW"));
+        QCOMPARE(odczytany[1]->nazwa(), QString("Kask M"));
+    }
+
+    void zapisIOdczytWypozyczen()
+    {
+        RepozytoriumPlikowe repozytorium = puste();
+        const QDate od(2026, 12, 1);
+        Wypozyczenie otwarte("ZAKOPANE-000001", "K000001", "ZAKOPANE", od, od.addDays(3), 400.0);
+        otwarte.dodajPozycje({"6CB3DC42", 180.0});
+        Wypozyczenie::Pozycja zwrocona("D0AC75E7", 45.0);
+        zwrocona.zwroc(od.addDays(5), 40.0);
+        otwarte.dodajPozycje(zwrocona);
+        Wypozyczenie zamkniete("ZAKOPANE-000002", "K000002", "ZAKOPANE", od, od.addDays(1), 50.0);
+        Wypozyczenie::Pozycja kijki("9265786A", 10.0);
+        kijki.zwroc(od.addDays(1), 0.0);
+        zamkniete.dodajPozycje(kijki);
+        zamkniete.zamknij();
+
+        QString blad;
+        QVERIFY2(repozytorium.zapiszWypozyczenia({otwarte, zamkniete}, &blad), qPrintable(blad));
+        std::vector<Wypozyczenie> odczytane;
+        QVERIFY2(repozytorium.wczytajWypozyczenia(odczytane, &blad), qPrintable(blad));
+
+        QCOMPARE(odczytane.size(), std::size_t(2));
+        const Wypozyczenie& w = odczytane[0];
+        QCOMPARE(w.id(), QString("ZAKOPANE-000001"));
+        QCOMPARE(w.dataDo(), od.addDays(3));
+        QCOMPARE(w.kaucja(), 400.0);
+        QVERIFY(w.otwarte());
+        QCOMPARE(w.pozycje().size(), std::size_t(2));
+        QVERIFY(!w.pozycja("6CB3DC42")->zwrocona());
+        QCOMPARE(w.pozycja("D0AC75E7")->dataZwrotu(), od.addDays(5));
+        QCOMPARE(w.pozycja("D0AC75E7")->kara(), 40.0);
+        QCOMPARE(w.sumaCen(), 225.0);
+        QVERIFY(!odczytane[1].otwarte());
+    }
+
+    void zapisIOdczytKlientow()
+    {
+        RepozytoriumPlikowe repozytorium = puste();
+        // ';' w polu nie może rozbić rekordu
+        QVERIFY(repozytorium.zapiszKlientow({Klient("K000001", "Anna", "Nowak;Kowalska", "600100200")}));
+        std::vector<Klient> klienci;
+        QString blad;
+        QVERIFY2(repozytorium.wczytajKlientow(klienci, &blad), qPrintable(blad));
+        QCOMPARE(klienci.size(), std::size_t(1));
+        QCOMPARE(klienci[0].telefon(), QString("600100200"));
+    }
+
+    // Błąd w pliku: false i opis z nazwą pliku, numerem linii i przyczyną
+    void bledy_data()
+    {
+        QTest::addColumn<QString>("plik");
+        QTest::addColumn<QString>("tresc");
+        QTest::addColumn<QString>("oczekiwany");
+
+        const QString cennikNarty = "narty;60.00;300.00;80.00;400.00;1500.00\n";
+        QTest::newRow("cennik: typ drugi raz") << "cennik.txt" << cennikNarty + cennikNarty
+                                               << "cennik.txt, linia 2: typ „narty” występuje drugi raz";
+        QTest::newRow("cennik: zła kwota") << "cennik.txt" << "narty;6O.00;300.00;80.00;400.00;1500.00\n"
+                                           << "cennik.txt, linia 1: niepoprawna kwota „6O.00”";
+        QTest::newRow("cennik: za mało pól") << "cennik.txt" << "narty;60.00\n" << "cennik.txt, linia 1:";
+        QTest::newRow("cennik: pusty") << "cennik.txt" << "# typ;cena\n" << "brak cennika";
+
+        const QString narty = "6CB3DC42;narty;Narty;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8\n";
+        QTest::newRow("sprzęt: zły UID") << "sprzet.txt"
+                                         << "XYZ;narty;Narty;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8\n"
+                                         << "sprzet.txt, linia 1: niepoprawny UID „XYZ”";
+        QTest::newRow("sprzęt: UID drugi raz") << "sprzet.txt" << narty + narty
+                                               << "sprzet.txt, linia 2: UID 6CB3DC42 występuje drugi raz";
+        QTest::newRow("sprzęt: nieznany typ") << "sprzet.txt"
+                                              << "6CB3DC42;sanki;Sanki;dostepny;ZAKOPANE;ZAKOPANE;x=1\n"
+                                              << "nieznany typ sprzętu „sanki”";
+        QTest::newRow("sprzęt: nieznany stan") << "sprzet.txt"
+                                               << "6CB3DC42;narty;Narty;zepsuty;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8\n"
+                                               << "nieznany stan „zepsuty”";
+        QTest::newRow("sprzęt: złe cechy") << "sprzet.txt"
+                                           << "6CB3DC42;narty;Narty;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170\n"
+                                           << "sprzet.txt, linia 1:";
+
+        QTest::newRow("klienci: id drugi raz") << "klienci.txt" << "K000001;Anna;Nowak;\nK000001;Jan;Nowak;\n"
+                                               << "klienci.txt, linia 2: klient „K000001” występuje drugi raz";
+        QTest::newRow("klienci: brak nazwiska") << "klienci.txt" << "K000001;Anna;;\n" << "brak nazwiska";
+
+        QTest::newRow("wypożyczenia: zła data") << "wypozyczenia.txt"
+                                                << "Z-1;K000001;ZAKOPANE;2026-13-01;2026-12-04;100.00;otwarte\n"
+                                                << "niepoprawna data od „2026-13-01”";
+        QTest::newRow("wypożyczenia: do przed od") << "wypozyczenia.txt"
+                                                   << "Z-1;K000001;ZAKOPANE;2026-12-05;2026-12-04;100.00;otwarte\n"
+                                                   << "data do jest wcześniejsza niż data od";
+        QTest::newRow("pozycje: nieznane wypożyczenie") << "pozycje.txt" << "Z-9;6CB3DC42;60.00;;0.00\n"
+                                                        << "pozycje.txt, linia 1: nieznane wypożyczenie „Z-9”";
+    }
+
+    void bledy()
+    {
+        QFETCH(QString, plik);
+        QFETCH(QString, tresc);
+        QFETCH(QString, oczekiwany);
+        zapisz(plik, tresc);
+
+        RepozytoriumPlikowe repozytorium = puste();
+        QString blad;
+        bool ok = true;
+        if (plik == "cennik.txt") {
+            Cennik cennik;
+            ok = repozytorium.wczytajCennik(cennik, &blad);
+        } else if (plik == "sprzet.txt") {
+            std::vector<std::unique_ptr<Sprzet>> sprzet;
+            ok = repozytorium.wczytajSprzet(sprzet, &blad);
+        } else if (plik == "klienci.txt") {
+            std::vector<Klient> klienci;
+            ok = repozytorium.wczytajKlientow(klienci, &blad);
+        } else {
+            std::vector<Wypozyczenie> wypozyczenia;
+            ok = repozytorium.wczytajWypozyczenia(wypozyczenia, &blad);
+        }
+        QVERIFY(!ok);
+        QVERIFY2(blad.contains(oczekiwany), qPrintable("jest: " + blad));
+    }
+};
+
+QTEST_GUILESS_MAIN(TestPliki)
+#include "test_pliki.moc"
