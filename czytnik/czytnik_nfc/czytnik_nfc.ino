@@ -15,7 +15,7 @@
 // DIN do GPIO8, zasilanie z 3V3, nie z 5 V):
 //   żółta  – uruchamianie PN532
 //   zielona (słaba) – czytnik gotowy
-//   niebieskie mignięcie – odczytano nowy tag
+//   3 niebieskie mignięcia – odczytano nowy tag
 //   czerwona – brak komunikacji z PN532
 
 #include <Wire.h>
@@ -35,7 +35,9 @@ const int PIN_RESET_NIEUZYWANY = 4;
 // Dioda WS2812B i jasność kolorów (0–255; mała, żeby nie oślepiała i nie brała dużo prądu)
 const int PIN_DIODY = 8;
 const uint8_t JASNOSC = 24;
-const unsigned long MIGNIECIE_MS = 200;
+const unsigned long MIGNIECIE_MS = 600;   // jedno niebieskie mignięcie po odczycie tagu
+const unsigned long PRZERWA_MS = 200;     // przerwa między mignięciami
+const int LICZBA_MIGNIEC = 3;
 
 // Ten sam tag jest ignorowany, dopóki leży przy czytniku
 // i jeszcze przez tyle milisekund po zabraniu go.
@@ -62,8 +64,9 @@ int poziomSCL = 1;
 // --- Dioda ---
 enum Kolor { WYLACZONA, ZOLTY, ZIELONY, NIEBIESKI, CZERWONY };
 Kolor kolorDiody = WYLACZONA;
-Kolor kolorStanu = WYLACZONA;   // kolor, do którego dioda wraca po mignięciu
-unsigned long koniecMigniecia = 0;
+Kolor kolorStanu = WYLACZONA;   // kolor, do którego dioda wraca po mignięciach
+bool miga = false;
+unsigned long poczatekMigania = 0;
 
 void ustawDiode(Kolor kolor)
 {
@@ -84,27 +87,32 @@ void ustawDiode(Kolor kolor)
 void ustawStan(Kolor kolor)
 {
     kolorStanu = kolor;
-    if (koniecMigniecia == 0) {
+    if (!miga) {
         ustawDiode(kolor);
     }
 }
 
 void mignij()
 {
+    miga = true;
+    poczatekMigania = millis();
     ustawDiode(NIEBIESKI);
-    koniecMigniecia = millis() + MIGNIECIE_MS;
-    if (koniecMigniecia == 0) {
-        koniecMigniecia = 1;   // 0 znaczy „nie miga”
-    }
 }
 
-// Po mignięciu powrót do koloru stanu
+// Mignięcia (niebieski / zgaszona) bez blokowania pętli, potem powrót do koloru stanu
 void odswiezDiode()
 {
-    if (koniecMigniecia != 0 && (long)(millis() - koniecMigniecia) >= 0) {
-        koniecMigniecia = 0;
-        ustawDiode(kolorStanu);
+    if (!miga) {
+        return;
     }
+    const unsigned long okres = MIGNIECIE_MS + PRZERWA_MS;
+    const unsigned long minelo = millis() - poczatekMigania;
+    if (minelo >= LICZBA_MIGNIEC * okres - PRZERWA_MS) {
+        miga = false;
+        ustawDiode(kolorStanu);
+        return;
+    }
+    ustawDiode(minelo % okres < MIGNIECIE_MS ? NIEBIESKI : WYLACZONA);
 }
 
 String uidNaTekst(uint8_t* uid, uint8_t dlugosc)
