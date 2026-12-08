@@ -45,23 +45,15 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
-      # Pobieranie z internetu potrafi się zawiesić po stronie GitHuba – limit czasu i ponawianie,
-      # żeby zawieszenie kończyło się błędem po kilku minutach (wtedy: Re-run failed jobs)
+      # Biblioteki potrzebne Qt na Linuksie. Pakiety trzymane w pamięci podręcznej GitHuba –
+      # serwery Ubuntu bywają bardzo wolne, więc pobieramy je tylko przy pierwszym przebiegu.
       - name: Biblioteki systemowe (Linux)
         if: runner.os == 'Linux'
-        timeout-minutes: 5
-        run: |
-          # apt tylko dla pakietów, których brakuje na maszynie
-          BRAKUJE=""
-          for pakiet in libgl1-mesa-dev libxkbcommon-dev; do
-            dpkg -s "$pakiet" >/dev/null 2>&1 || BRAKUJE="$BRAKUJE $pakiet"
-          done
-          echo "Brakujące pakiety:${BRAKUJE:- brak}"
-          if [ -n "$BRAKUJE" ]; then
-            APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
-            sudo apt-get $APT update
-            sudo apt-get $APT install -y --no-install-recommends $BRAKUJE
-          fi
+        timeout-minutes: 10
+        uses: awalsh128/cache-apt-pkgs-action@v2.0.4
+        with:
+          packages: libgl1-mesa-dev libxkbcommon-dev
+          version: '1'
 
       - name: Ninja (macOS)
         if: runner.os == 'macOS'
