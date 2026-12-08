@@ -23,9 +23,10 @@ jobs:
       fail-fast: false
       matrix:
         include:
+          # Ubuntu 24.04 zamiast ubuntu-latest (26.04) – tam pobieranie pakietów apt trwa minutami
           - nazwa: Linux
-            system: ubuntu-latest
-            generator: Ninja
+            system: ubuntu-24.04
+            generator: Unix Makefiles   # make jest na maszynie – bez doinstalowywania Ninja
             qt: '6.12.1'
           # Qt 6.11+ na Windowsie ma nowy układ pakietów, którego aqtinstall (instalator w akcji)
           # jeszcze nie obsługuje – najnowsze, jakie umie, to 6.10.2 (z MinGW 13.1)
@@ -44,15 +45,30 @@ jobs:
     steps:
       - uses: actions/checkout@v7
 
+      # Pobieranie z internetu potrafi się zawiesić po stronie GitHuba – limit czasu i ponawianie,
+      # żeby zawieszenie kończyło się błędem po kilku minutach (wtedy: Re-run failed jobs)
       - name: Biblioteki systemowe (Linux)
         if: runner.os == 'Linux'
-        run: sudo apt-get update && sudo apt-get install -y ninja-build libgl1-mesa-dev libxkbcommon-dev
+        timeout-minutes: 5
+        run: |
+          # apt tylko dla pakietów, których brakuje na maszynie
+          BRAKUJE=""
+          for pakiet in libgl1-mesa-dev libxkbcommon-dev; do
+            dpkg -s "$pakiet" >/dev/null 2>&1 || BRAKUJE="$BRAKUJE $pakiet"
+          done
+          echo "Brakujące pakiety:${BRAKUJE:- brak}"
+          if [ -n "$BRAKUJE" ]; then
+            APT="-o Acquire::Retries=3 -o Acquire::http::Timeout=30 -o Acquire::https::Timeout=30"
+            sudo apt-get $APT update
+            sudo apt-get $APT install -y --no-install-recommends $BRAKUJE
+          fi
 
       - name: Ninja (macOS)
         if: runner.os == 'macOS'
         run: brew install ninja
 
       - name: Qt 6
+        timeout-minutes: 10
         uses: jurplel/install-qt-action@v4
         with:
           version: ${{ matrix.qt }}

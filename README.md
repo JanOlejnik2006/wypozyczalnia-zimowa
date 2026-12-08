@@ -16,7 +16,10 @@ macOS: `brew install cmake ninja qt`.
 Windows: Qt z qt.io – Qt 6.x „MinGW 64-bit” + Qt Serial Port, w Build Tools: MinGW, CMake, Ninja;
 w `PATH`: `C:\Qt\6.x.x\mingw_64\bin`, `C:\Qt\Tools\mingw…_64\bin`, `C:\Qt\Tools\CMake_64\bin`, `C:\Qt\Tools\Ninja`.
 
-Z folderu `app/` (tam też trzeba uruchamiać aplikację):
+Najprościej – skrypt, który sam znajdzie Qt, zbuduje i uruchomi aplikację:
+macOS/Linux `app/odpal.sh`, Windows dwuklik na `app\odpal.cmd`.
+
+Ręcznie, z folderu `app/` (tam też trzeba uruchamiać aplikację):
 
 ```bash
 cmake -S . -B build -G Ninja && cmake --build build && ./build/wypozyczalnia
