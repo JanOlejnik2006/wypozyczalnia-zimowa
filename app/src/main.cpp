@@ -9,6 +9,7 @@
 
 #include "dane/repozytorium_plikowe.h"
 #include "gui/ekran_wypozyczenie.h"
+#include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
 #include "konfiguracja.h"
 #include "logika/wypozyczalnia.h"
@@ -37,6 +38,13 @@ int main(int argc, char* argv[])
     QObject::connect(ekranWypozyczenie, &EkranWypozyczenie::komunikat, &okno, &OknoGlowne::pokazKomunikat);
     QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranWypozyczenie, [&okno, ekranWypozyczenie](const QString& uid) {
         if (okno.aktualnyEkran() == OknoGlowne::Ekran::Wypozyczenie) ekranWypozyczenie->obsluzTag(uid);
+    });
+
+    auto* ekranZwrot = new EkranZwrot(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Zwrot, ekranZwrot);
+    QObject::connect(ekranZwrot, &EkranZwrot::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranZwrot, [&okno, ekranZwrot](const QString& uid) {
+        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Zwrot) ekranZwrot->obsluzTag(uid);
     });
 
     if (!jestKonfiguracja) {
