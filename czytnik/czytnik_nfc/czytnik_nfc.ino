@@ -35,7 +35,7 @@ const int PIN_RESET_NIEUZYWANY = 4;
 // Dioda WS2812B i jasność kolorów (0–255; mała, żeby nie oślepiała i nie brała dużo prądu)
 const int PIN_DIODY = 8;
 const uint8_t JASNOSC = 24;
-const unsigned long MIGNIECIE_MS = 600;   // jedno niebieskie mignięcie po odczycie tagu
+const unsigned long MIGNIECIE_MS = 200;   // jedno niebieskie mignięcie po odczycie tagu
 const unsigned long PRZERWA_MS = 200;     // przerwa między mignięciami
 const int LICZBA_MIGNIEC = 3;
 
