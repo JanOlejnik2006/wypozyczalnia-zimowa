@@ -11,8 +11,8 @@
 //               INFO:...          informacje dodatkowe (aplikacja może je pomijać)
 //   PC -> ESP:  PING              ESP odpowiada PONG (sprawdzenie, czy to nasz czytnik)
 //
-// Dioda RGB WS2812B na GPIO8 (ta na płytce Super Mini; zewnętrzną można podłączyć równolegle –
-// DIN do GPIO8, zasilanie z 3V3, nie z 5 V):
+// Dioda RGB WS2812B na GPIO8 (ta na płytce Super Mini i zewnętrzna równolegle –
+// DIN do GPIO8, zasilanie zewnętrznej z 5V):
 //   żółta  – uruchamianie PN532
 //   zielona (słaba) – czytnik gotowy
 //   3 niebieskie mignięcia – odczytano nowy tag

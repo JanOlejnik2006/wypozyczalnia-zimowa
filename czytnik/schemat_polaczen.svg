@@ -1,0 +1,150 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 840" font-family="Helvetica, Arial, sans-serif" font-size="14">
+  <title>NFC reader – wiring diagram (ESP32-C6 Super Mini, PN532 V3, WS2812B, buzzer)</title>
+  <defs>
+    <style>
+      .pin { font-family: Menlo, Consolas, monospace; font-size: 13px; fill: #1f2328; }
+      .nc { font-family: Menlo, Consolas, monospace; font-size: 13px; fill: #8c959f; }
+      .note { font-size: 12px; fill: #57606a; }
+      .title { font-weight: bold; font-size: 17px; fill: #1f2328; }
+      .w { fill: none; stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+      .net { font-family: Menlo, Consolas, monospace; font-size: 12px; font-weight: bold; }
+    </style>
+  </defs>
+  <rect width="1200" height="840" fill="#ffffff"/>
+
+  <text x="600" y="36" text-anchor="middle" font-size="22" font-weight="bold" fill="#1f2328">NFC reader – wiring diagram</text>
+  <text x="600" y="60" text-anchor="middle" class="note" font-size="14">ESP32-C6 Super Mini · Elechouse PN532 NFC Module V3 (I2C, address 0x24) · external WS2812B · active buzzer</text>
+
+  <!-- ===================== ESP32-C6 Super Mini ===================== -->
+  <rect x="440" y="150" width="200" height="500" rx="10" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+  <rect x="510" y="132" width="60" height="26" rx="6" fill="#d0d7de" stroke="#1f2328" stroke-width="1.5"/>
+  <text x="540" y="150" text-anchor="middle" font-size="11" fill="#1f2328">USB-C</text>
+  <text x="540" y="182" text-anchor="middle" class="title">ESP32-C6</text>
+  <text x="540" y="200" text-anchor="middle" class="title">Super Mini</text>
+
+  <!-- left header -->
+  <g>
+    <circle cx="440" cy="235" r="5" fill="#8c959f"/><text x="452" y="239" class="nc">TX  16</text>
+    <circle cx="440" cy="275" r="5" fill="#8c959f"/><text x="452" y="279" class="nc">RX  17</text>
+    <circle cx="440" cy="315" r="5" fill="#8c959f"/><text x="452" y="319" class="nc">GPIO0</text>
+    <circle cx="440" cy="355" r="5" fill="#8c959f"/><text x="452" y="359" class="nc">GPIO1</text>
+    <circle cx="440" cy="395" r="5" fill="#8c959f"/><text x="452" y="399" class="nc">GPIO2</text>
+    <circle cx="440" cy="435" r="5" fill="#8c959f"/><text x="452" y="439" class="nc">GPIO3</text>
+    <circle cx="440" cy="475" r="5" fill="#8c959f"/><text x="452" y="479" class="nc">GPIO4</text>
+    <circle cx="440" cy="515" r="5" fill="#8250df"/><text x="452" y="519" class="pin">GPIO5</text>
+    <circle cx="440" cy="555" r="5" fill="#8c959f"/><text x="452" y="559" class="nc">GPIO6</text>
+    <circle cx="440" cy="595" r="5" fill="#8c959f"/><text x="452" y="599" class="nc">GPIO7</text>
+  </g>
+  <!-- right header -->
+  <g text-anchor="end">
+    <circle cx="640" cy="235" r="5" fill="#d1242f"/><text x="628" y="239" class="pin">5V</text>
+    <circle cx="640" cy="275" r="5" fill="#1f2328"/><text x="628" y="279" class="pin">GND</text>
+    <circle cx="640" cy="315" r="5" fill="#cf222e"/><text x="628" y="319" class="pin">3V3</text>
+    <circle cx="640" cy="355" r="5" fill="#0969da"/><text x="628" y="359" class="pin">GPIO20</text>
+    <circle cx="640" cy="395" r="5" fill="#bf8700"/><text x="628" y="399" class="pin">GPIO19</text>
+    <circle cx="640" cy="435" r="5" fill="#1a7f37"/><text x="628" y="439" class="pin">GPIO18</text>
+    <circle cx="640" cy="475" r="5" fill="#8c959f"/><text x="628" y="479" class="nc">GPIO15</text>
+    <circle cx="640" cy="515" r="5" fill="#57606a"/><text x="628" y="519" class="pin">GPIO14</text>
+    <circle cx="640" cy="555" r="5" fill="#8c959f"/><text x="628" y="559" class="nc">GPIO9</text>
+    <circle cx="640" cy="595" r="5" fill="#2da44e"/><text x="628" y="599" class="pin">GPIO8</text>
+  </g>
+  <!-- on-board -->
+  <circle cx="540" cy="625" r="8" fill="#2da44e" stroke="#1f2328"/>
+  <text x="540" y="672" text-anchor="middle" class="note">on board: RGB LED WS2812 = GPIO8, BOOT = GPIO9</text>
+  <text x="540" y="688" text-anchor="middle" class="note">inner pads GPIO12, 13 (USB), 21, 22, 23 – unused</text>
+
+  <!-- ===================== PN532 V3 ===================== -->
+  <rect x="820" y="150" width="340" height="420" rx="10" fill="#fff1f0" stroke="#cf222e" stroke-width="2"/>
+  <text x="990" y="182" text-anchor="middle" class="title">PN532 NFC Module V3</text>
+  <text x="990" y="200" text-anchor="middle" class="note">Elechouse · antenna on the front</text>
+  <!-- DIP switch -->
+  <rect x="1030" y="225" width="80" height="54" rx="4" fill="#ffffff" stroke="#57606a"/>
+  <text x="1070" y="242" text-anchor="middle" class="note">interface DIP</text>
+  <text x="1070" y="258" text-anchor="middle" class="pin">1 = ON</text>
+  <text x="1070" y="273" text-anchor="middle" class="pin">2 = OFF</text>
+  <text x="1070" y="294" text-anchor="middle" class="note">→ I2C</text>
+  <!-- RSTPDN pad -->
+  <rect x="1030" y="330" width="80" height="34" rx="4" fill="#ffffff" stroke="#8c959f" stroke-dasharray="4 3"/>
+  <text x="1070" y="351" text-anchor="middle" class="nc">RSTPDN pad</text>
+
+  <!-- 4-pin header (I2C / HSU) -->
+  <g>
+    <circle cx="820" cy="275" r="5" fill="#1f2328"/><text x="832" y="279" class="pin">GND</text>
+    <circle cx="820" cy="315" r="5" fill="#cf222e"/><text x="832" y="319" class="pin">VCC</text>
+    <circle cx="820" cy="355" r="5" fill="#0969da"/><text x="832" y="359" class="pin">SDA</text><text x="868" y="359" class="note">(TXD)</text>
+    <circle cx="820" cy="395" r="5" fill="#bf8700"/><text x="832" y="399" class="pin">SCL</text><text x="868" y="399" class="note">(RXD)</text>
+  </g>
+  <text x="832" y="252" class="note">I2C / HSU header</text>
+
+  <!-- 8-pin header (SPI side) along the bottom edge -->
+  <text x="980" y="532" text-anchor="middle" class="note">SPI header</text>
+  <g text-anchor="middle">
+    <circle cx="850" cy="570" r="5" fill="#8c959f"/><text x="850" y="555" class="nc" font-size="11">SCK</text>
+    <circle cx="890" cy="570" r="5" fill="#8c959f"/><text x="890" y="555" class="nc" font-size="11">MISO</text>
+    <circle cx="930" cy="570" r="5" fill="#8c959f"/><text x="930" y="555" class="nc" font-size="11">MOSI</text>
+    <circle cx="970" cy="570" r="5" fill="#8c959f"/><text x="970" y="555" class="nc" font-size="11">SS</text>
+    <circle cx="1010" cy="570" r="5" fill="#8c959f"/><text x="1010" y="555" class="nc" font-size="11">VCC</text>
+    <circle cx="1050" cy="570" r="5" fill="#8c959f"/><text x="1050" y="555" class="nc" font-size="11">GND</text>
+    <circle cx="1090" cy="570" r="5" fill="#1a7f37"/><text x="1090" y="555" class="pin" font-size="11">IRQ</text>
+    <circle cx="1125" cy="570" r="5" fill="#57606a"/><text x="1125" y="555" class="pin" font-size="11">RSTO</text>
+  </g>
+
+  <!-- ESP ↔ PN532 wires -->
+  <path class="w" d="M640 275 H820" stroke="#1f2328"/>
+  <path class="w" d="M640 315 H820" stroke="#cf222e"/>
+  <path class="w" d="M640 355 H820" stroke="#0969da"/>
+  <path class="w" d="M640 395 H820" stroke="#bf8700"/>
+  <path class="w" d="M640 435 H760 V700 H1090 V575" stroke="#1a7f37"/>
+  <path class="w" d="M640 515 H730 V730 H1125 V575" stroke="#57606a" stroke-dasharray="8 6"/>
+  <g class="note">
+    <text x="660" y="309">3.3 V – not 5 V</text>
+    <text x="660" y="349">I2C SDA</text>
+    <text x="660" y="389">I2C SCL</text>
+    <text x="780" y="693">IRQ – tag in the field</text>
+    <text x="780" y="723">RSTO – PN532 output, not used by firmware</text>
+  </g>
+
+  <path class="w" d="M640 595 H668" stroke="#2da44e"/><text x="672" y="599" class="net" fill="#2da44e" font-size="11">DIN</text>
+  <path class="w" d="M640 235 H668" stroke="#d1242f"/><text x="672" y="239" class="net" fill="#d1242f" font-size="11">LED VDD</text>
+
+  <!-- GPIO4: reserved -->
+  <path class="w" d="M440 475 H400" stroke="#8c959f" stroke-dasharray="3 5"/>
+  <text x="392" y="472" text-anchor="end" class="note">not connected – PN532 reset pin in firmware;</text>
+  <text x="392" y="488" text-anchor="end" class="note">planned: RSTPDN pad (issue #66)</text>
+
+  <!-- ===================== active buzzer ===================== -->
+  <path class="w" d="M440 515 H330 V600 H300" stroke="#8250df"/>
+  <circle cx="270" cy="600" r="30" fill="#1f2328"/>
+  <circle cx="270" cy="600" r="6" fill="#57606a"/>
+  <text x="306" y="592" font-size="15" font-weight="bold" fill="#8250df">+</text>
+  <path class="w" d="M240 600 H215" stroke="#1f2328"/>
+  <text x="208" y="604" text-anchor="end" class="net" fill="#1f2328">GND</text>
+  <text x="270" y="652" text-anchor="middle" class="title" font-size="15">Active buzzer</text>
+  <text x="270" y="670" text-anchor="middle" class="note">+ → GPIO5 (PWM 600 Hz), – → GND</text>
+
+  <!-- ===================== external WS2812B ===================== -->
+  <rect x="40" y="230" width="150" height="150" rx="8" fill="#f6f8fa" stroke="#1f2328" stroke-width="2"/>
+  <rect x="70" y="248" width="50" height="50" rx="4" fill="#ffffff" stroke="#1f2328"/>
+  <circle cx="95" cy="273" r="12" fill="#2da44e"/>
+  <text x="95" y="322" text-anchor="middle" class="title" font-size="15">WS2812B</text>
+  <text x="95" y="340" text-anchor="middle" class="note">external LED</text>
+  <circle cx="190" cy="275" r="5" fill="#2da44e"/><text x="182" y="279" text-anchor="end" class="pin" font-size="11">DIN</text>
+  <circle cx="190" cy="315" r="5" fill="#cf222e"/><text x="182" y="319" text-anchor="end" class="pin" font-size="11">VDD</text>
+  <circle cx="190" cy="355" r="5" fill="#1f2328"/><text x="182" y="359" text-anchor="end" class="pin" font-size="11">GND</text>
+  <circle cx="40" cy="365" r="5" fill="#8c959f"/><text x="50" y="369" class="nc" font-size="11">DOUT</text>
+  <path class="w" d="M190 275 H240" stroke="#2da44e"/><text x="248" y="279" class="net" fill="#2da44e">GPIO8</text>
+  <path class="w" d="M190 315 H240" stroke="#d1242f"/><text x="248" y="319" class="net" fill="#d1242f">5V</text><text x="272" y="319" class="note">(USB 5 V)</text>
+  <path class="w" d="M190 355 H240" stroke="#1f2328"/><text x="248" y="359" class="net" fill="#1f2328">GND</text>
+  <text x="40" y="400" class="note">DIN shares GPIO8 with the on-board RGB LED –</text>
+  <text x="40" y="416" class="note">both LEDs always show the same colour.</text>
+  <text x="40" y="432" class="note">Powered from 5V – on 3V3 it lights unreliably.</text>
+
+  <!-- ===================== legend ===================== -->
+  <g transform="translate(60,785)">
+    <text x="0" y="0" class="note" font-weight="bold">Legend</text>
+    <circle cx="70" cy="-4" r="5" fill="#8c959f"/><text x="82" y="0" class="note">unused pin</text>
+    <path d="M170 -4 H210" class="w" stroke="#57606a" stroke-dasharray="8 6"/><text x="218" y="0" class="note">connected, not used by firmware</text>
+    <text x="430" y="0" class="net" fill="#1f2328">GND</text><text x="465" y="0" class="note">/</text><text x="475" y="0" class="net" fill="#d1242f">5V</text><text x="500" y="0" class="note">net label – connect to the ESP32-C6 pin of the same name</text>
+    <text x="0" y="24" class="note">LED colours: yellow – PN532 starting · dim green – ready · 3 blue blinks + beep – tag read · red + long beep – PN532 not responding</text>
+  </g>
+</svg>
