@@ -1,12 +1,12 @@
 # Budowanie aplikacji na Linuksie, Windowsie (MinGW – jak u Matiego) i macOS (Qt 6)
-# przy każdym Pull Requeście i pushu do main. Potem testy jednostkowe (Qt Test), a na koniec
+# przy każdym Pull Requeście i pushu do main albo develop. Potem testy jednostkowe (Qt Test), a na koniec
 # aplikacja startuje bez ekranu i robi zrzut okna (do pobrania w zakładce Actions → Artifacts).
 
 name: Budowanie
 
 on:
   push:
-    branches: [main]
+    branches: [main, develop]
   pull_request:
   workflow_dispatch:
 

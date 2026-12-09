@@ -3,6 +3,13 @@
 Projekt zaliczeniowy z programowania obiektowego w C++ – sieć wypożyczalni sprzętu zimowego.
 Autorzy: Jan Olejnik, Mateusz Mazur.
 
+Budowanie i testy odpalają się same na GitHubie na Linuksie, Windowsie i macOS:
+
+| Gałąź | Status budowania i testów |
+|---|---|
+| `main` – wydanie | [![Budowanie main](https://github.com/JanOlejnik2006/wypozyczalnia-zimowa/actions/workflows/budowanie.yml/badge.svg?branch=main)](https://github.com/JanOlejnik2006/wypozyczalnia-zimowa/actions/workflows/budowanie.yml?query=branch%3Amain) |
+| `develop` – bieżąca praca | [![Budowanie develop](https://github.com/JanOlejnik2006/wypozyczalnia-zimowa/actions/workflows/budowanie.yml/badge.svg?branch=develop)](https://github.com/JanOlejnik2006/wypozyczalnia-zimowa/actions/workflows/budowanie.yml?query=branch%3Adevelop) |
+
 | Folder | Zawartość |
 |---|---|
 | `app/` | aplikacja (C++17, Qt 6) |
@@ -28,3 +35,53 @@ cmake -S . -B build -G Ninja && cmake --build build && ./build/wypozyczalnia
 ```powershell
 cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=C:/Qt/6.x.x/mingw_64; cmake --build build; .\build\wypozyczalnia.exe
 ```
+
+Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-failure`
+
+## Historia wersji
+
+### 1.2.0 (2026-12-09)
+- czytnik: buzzer na GPIO5 – pisk przy odczycie tagu i przy błędzie PN532
+- czytnik: schemat połączeń z pinoutem płytek (`czytnik/schemat_polaczen.svg`), opis w `czytnik/README.md`, nowe zdjęcia
+- zewnętrzna dioda WS2812B zasilana z 5V
+- gałąź `develop`, status budowania i testów `main` i `develop`, historia wersji
+
+### 1.1.1 (2026-12-08) – hotfix
+- GitHub Actions na Linuksie: biblioteki z pamięci podręcznej i limity czasu pobierania – budowanie nie wisi na wolnych serwerach Ubuntu
+
+### 1.1.0 (2026-12-08)
+- czytnik: dioda WS2812B – żółta przy starcie, zielona gdy gotowy, 3 niebieskie mignięcia przy odczycie tagu, czerwona przy błędzie PN532
+- skrypty budujące i uruchamiające aplikację: `app/odpal.sh` (macOS, Linux), `app/odpal.cmd` (Windows)
+
+### 1.0.0 (2026-12-08) – MVP
+- raporty do plików .txt: aktualne wypożyczenia, przeterminowane, przychód (`Raport` z klasą wewnętrzną `Wiersz`)
+- ekrany Sprzęt (zmiana stanu, dodawanie sprzętu ze skanu), Klienci, Przeterminowane, Raporty
+- testy jednostkowe Qt Test: ceny i kary, pliki danych, logika wypożyczalni – uruchamiane w GitHub Actions
+
+### 0.6.0 (2026-12-08)
+- ekran Wypożyczenie: wybór lub dodanie klienta, skanowanie sprzętu, wycena na żywo, zatwierdzenie
+- ekran Zwrot: zwrot (także uszkodzonego sprzętu), zgubienie, przedłużenie, rozliczenie kar i kaucji
+
+### 0.5.0 (2026-12-07)
+- `sprzet.txt`: odczyt i zapis sprzętu z cechami każdego rodzaju
+- `Wypozyczalnia`: wczytanie i sprawdzenie danych, wypożyczenie, zwrot, kary za spóźnienie, uszkodzenie i zgubienie, przedłużenie
+
+### 0.4.0 (2026-12-06)
+- pliki danych: cennik, klienci, wypożyczenia i pozycje; folder danych tworzony z danych przykładowych
+- model: `Sprzet` i rodzaje (narty, snowboard, buty, kask, kijki), `Klient`, `Wypozyczenie` z `Pozycja`, `StrategiaCeny` z `CenaDzienna`
+- GitHub Actions: budowanie na Linuksie, Windowsie (MinGW) i macOS
+
+### 0.3.1 (2026-12-06) – hotfix
+- menu zawsze w oknie aplikacji, także na macOS
+
+### 0.3.0 (2026-12-06)
+- interfejsy klas MVP (nagłówki)
+- `Zegar` z symulacją czasu; czytniki: NFC przez USB i wpisywanie UID z klawiatury
+- okno główne: zakładki, panel czytnika, pasek stanu, tryb debugowania
+
+### 0.2.0 (2026-12-05)
+- baza na serwerze Supabase: schemat i dane przykładowe
+- aplikacja Qt 6: połączenie z czytnikiem (wykrywanie po USB), podgląd czytnika, test środowiska
+
+### 0.1.0 (2026-12-05)
+- czytnik NFC: program na ESP32-C6 + PN532 (I2C) z obsługą zawieszeń PN532, obudowa (modele 3D, zdjęcia)
