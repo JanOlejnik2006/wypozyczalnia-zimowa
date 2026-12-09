@@ -8,7 +8,9 @@
 #include <QTimer>
 #include <memory>
 
+#include "dane/kolejka_sync.h"
 #include "dane/repozytorium_plikowe.h"
+#include "dane/serwer_supabase.h"
 #include "gui/ekran_klienci.h"
 #include "gui/ekran_przeterminowane.h"
 #include "gui/ekran_raporty.h"
@@ -37,6 +39,44 @@ int main(int argc, char* argv[])
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
     const bool saDane = repozytorium.przygotuj(&bladDanych) && wypozyczalnia.wczytaj(&bladDanych);
+
+    // Synchronizacja z serwerem: każda zmiana trafia do kolejki (plik), serwer wysyła ją, gdy jest internet
+    KolejkaSync kolejka("dane/kolejka_sync.txt", konfiguracja.oddzial());
+    QString bladKolejki;
+    const bool jestKolejka = kolejka.wczytaj(&bladKolejki);
+    if (jestKolejka) {
+        wypozyczalnia.ustawKolejke(&kolejka);
+    }
+    Konfiguracja sekrety;
+    sekrety.wczytaj(konfiguracja.plikKlucza());
+    const QString kluczSerwera = sekrety.wartosc("supabase_klucz");
+    std::unique_ptr<SerwerSupabase> serwer;
+    if (jestKolejka && !konfiguracja.serwerUrl().isEmpty() && !kluczSerwera.isEmpty()) {
+        serwer = std::make_unique<SerwerSupabase>(konfiguracja.serwerUrl(), kluczSerwera, kolejka);
+    }
+    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, jestKolejka, &bladKolejki] {
+        if (!jestKolejka) {
+            okno.ustawStanSerwera("Serwer: błąd kolejki", true, bladKolejki);
+            return;
+        }
+        const QString wKolejce = kolejka.pusta() ? QString() : QString(" · w kolejce: %1").arg(kolejka.rozmiar());
+        if (!serwer) {
+            okno.ustawStanSerwera("Serwer: wyłączony" + wKolejce, false,
+                                  "Brak serwer_url w config.txt albo supabase_klucz w secrets.txt – "
+                                  "operacje czekają w dane/kolejka_sync.txt");
+            return;
+        }
+        const bool online = serwer->stan() == SerwerSupabase::Stan::Online;
+        const QString opis = serwer->stan() == SerwerSupabase::Stan::Blad ? "błąd" : serwer->opisStanu();
+        okno.ustawStanSerwera("Serwer: " + opis + wKolejce, !online && serwer->stan() != SerwerSupabase::Stan::Laczenie,
+                              serwer->opisStanu());
+    };
+    QObject::connect(&kolejka, &KolejkaSync::zmieniono, &okno, odswiezStanSerwera);
+    if (serwer) {
+        QObject::connect(serwer.get(), &SerwerSupabase::stanZmieniony, &okno, odswiezStanSerwera);
+        serwer->uruchom();
+    }
+    odswiezStanSerwera();
 
     // Gotowe ekrany zamiast zaślepek; skan trafia do ekranu, który jest widoczny
     auto* ekranWypozyczenie = new EkranWypozyczenie(wypozyczalnia);

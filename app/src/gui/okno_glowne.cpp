@@ -181,11 +181,14 @@ void OknoGlowne::zbudujPasekStanu()
     m_znacznikDebug->setStyleSheet(
         QString("background: %1; color: white; font-weight: bold; border-radius: 3px;").arg(KOLOR_BLAD));
     m_stanOddzialu = new QLabel(m_oddzial.isEmpty() ? "Oddział: brak w config.txt" : "Oddział: " + m_oddzial);
+    m_stanSerwera = new QLabel;
+    m_stanSerwera->hide();   // pokazuje się po ustawStanSerwera()
     m_stanDaty = new QLabel;
 
     statusBar()->addWidget(m_komunikat, 1);
     statusBar()->addPermanentWidget(m_znacznikDebug);
     statusBar()->addPermanentWidget(m_stanOddzialu);
+    statusBar()->addPermanentWidget(m_stanSerwera);
     statusBar()->addPermanentWidget(m_stanDaty);
 }
 
@@ -212,6 +215,14 @@ void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)
     m_komunikat->setText(QTime::currentTime().toString("HH:mm:ss") + "  " + tekst);
     m_komunikat->setStyleSheet(blad ? QString("color: %1;").arg(KOLOR_BLAD) : QString());
     m_komunikat->setToolTip(tekst);
+}
+
+void OknoGlowne::ustawStanSerwera(const QString& tekst, bool problem, const QString& szczegoly)
+{
+    m_stanSerwera->setText(tekst);
+    m_stanSerwera->setStyleSheet(problem ? QString("color: %1;").arg(KOLOR_UWAGA) : QString());
+    m_stanSerwera->setToolTip(szczegoly);
+    m_stanSerwera->show();
 }
 
 // ------------------------------------------------------------------ tryb debugowania

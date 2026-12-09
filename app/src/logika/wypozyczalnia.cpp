@@ -4,10 +4,13 @@
 
 #include <algorithm>
 
+#include <QDateTime>
+#include <QJsonArray>
 #include <QRegularExpression>
 #include <QSet>
 
 #include "czytnik/czytnik.h"
+#include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
 #include "logika/strategia_ceny.h"
 #include "logika/zegar.h"
@@ -152,11 +155,13 @@ bool Wypozyczalnia::dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad)
         nowy->ustawLokalizacje(m_oddzial);
     }
 
+    const QString uid = nowy->uid();
     m_sprzet.push_back(std::move(nowy));
     if (!m_repozytorium.zapiszSprzet(m_sprzet, blad)) {
         m_sprzet.pop_back();
         return false;
     }
+    zglos("nowy_sprzet", uid, {uid});
     return true;
 }
 
@@ -186,6 +191,7 @@ bool Wypozyczalnia::zmienStan(const QString& uid, StanSprzetu stan, QString* bla
         sztuka->ustawStan(poprzedni);
         return false;
     }
+    zglos("zmiana_stanu", sztuka->uid(), {sztuka->uid()});
     return true;
 }
 
@@ -345,6 +351,7 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
         zapiszWszystko(nullptr);
         return false;
     }
+    zglos("wypozyczenie", czyste.size() == 1 ? czyste.first() : QString(), czyste, &m_wypozyczenia.back());
     if (idNowego) *idNowego = id;
     return true;
 }
@@ -397,6 +404,7 @@ bool Wypozyczalnia::przedluz(const QString& idWypozyczenia, int dodatkoweDni, do
         *w = poprzednie;
         return false;
     }
+    zglos("przedluzenie", QString(), {}, w);
     if (doplata) *doplata = roznica;
     return true;
 }
@@ -479,6 +487,7 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
         zapiszWszystko(nullptr);
         return false;
     }
+    zglos("zwrot", u, {u}, w);
     if (wynik) *wynik = wy;
     return true;
 }
@@ -536,7 +545,44 @@ std::vector<const Wypozyczenie*> Wypozyczalnia::otwarte() const
     return wynik;
 }
 
-// ------------------------------------------------------------------ zapis
+// ------------------------------------------------------------------ zapis i synchronizacja
+
+void Wypozyczalnia::ustawKolejke(KolejkaSync* kolejka)
+{
+    m_kolejka = kolejka;
+}
+
+void Wypozyczalnia::zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
+                          const Wypozyczenie* wypozyczenie)
+{
+    if (!m_kolejka) {
+        return;
+    }
+    QJsonObject dane;
+    QJsonArray sprzet;
+    for (const QString& u : uidySprzetu) {
+        if (const Sprzet* s = znajdzSprzet(u)) sprzet.append(KolejkaSync::wierszSprzetu(*s));
+    }
+    if (!sprzet.isEmpty()) {
+        dane["sprzet"] = sprzet;
+    }
+    if (wypozyczenie) {
+        dane["wypozyczenie"] = KolejkaSync::wierszWypozyczenia(*wypozyczenie, znajdzKlienta(wypozyczenie->idKlienta()));
+        QJsonArray pozycje;
+        for (const Wypozyczenie::Pozycja& p : wypozyczenie->pozycje()) {
+            pozycje.append(KolejkaSync::wierszPozycji(*wypozyczenie, p.uid(), m_oddzial));
+        }
+        dane["pozycje"] = pozycje;
+    }
+
+    // Dane są już zapisane w plikach – błąd kolejki nie cofa operacji, tylko ostrzega
+    QString blad;
+    const QTime teraz = QTime::currentTime();
+    const QDateTime czas(m_zegar.dzis(), QTime(teraz.hour(), teraz.minute(), teraz.second()));   // jak w pliku
+    if (!m_kolejka->dodaj(typ, uid, czas, dane, &blad)) {
+        qWarning("Kolejka synchronizacji: %s", qPrintable(blad));
+    }
+}
 
 bool Wypozyczalnia::zapiszWszystko(QString* blad)
 {
