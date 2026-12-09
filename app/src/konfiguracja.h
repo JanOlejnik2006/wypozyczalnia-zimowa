@@ -17,6 +17,8 @@ public:
 
     QString oddzial() const;        // "oddzial", domyślnie pusty
     QString portCzytnika() const;   // "port_czytnika", domyślnie "auto"
+    QString serwerUrl() const;      // "serwer_url"; pusty, gdy brak albo wzór z config.example.txt
+    QString plikKlucza() const;     // "plik_klucza", domyślnie "secrets.txt" (tam supabase_klucz)
 
 private:
     QMap<QString, QString> m_wartosci;

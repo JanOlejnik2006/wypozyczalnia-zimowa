@@ -59,7 +59,7 @@ target_link_libraries(podglad_czytnika PRIVATE ${QT_BIBLIOTEKI})
 # Każdy test pracuje na kopii danych w folderze tymczasowym – nie rusza app/dane/.
 # ---------------------------------------------------------------------------
 enable_testing()
-set(TESTY test_ceny test_pliki test_wypozyczalnia)
+set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync)
 foreach(test ${TESTY})
     add_executable(${test} testy/${test}.cpp)
     target_link_libraries(${test} PRIVATE rdzen Qt6::Test)

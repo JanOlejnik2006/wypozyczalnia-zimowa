@@ -56,6 +56,10 @@ public:
     // Komunikat w pasku stanu (na dole po lewej); blad = na czerwono
     void pokazKomunikat(const QString& tekst, bool blad = false);
 
+    // Pasek stanu: serwer i kolejka synchronizacji, np. "Serwer: offline · w kolejce: 3";
+    // problem = na pomarańczowo, szczegoly w podpowiedzi
+    void ustawStanSerwera(const QString& tekst, bool problem, const QString& szczegoly = {});
+
     bool trybDebug() const;
     void ustawTrybDebug(bool wlaczony);
 
@@ -100,5 +104,6 @@ private:
     QLabel* m_komunikat = nullptr;
     QLabel* m_znacznikDebug = nullptr;
     QLabel* m_stanOddzialu = nullptr;
+    QLabel* m_stanSerwera = nullptr;
     QLabel* m_stanDaty = nullptr;
 };
