@@ -17,6 +17,10 @@
 //   zielona (słaba) – czytnik gotowy
 //   3 niebieskie mignięcia – odczytano nowy tag
 //   czerwona – brak komunikacji z PN532
+//
+// Buzzer aktywny na GPIO5 (+ do GPIO5, – do GND):
+//   krótki pisk – odczytano nowy tag
+//   długi pisk  – PN532 przestał odpowiadać (raz, nie przy każdej próbie)
 
 #include <Wire.h>
 #include <Adafruit_PN532.h>
@@ -34,6 +38,14 @@ const int PIN_RESET_NIEUZYWANY = 4;
 
 // Dioda WS2812B i jasność kolorów (0–255; mała, żeby nie oślepiała i nie brała dużo prądu)
 const int PIN_DIODY = 8;
+const int PIN_BUZZERA = 5;
+const unsigned long PISK_TAG_MS = 200;
+const unsigned long PISK_BLAD_MS = 400;
+// Buzzer włączany i wyłączany PWM-em zamiast stałego napięcia – niższy i cichszy dźwięk
+// niż fabryczny pisk aktywnego buzzera (efekt zależy od egzemplarza)
+const uint32_t PWM_BUZZERA_HZ = 600;
+const uint8_t PWM_ROZDZIELCZOSC = 8;           // wypełnienie 0–255
+const uint32_t PWM_WYPELNIENIE = 128;          // 50%
 const uint8_t JASNOSC = 24;
 const unsigned long MIGNIECIE_MS = 200;   // jedno niebieskie mignięcie po odczycie tagu
 const unsigned long PRZERWA_MS = 200;     // przerwa między mignięciami
@@ -83,9 +95,32 @@ void ustawDiode(Kolor kolor)
     }
 }
 
+// --- Buzzer (aktywny, sterowany PWM) ---
+bool piszczy = false;
+unsigned long koniecPisku = 0;
+
+void piszcz(unsigned long ms)
+{
+    ledcWrite(PIN_BUZZERA, PWM_WYPELNIENIE);
+    piszczy = true;
+    koniecPisku = millis() + ms;
+}
+
+// Wyłączenie buzzera po czasie, bez blokowania pętli
+void odswiezBuzzer()
+{
+    if (piszczy && (long)(millis() - koniecPisku) >= 0) {
+        ledcWrite(PIN_BUZZERA, 0);
+        piszczy = false;
+    }
+}
+
 // Stan czytnika – dioda świeci tym kolorem, gdy nie miga
 void ustawStan(Kolor kolor)
 {
+    if (kolor == CZERWONY && kolorStanu != CZERWONY) {
+        piszcz(PISK_BLAD_MS);   // tylko przy przejściu w błąd
+    }
     kolorStanu = kolor;
     if (!miga) {
         ustawDiode(kolor);
@@ -150,6 +185,7 @@ void czekaj(unsigned long ms)
     while (millis() - start < ms) {
         obsluzPolecenia();
         odswiezDiode();
+        odswiezBuzzer();
         delay(10);
     }
 }
@@ -288,6 +324,8 @@ bool pn532Odpowiada()
 
 void setup()
 {
+    ledcAttach(PIN_BUZZERA, PWM_BUZZERA_HZ, PWM_ROZDZIELCZOSC);
+    ledcWrite(PIN_BUZZERA, 0);
     Serial.begin(115200);
 
     // Czekamy chwilę na otwarcie portu po stronie PC (max 2 s)
@@ -304,6 +342,7 @@ void loop()
 {
     obsluzPolecenia();
     odswiezDiode();
+    odswiezBuzzer();
 
     uint8_t uid[10];
     uint8_t dlugosc = 0;
@@ -338,4 +377,5 @@ void loop()
     Serial.print("TAG:");
     Serial.println(tekst);
     mignij();
+    piszcz(PISK_TAG_MS);
 }
