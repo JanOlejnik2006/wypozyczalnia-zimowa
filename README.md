@@ -40,6 +40,9 @@ Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-fai
 
 ## Historia wersji
 
+### 1.2.1 (2026-12-13) – hotfix
+- Zwrot: zaznaczanie kilku sztuk naraz (skan zaznacza, „Zaznacz wszystkie”), uszkodzenie osobno dla każdej sztuki, jedno rozliczenie dla wszystkich
+
 ### 1.2.0 (2026-12-09)
 - czytnik: buzzer na GPIO5 – pisk przy odczycie tagu i przy błędzie PN532
 - czytnik: schemat połączeń z pinoutem płytek (`czytnik/schemat_polaczen.svg`), opis w `czytnik/README.md`, nowe zdjęcia
