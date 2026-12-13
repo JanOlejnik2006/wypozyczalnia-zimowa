@@ -1,6 +1,10 @@
 // Ekran Zwrot: skan sprzętu → jego wypożyczenie i pozycje, zwrot (z uszkodzeniem albo bez),
 // zgłoszenie zgubienia, przedłużenie, rozliczenie kar z kaucją.
 //
+// Kilka sztuk naraz: każda niezwrócona sztuka ma w tabeli pole „Zwrot” (i „Uszkodzony”).
+// Skan zaznacza swoją sztukę, „Zaznacz wszystkie” – całe wypożyczenie klienta;
+// „Zwróć zaznaczone” / „Zgłoś zgubienie…” działają na wszystkie zaznaczone.
+//
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
 //   - POLIMORFIZM – kary liczy Wypozyczalnia przez StrategiaCeny&.
@@ -9,11 +13,11 @@
 
 #pragma once
 
+#include <QSet>
 #include <QWidget>
 
 #include "logika/wypozyczalnia.h"
 
-class QCheckBox;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -35,21 +39,26 @@ protected:
 
 private:
     void odswiez();
-    QString zaznaczonyUid() const;
+    void ustawWypozyczenie(const QString& id);   // nowe wypożyczenie – czyści zaznaczenia
+    QStringList zaznaczone() const;              // zaznaczone i jeszcze niezwrócone, w kolejności tabeli
+    void zaznaczWszystkie();
     void zwroc();
     void zglosZgubienie();
     void przedluz();
-    // Rozliczenie zwrotu albo zgubienia; rodzaj: "zwrócony", "zwrócony uszkodzony", "zgubiony"
-    void pokazWynik(const QString& nazwa, const QString& rodzaj, const Wypozyczalnia::WynikZwrotu& wynik);
+    // Rozliczenie kilku sztuk naraz: linie poszczególnych sztuk i (gdy wszystko oddane) kaucja
+    void pokazWynik(const QStringList& linie, const Wypozyczalnia::WynikZwrotu& ostatni);
+    // Linia rozliczenia jednej sztuki; rodzaj: "zwrócony", "zwrócony uszkodzony", "zgubiony"
+    static QString liniaSztuki(const QString& nazwa, const QString& rodzaj, const Wypozyczalnia::WynikZwrotu& wynik);
 
     Wypozyczalnia& m_wypozyczalnia;
     QString m_idWypozyczenia;   // pokazywane wypożyczenie (zostaje po zamknięciu, żeby było widać rozliczenie)
-    QString m_uid;              // ostatnio zeskanowana sztuka
+    QSet<QString> m_doZwrotu;   // UID zaznaczone w kolumnie „Zwrot”
+    QSet<QString> m_uszkodzone; // UID zaznaczone w kolumnie „Uszkodzony”
 
     QLabel* m_naglowek = nullptr;
     QLabel* m_szczegoly = nullptr;
     QTableWidget* m_tabela = nullptr;
-    QCheckBox* m_uszkodzony = nullptr;
+    QPushButton* m_wszystkie = nullptr;
     QPushButton* m_zwroc = nullptr;
     QPushButton* m_zgubiony = nullptr;
     QPushButton* m_przedluz = nullptr;
