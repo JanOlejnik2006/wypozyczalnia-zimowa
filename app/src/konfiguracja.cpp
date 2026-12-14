@@ -43,3 +43,15 @@ QString Konfiguracja::portCzytnika() const
     const QString port = wartosc("port_czytnika", "auto");
     return port.isEmpty() ? "auto" : port;
 }
+
+QString Konfiguracja::serwerUrl() const
+{
+    const QString adres = wartosc("serwer_url");
+    return adres.contains("TWOJ-PROJEKT") ? QString() : adres;
+}
+
+QString Konfiguracja::plikKlucza() const
+{
+    const QString plik = wartosc("plik_klucza", "secrets.txt");
+    return plik.isEmpty() ? "secrets.txt" : plik;
+}

@@ -12,6 +12,8 @@
 //   - nieznany tag = komunikat w blad; nowy sprzęt dodaje się osobno (dodajSprzet);
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
 //
+// Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
+//
 // Metody zmieniające dane: true = udało się i zapisano; false = nic nie zmieniono, opis w blad.
 
 #pragma once
@@ -27,6 +29,7 @@
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
 
+class KolejkaSync;
 class Repozytorium;
 class StrategiaCeny;
 class Zegar;
@@ -60,6 +63,9 @@ public:
 
     // Wczytuje wszystko z repozytorium i tworzy strategię ceny (CenaDzienna)
     bool wczytaj(QString* blad = nullptr);
+
+    // Kolejka operacji do wysłania na serwer; nullptr = bez synchronizacji (np. w testach)
+    void ustawKolejke(KolejkaSync* kolejka);
 
     QString oddzial() const;
     const Zegar& zegar() const;
@@ -105,6 +111,9 @@ public:
 
 private:
     bool zapiszWszystko(QString* blad);
+    // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
+    void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
+               const Wypozyczenie* wypozyczenie = nullptr);
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
     Sprzet* sprzetDoZmiany(const QString& uid);
@@ -121,4 +130,5 @@ private:
     std::vector<Wypozyczenie> m_wypozyczenia;
     Cennik m_cennik;
     std::unique_ptr<StrategiaCeny> m_strategia;
+    KolejkaSync* m_kolejka = nullptr;
 };
