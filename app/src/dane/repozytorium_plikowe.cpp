@@ -3,9 +3,11 @@
 
 #include "dane/repozytorium_plikowe.h"
 
+#include <QDate>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QTextStream>
@@ -15,12 +17,11 @@
 namespace {
 
 const char* PLIK_SPRZETU = "sprzet.txt";
+const char* PLIK_KLIENTOW = "klienci.txt";
+const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
+const char* PLIK_POZYCJI = "pozycje.txt";
 const char* PLIK_CENNIKA = "cennik.txt";
 const char* PLIK_KOMPLETOW = "komplety.txt";
-
-// Wszystkie pliki danych – przygotuj() kopiuje brakujące z folderu przykładowego
-const char* PLIKI_DANYCH[] = {"sprzet.txt", "klienci.txt", "wypozyczenia.txt", "pozycje.txt", "cennik.txt",
-                             "komplety.txt", "pracownicy.txt"};
 
 }  // namespace
 
@@ -37,18 +38,50 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad)
         return false;
     }
 
-    for (const char* nazwa : PLIKI_DANYCH) {
-        const QString cel = sciezka(nazwa);
-        const QString wzor = QDir(m_folderPrzykladowy).filePath(nazwa);
-        if (QFile::exists(cel) || !QFile::exists(wzor)) {
-            continue;
-        }
-        if (!QFile::copy(wzor, cel)) {
-            if (blad) *blad = "nie można skopiować " + wzor + " do " + cel;
+    bool noweDane = true;
+    for (const char* nazwa : {PLIK_SPRZETU, PLIK_KLIENTOW, PLIK_WYPOZYCZEN, PLIK_POZYCJI}) {
+        noweDane = noweDane && !QFile::exists(sciezka(nazwa));
+    }
+    // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, "pracownicy.txt", PLIK_SPRZETU, PLIK_KLIENTOW};
+    if (noweDane) {
+        pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
+    }
+    for (const QString& nazwa : pliki) {
+        if (!QFile::exists(sciezka(nazwa)) && !kopiujPrzyklad(nazwa, blad)) {
             return false;
         }
-        // kopia z repo może być tylko do odczytu – dane robocze muszą dać się zapisać
-        QFile(cel).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+    }
+    return true;
+}
+
+bool RepozytoriumPlikowe::kopiujPrzyklad(const QString& plik, QString* blad) const
+{
+    QFile wzor(QDir(m_folderPrzykladowy).filePath(plik));
+    if (!wzor.exists()) {
+        return true;
+    }
+    if (!wzor.open(QIODevice::ReadOnly)) {
+        if (blad) *blad = "nie można odczytać " + wzor.fileName();
+        return false;
+    }
+    QString tresc = QString::fromUtf8(wzor.readAll());
+
+    // {dzis}, {dzis-3}, {dzis+2} → data; komentarze zostają bez zmian
+    static const QRegularExpression wzorDaty("\\{dzis([+-]\\d+)?\\}");
+    QStringList linie = tresc.split('\n');
+    for (QString& linia : linie) {
+        if (linia.startsWith('#')) continue;
+        for (auto data = wzorDaty.match(linia); data.hasMatch(); data = wzorDaty.match(linia)) {
+            linia.replace(data.capturedStart(), data.capturedLength(),
+                          QDate::currentDate().addDays(data.captured(1).toInt()).toString("yyyy-MM-dd"));
+        }
+    }
+
+    QSaveFile cel(sciezka(plik));
+    if (!cel.open(QIODevice::WriteOnly) || cel.write(linie.join('\n').toUtf8()) < 0 || !cel.commit()) {
+        if (blad) *blad = "nie można zapisać " + cel.fileName();
+        return false;
     }
     return true;
 }

@@ -663,8 +663,15 @@ void Wypozyczalnia::zglos(const QString& typ, const QString& uid, const QStringL
         return;
     }
     QJsonObject dane;
+    // Z wypożyczeniem idą wszystkie jego sztuki – pozycja nieznanej serwerowi sztuki byłaby odrzucona
+    QStringList uidy = uidySprzetu;
+    if (wypozyczenie) {
+        for (const Wypozyczenie::Pozycja& p : wypozyczenie->pozycje()) {
+            if (!uidy.contains(p.uid())) uidy.append(p.uid());
+        }
+    }
     QJsonArray sprzet;
-    for (const QString& u : uidySprzetu) {
+    for (const QString& u : uidy) {
         if (const Sprzet* s = znajdzSprzet(u)) sprzet.append(KolejkaSync::wierszSprzetu(*s));
     }
     if (!sprzet.isEmpty()) {
