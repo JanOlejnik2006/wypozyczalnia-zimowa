@@ -1,12 +1,14 @@
 // Cennik – stawki dla każdego typu sprzętu, wczytywane z pliku.
 //
 // Wymagania prowadzącego:
-//   - KLASY WEWNĘTRZNE – Cennik::Stawka (stawki jednego typu sprzętu), Cennik::Komplet (rabat za zestaw).
+//   - KLASY WEWNĘTRZNE – Cennik::Stawka (stawki jednego typu sprzętu), Cennik::Komplet (rabat za zestaw),
+//                        Cennik::Oplaty (dopłaty między oddziałami).
 //
 // Plik cennik.txt: typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
 //   kara_dzien   – za każdy dzień spóźnienia (za sztukę)
 //   cena_weekend – za sobotę i za niedzielę (za każdy z tych dni), cena_tydzien – za 7 dni
 //   trzy ostatnie kolumny mogą nie wystąpić – wtedy działa sama stawka dzienna
+// Plik oplaty.txt: nazwa;kwota – zwrot_w_innym_oddziale (za sztukę); brak pliku = bez dopłat
 // Plik komplety.txt: nazwa;typy;rabat_procent, np. "Komplet narciarski;narty+buty+kask;10"
 
 #pragma once
@@ -38,6 +40,11 @@ public:
         double rabatProcent = 0.0;  // od ceny wypożyczenia (nie od kaucji)
     };
 
+    // Klasa wewnętrzna: dopłaty przy współpracy oddziałów (zł za sztukę)
+    struct Oplaty {
+        double zwrotWInnymOddziale = 0.0;
+    };
+
     void ustaw(const QString& typ, const Stawka& stawka);
     bool zawiera(const QString& typ) const;
     Stawka stawka(const QString& typ) const;   // dla nieznanego typu – same zera
@@ -47,7 +54,11 @@ public:
     void dodajKomplet(const Komplet& komplet);
     const std::vector<Komplet>& komplety() const;
 
+    void ustawOplaty(const Oplaty& oplaty);
+    const Oplaty& oplaty() const;
+
 private:
     QMap<QString, Stawka> m_stawki;   // typ → stawki
     std::vector<Komplet> m_komplety;  // w kolejności z pliku
+    Oplaty m_oplaty;
 };

@@ -12,6 +12,7 @@
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium_plikowe.h"
 #include "dane/serwer_supabase.h"
+#include "dane/siec_oddzialow.h"
 #include "gui/ekran_klienci.h"
 #include "gui/ekran_przeterminowane.h"
 #include "gui/ekran_raporty.h"
@@ -40,7 +41,7 @@ int main(int argc, char* argv[])
     RepozytoriumPlikowe repozytorium;
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
-    const bool saDane = repozytorium.przygotuj(&bladDanych) && wypozyczalnia.wczytaj(&bladDanych);
+    const bool saDane = repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) && wypozyczalnia.wczytaj(&bladDanych);
 
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     std::vector<Pracownik> pracownicy;
@@ -86,8 +87,10 @@ int main(int argc, char* argv[])
     sekrety.wczytaj(konfiguracja.plikKlucza());
     const QString kluczSerwera = sekrety.wartosc("supabase_klucz");
     std::unique_ptr<SerwerSupabase> serwer;
+    std::unique_ptr<SiecOddzialow> siec;   // inne oddziały – tylko online
     if (jestKolejka && !konfiguracja.serwerUrl().isEmpty() && !kluczSerwera.isEmpty()) {
         serwer = std::make_unique<SerwerSupabase>(konfiguracja.serwerUrl(), kluczSerwera, kolejka);
+        siec = std::make_unique<SiecOddzialow>(konfiguracja.serwerUrl(), kluczSerwera, wypozyczalnia, kolejka);
     }
     auto odswiezStanSerwera = [&okno, &kolejka, &serwer, jestKolejka, &bladKolejki] {
         if (!jestKolejka) {
@@ -109,7 +112,6 @@ int main(int argc, char* argv[])
     QObject::connect(&kolejka, &KolejkaSync::zmieniono, &okno, odswiezStanSerwera);
     if (serwer) {
         QObject::connect(serwer.get(), &SerwerSupabase::stanZmieniony, &okno, odswiezStanSerwera);
-        serwer->uruchom();
     }
     odswiezStanSerwera();
 
@@ -139,7 +141,8 @@ int main(int argc, char* argv[])
     okno.ustawEkran(OknoGlowne::Ekran::Klienci, ekranKlienci);
     QObject::connect(ekranKlienci, &EkranKlienci::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
-    okno.ustawEkran(OknoGlowne::Ekran::Przeterminowane, new EkranPrzeterminowane(wypozyczalnia));
+    auto* ekranPrzeterminowane = new EkranPrzeterminowane(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Przeterminowane, ekranPrzeterminowane);
 
     // Raporty przez Raport* – ekran nie wie, który to raport (polimorfizm)
     auto* ekranRaporty = new EkranRaporty(wypozyczalnia);
@@ -150,6 +153,22 @@ int main(int argc, char* argv[])
     ekranRaporty->dodajRaport(std::make_unique<RaportStanuMagazynu>());
     okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
     QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+
+    // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji, tylko gdy dane się wczytały
+    if (siec && saDane) {
+        ekranZwrot->ustawSiec(siec.get());
+        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), &SiecOddzialow::pobierzZmiany);
+        QObject::connect(siec.get(), &SiecOddzialow::zmieniono, &okno, [=, &okno](const QStringList& opisy) {
+            ekranZwrot->odswiez();
+            ekranSprzet->odswiez();
+            ekranPrzeterminowane->odswiez();
+            okno.pokazKomunikat(opisy.size() == 1 ? "Z serwera: " + opisy.first()
+                                                  : QString("Z serwera: %1 zmian, m.in. %2").arg(opisy.size()).arg(opisy.first()));
+        });
+    }
+    if (serwer) {
+        serwer->uruchom();
+    }
 
     if (!jestKonfiguracja) {
         okno.pokazKomunikat(bladKonfiguracji, true);

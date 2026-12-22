@@ -1,0 +1,2 @@
+# nazwa;kwota (za sztukę)
+zwrot_w_innym_oddziale;30.00

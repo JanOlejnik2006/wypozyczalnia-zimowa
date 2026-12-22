@@ -126,7 +126,7 @@ void EkranSprzet::odswiez()
     m_tabela->setRowCount(0);
     int dostepnych = 0;
     for (const auto& sztuka : m_wypozyczalnia.sprzet()) {
-        if (sztuka->dostepny()) ++dostepnych;
+        if (sztuka->dostepny() && sztuka->lokalizacja() == m_wypozyczalnia.oddzial()) ++dostepnych;
 
         if (filtr.isValid() && static_cast<int>(sztuka->stan()) != filtr.toInt()) continue;
         if (!fraza.isEmpty() && !sztuka->uid().contains(fraza, Qt::CaseInsensitive)

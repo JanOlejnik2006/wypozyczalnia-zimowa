@@ -11,6 +11,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "dane/siec_oddzialow.h"
+#include "gui/okno_zwrotu_obcego.h"
+#include "logika/obce_wypozyczenie.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -119,13 +122,16 @@ void EkranZwrot::obsluzTag(const QString& uid)
 {
     const QString u = uid.trimmed().toUpper();
     const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(u);
-    if (!sztuka) {
-        emit komunikat("Nieznany tag " + u, true);
-        return;
-    }
-    const Wypozyczenie* w = m_wypozyczalnia.wypozyczenieSprzetu(u);
+    const Wypozyczenie* w = sztuka ? m_wypozyczalnia.wypozyczenieSprzetu(u) : nullptr;
     if (!w) {
-        emit komunikat(sztuka->nazwa() + " nie jest wypożyczony (" + stanDoWyswietlenia(sztuka->stan()) + ")", true);
+        const QString opis = sztuka ? sztuka->nazwa() + " nie jest wypożyczony (" + stanDoWyswietlenia(sztuka->stan()) + ")"
+                                    : "Nieznany tag " + u;
+        // Leży u nas i jest dostępny – nie ma czego szukać
+        if (sztuka && sztuka->dostepny() && sztuka->lokalizacja() == m_wypozyczalnia.oddzial()) {
+            emit komunikat(opis, true);
+        } else {
+            szukajWInnychOddzialach(u, opis);
+        }
         return;
     }
     // Kolejne skany z tego samego wypożyczenia dokładają się do zaznaczonych
@@ -137,6 +143,57 @@ void EkranZwrot::obsluzTag(const QString& uid)
     emit komunikat(QString("Do zwrotu: %1 (zaznaczone: %2 z %3)")
                        .arg(sztuka->nazwa()).arg(zaznaczone().size()).arg(w->liczbaNiezwroconych()),
                    false);
+}
+
+void EkranZwrot::ustawSiec(SiecOddzialow* siec)
+{
+    m_siec = siec;
+}
+
+void EkranZwrot::szukajWInnychOddzialach(const QString& uid, const QString& gdyBrak)
+{
+    if (!m_siec) {
+        emit komunikat(gdyBrak, true);
+        return;
+    }
+    if (m_szukanie) return;
+    m_szukanie = true;
+    emit komunikat("Sprawdzam " + uid + " w innych oddziałach…", false);
+    m_siec->znajdzWypozyczenie(uid, this, [this, uid, gdyBrak](std::unique_ptr<ObceWypozyczenie> obce, const QString& blad) {
+        if (obce && isVisible()) {
+            zwrocObce(*obce, uid);
+        } else if (!obce) {
+            emit komunikat(blad.isEmpty() ? gdyBrak : gdyBrak + "; inne oddziały: " + blad, true);
+        }
+        m_szukanie = false;
+    });
+}
+
+void EkranZwrot::zwrocObce(ObceWypozyczenie& obce, const QString& uid)
+{
+    emit komunikat("Sprzęt z wypożyczenia " + obce.wypozyczenie().id(), false);
+    OknoZwrotuObcego okno(m_wypozyczalnia, obce, uid, this);
+    if (okno.exec() != QDialog::Accepted) return;
+
+    QStringList linie;
+    Wypozyczalnia::WynikZwrotu ostatni;
+    for (const OknoZwrotuObcego::Wybor& wybor : okno.wybrane()) {
+        const QString nazwa = obce.sprzet(wybor.uid)->nazwa();
+        Wypozyczalnia::WynikZwrotu wynik;
+        QString blad;
+        if (!m_wypozyczalnia.zwrocObce(obce, wybor.uid, wybor.uszkodzony, &wynik, &blad)) {
+            QMessageBox::warning(this, "Zwrot", "Nie udało się przyjąć zwrotu: " + nazwa + "\n" + blad);
+            emit komunikat(blad, true);
+            break;
+        }
+        linie << liniaSztuki(nazwa, wybor.uszkodzony ? "zwrócony uszkodzony" : "zwrócony", wynik);
+        ostatni = wynik;
+    }
+    if (linie.isEmpty()) return;
+    ustawWypozyczenie(QString());   // u góry nie zostaje poprzednie, własne wypożyczenie
+    pokazWynik(linie, ostatni, &obce.wypozyczenie());
+    emit komunikat(QString("Przyjęto zwrot z oddziału %1: %2 szt.").arg(obce.wypozyczenie().oddzial()).arg(linie.size()), false);
+    odswiez();
 }
 
 void EkranZwrot::ustawWypozyczenie(const QString& id)
@@ -285,7 +342,7 @@ void EkranZwrot::zwroc()
         m_uszkodzone.remove(uid);
     }
     if (!linie.isEmpty()) {
-        pokazWynik(linie, ostatni);
+        pokazWynik(linie, ostatni, m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia));
         emit komunikat(QString("Przyjęto zwrot: %1 szt.").arg(linie.size()), false);
     }
     odswiez();
@@ -322,7 +379,7 @@ void EkranZwrot::zglosZgubienie()
         m_uszkodzone.remove(uid);
     }
     if (!linie.isEmpty()) {
-        pokazWynik(linie, ostatni);
+        pokazWynik(linie, ostatni, m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia));
         emit komunikat(QString("Zgłoszono zgubienie: %1 szt.").arg(linie.size()), false);
     }
     odswiez();
@@ -372,6 +429,9 @@ QString EkranZwrot::liniaSztuki(const QString& nazwa, const QString& rodzaj, con
     if (wynik.godzinySpoznienia > 0) {
         kary << QString("po terminie %1 godz. %2").arg(wynik.godzinySpoznienia).arg(zl(wynik.karaSpoznienie));
     }
+    if (wynik.doplataOddzial > 0) {
+        kary << "zwrot w innym oddziale " + zl(wynik.doplataOddzial);
+    }
     if (wynik.karaUszkodzenie > 0) {
         kary << (rodzaj == "zgubiony" ? "zgubienie " : "uszkodzenie ") + zl(wynik.karaUszkodzenie);
     }
@@ -380,10 +440,10 @@ QString EkranZwrot::liniaSztuki(const QString& nazwa, const QString& rodzaj, con
     return linia;
 }
 
-void EkranZwrot::pokazWynik(const QStringList& linieSztuk, const Wypozyczalnia::WynikZwrotu& ostatni)
+void EkranZwrot::pokazWynik(const QStringList& linieSztuk, const Wypozyczalnia::WynikZwrotu& ostatni,
+                            const Wypozyczenie* w)
 {
     QStringList linie = linieSztuk;
-    const Wypozyczenie* w = m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia);
     if (ostatni.wszystkoZwrocone && w) {
         QString koniec = QString("<br>Wypożyczenie <b>%1</b> zamknięte. Kaucja %2, kary razem %3 → ")
                              .arg(w->id(), zl(w->kaucja()), zl(w->sumaKar()));
