@@ -60,6 +60,9 @@ public:
     // problem = na pomarańczowo, szczegoly w podpowiedzi
     void ustawStanSerwera(const QString& tekst, bool problem, const QString& szczegoly = {});
 
+    // Pasek stanu: kto jest zalogowany
+    void ustawPracownika(const QString& nazwa);
+
     bool trybDebug() const;
     void ustawTrybDebug(bool wlaczony);
 
@@ -69,6 +72,7 @@ signals:
     void tagZeskanowany(const QString& uid);   // z czytnika NFC albo (w debugu) wpisany ręcznie
     void ekranZmieniony(OknoGlowne::Ekran ekran);
     void trybDebugZmieniony(bool wlaczony);
+    void zmianaPracownika();                   // menu Plik → Zmień pracownika
 
 private:
     void zbudujMenu();
@@ -103,6 +107,7 @@ private:
 
     QLabel* m_komunikat = nullptr;
     QLabel* m_znacznikDebug = nullptr;
+    QLabel* m_stanPracownika = nullptr;
     QLabel* m_stanOddzialu = nullptr;
     QLabel* m_stanSerwera = nullptr;
     QLabel* m_stanDaty = nullptr;

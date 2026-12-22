@@ -52,7 +52,6 @@ EkranPrzeterminowane::EkranPrzeterminowane(Wypozyczalnia& wypozyczalnia, QWidget
 void EkranPrzeterminowane::odswiez()
 {
     const QDate dzis = m_wypozyczalnia.zegar().dzis();
-    const StrategiaCeny& strategia = m_wypozyczalnia.strategia();
     m_naglowek->setText("Wypożyczenia po terminie na dzień " + dzis.toString("dd.MM.yyyy")
                         + (m_wypozyczalnia.zegar().symulacja() ? " (symulacja czasu)" : ""));
 
@@ -62,6 +61,7 @@ void EkranPrzeterminowane::odswiez()
     for (const Wypozyczenie* w : lista) {
         const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
         const int dni = w->dniSpoznienia(dzis);
+        const StrategiaCeny& strategia = m_wypozyczalnia.strategia(w->taryfa());
 
         // Tylko sztuki jeszcze u klienta; kara – gdyby oddał je dziś
         QStringList sprzet;
@@ -83,7 +83,7 @@ void EkranPrzeterminowane::odswiez()
         m_tabela->setItem(wiersz, KolId, new QTableWidgetItem(w->id()));
         m_tabela->setItem(wiersz, KolKlient, new QTableWidgetItem(klient ? klient->pelneNazwisko() : w->idKlienta()));
         m_tabela->setItem(wiersz, KolTelefon, new QTableWidgetItem(klient ? klient->telefon() : QString()));
-        m_tabela->setItem(wiersz, KolTermin, new QTableWidgetItem(w->dataDo().toString("dd.MM.yyyy")));
+        m_tabela->setItem(wiersz, KolTermin, new QTableWidgetItem(w->opisTerminu()));
         auto* poleDni = new QTableWidgetItem(QString::number(dni));
         poleDni->setForeground(QColor(KOLOR_BLAD));
         m_tabela->setItem(wiersz, KolDni, poleDni);

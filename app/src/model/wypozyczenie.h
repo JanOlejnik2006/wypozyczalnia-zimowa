@@ -5,15 +5,20 @@
 //
 // Okres: od dataOd do dataDo (planowany zwrot), liczba dni = dataOd.daysTo(dataDo), co najmniej 1.
 // Zwrot po dataDo = spóźnienie. Zwrot częściowy: każda pozycja ma własną datę zwrotu.
+// Taryfa godzinowa: liczba godzin i godzina wydania; dataDo = dzień, w którym mija termin.
 // Płatność = tylko kwota (bez formy płatności).
 //
 // Pliki (daty jako yyyy-MM-dd, kwoty z kropką):
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status      status: otwarte / zamkniete
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara     data_zwrotu pusta = niezwrócone
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//                     status: otwarte / zamkniete; taryfa: StrategiaCeny::klucz();
+//                     godzina_od (HH:mm) i godziny tylko w taryfie godzinowej
+//                     pracownik – login osoby, która wydała sprzęt
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik     data_zwrotu pusta = niezwrócone
 
 #pragma once
 
 #include <QDate>
+#include <QDateTime>
 #include <QString>
 #include <vector>
 
@@ -36,16 +41,18 @@ public:
         double cena() const;          // cena za cały okres, liczona przy wypożyczeniu/przedłużeniu
         bool zwrocona() const;        // dataZwrotu().isValid()
         QDate dataZwrotu() const;     // pusta (nieważna) = jeszcze nie zwrócona
+        QString pracownikZwrotu() const;   // login osoby, która przyjęła zwrot
         double kara() const;          // suma kar tej sztuki (spóźnienie, uszkodzenie, zgubienie)
 
         void ustawCene(double cena);
-        void zwroc(const QDate& data, double kara);
+        void zwroc(const QDate& data, double kara, const QString& pracownik = {});
 
     private:
         QString m_uid;
         double m_cena = 0.0;
         QDate m_dataZwrotu;
         double m_kara = 0.0;
+        QString m_pracownikZwrotu;
     };
 
     Wypozyczenie() = default;
@@ -58,6 +65,15 @@ public:
     QDate dataOd() const;
     QDate dataDo() const;             // planowany termin zwrotu
     int liczbaDni() const;
+    QString pracownik() const;        // login osoby, która wydała sprzęt (pusty w starszych danych)
+    QString taryfa() const;           // StrategiaCeny::klucz(), domyślnie "dzienna"
+    int godziny() const;              // 0 = wypożyczenie na dni
+    QTime godzinaOd() const;          // nieważna, gdy na dni
+    int okres() const;                // godziny() albo liczbaDni() – jednostka zależy od taryfy
+    QDateTime poczatek() const;       // chwila wydania; na dni – początek dnia dataOd
+    QDateTime termin() const;         // chwila zwrotu; na dni – początek dnia dataDo
+    QString opisOkresu() const;       // "3 dni", "2 godz."
+    QString opisTerminu() const;      // "24.12.2026", a na godziny "24.12.2026 14:30"
     double kaucja() const;
     StatusWypozyczenia status() const;
     bool otwarte() const;
@@ -74,11 +90,17 @@ public:
     // Przeterminowane = otwarte, dzis > dataDo i jest choć jedna niezwrócona sztuka
     bool przeterminowane(const QDate& dzis) const;
     int dniSpoznienia(const QDate& dzis) const;        // 0, gdy w terminie
+    // Rozpoczęte godziny po terminie w dniu zwrotu (0 do 15 min po terminie, przy wypożyczeniu na dni
+    // i następnego dnia – wtedy liczy się dniSpoznienia)
+    int godzinySpoznienia(const QDateTime& teraz) const;
 
     double sumaCen() const;
     double sumaKar() const;
 
     void przedluz(const QDate& noweDataDo);            // ceny pozycji przelicza Wypozyczalnia
+    void ustawPracownika(const QString& login);
+    void ustawTaryfe(const QString& taryfa);
+    void ustawGodziny(const QTime& godzinaOd, int godziny);   // przelicza też dataDo
     void ustawKaucje(double kaucja);
     void zamknij();
 
@@ -89,6 +111,10 @@ private:
     QDate m_dataOd;
     QDate m_dataDo;
     double m_kaucja = 0.0;
+    QString m_pracownik;
+    QString m_taryfa = "dzienna";
+    QTime m_godzinaOd;
+    int m_godziny = 0;
     StatusWypozyczenia m_status = StatusWypozyczenia::Otwarte;
     std::vector<Pozycja> m_pozycje;
 };

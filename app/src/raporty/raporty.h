@@ -1,4 +1,4 @@
-// Konkretne raporty MVP.
+// Konkretne raporty.
 //
 // Wymagania prowadzącego:
 //   - DZIEDZICZENIE – każdy raport dziedziczy po abstrakcyjnej Raport;
@@ -35,4 +35,15 @@ public:
     QStringList naglowki() const override;
     std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
     QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // sumy
+};
+
+// Popularność: każda sztuka – ile razy wypożyczona i ile przyniosła (cena + kary), od najpopularniejszej;
+// w podsumowaniu to samo dla typów sprzętu
+class RaportPopularnosci : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "popularnosc"
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // wg typów
 };

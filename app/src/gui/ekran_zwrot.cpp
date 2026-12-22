@@ -11,6 +11,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -204,13 +205,17 @@ void EkranZwrot::odswiez()
     } else if (w->przeterminowane(dzis)) {
         termin = QString("<span style='color:%1'><b>spóźnienie %2 dni</b></span>")
                      .arg(KOLOR_BLAD).arg(w->dniSpoznienia(dzis));
+    } else if (const int godziny = w->godzinySpoznienia(m_wypozyczalnia.zegar().teraz()); godziny > 0) {
+        termin = QString("<span style='color:%1'><b>po terminie %2 godz.</b></span>").arg(KOLOR_BLAD).arg(godziny);
     } else {
         termin = QString("<span style='color:%1'>w terminie</span>").arg(KOLOR_OK);
     }
-    m_szczegoly->setText(QString("Od %1 do %2 (%3 dni) &nbsp;·&nbsp; %4 &nbsp;·&nbsp; kaucja %5")
-                             .arg(w->dataOd().toString("dd.MM.yyyy"), w->dataDo().toString("dd.MM.yyyy"))
-                             .arg(w->liczbaDni())
-                             .arg(termin, zl(w->kaucja())));
+    m_szczegoly->setText(QString("Od %1 do %2 (%3, %4) &nbsp;·&nbsp; %5 &nbsp;·&nbsp; kaucja %6")
+                             .arg(w->poczatek().toString(w->godziny() > 0 ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"),
+                                  w->opisTerminu(), w->opisOkresu(),
+                                  m_wypozyczalnia.strategia(w->taryfa()).nazwa().toLower(), termin, zl(w->kaucja()))
+                         + (w->pracownik().isEmpty() ? QString()
+                                                     : " &nbsp;·&nbsp; wydał(a): " + w->pracownik().toHtmlEscaped()));
 
     for (const Wypozyczenie::Pozycja& p : w->pozycje()) {
         const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(p.uid());
@@ -218,7 +223,8 @@ void EkranZwrot::odswiez()
         QString kolor;
         if (p.zwrocona()) {
             const bool zgubiona = sztuka && sztuka->stan() == StanSprzetu::Zgubiony;
-            status = (zgubiona ? "zgubiona " : "zwrócona ") + p.dataZwrotu().toString("dd.MM.yyyy");
+            status = (zgubiona ? "zgubiona " : "zwrócona ") + p.dataZwrotu().toString("dd.MM.yyyy")
+                     + (p.pracownikZwrotu().isEmpty() ? QString() : " (" + p.pracownikZwrotu() + ")");
             kolor = zgubiona ? KOLOR_BLAD : KOLOR_SZARY;
         }
         const int wiersz = m_tabela->rowCount();
@@ -326,26 +332,33 @@ void EkranZwrot::przedluz()
 {
     const Wypozyczenie* w = m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia);
     if (!w) return;
+    const bool naGodziny = w->godziny() > 0;
+    const int najwiecej = naGodziny ? Wypozyczalnia::MAKS_GODZIN - w->godziny() : 60;
+    if (najwiecej < 1) {
+        QMessageBox::information(this, "Przedłużenie",
+                                 QString("Na godziny można wypożyczyć najwyżej na %1 godz.").arg(Wypozyczalnia::MAKS_GODZIN));
+        return;
+    }
     bool ok = false;
-    const int dni = QInputDialog::getInt(this, "Przedłużenie",
-                                         "Przedłużyć " + w->id() + " (do " + w->dataDo().toString("dd.MM.yyyy")
-                                             + ") o ile dni?",
-                                         1, 1, 60, 1, &ok);
+    const int ile = QInputDialog::getInt(this, "Przedłużenie",
+                                         "Przedłużyć " + w->id() + " (do " + w->opisTerminu() + ") o ile "
+                                             + (naGodziny ? "godzin?" : "dni?"),
+                                         1, 1, najwiecej, 1, &ok);
     if (!ok) return;
 
     double doplata = 0.0;
     QString blad;
-    if (!m_wypozyczalnia.przedluz(m_idWypozyczenia, dni, &doplata, &blad)) {
+    if (!m_wypozyczalnia.przedluz(m_idWypozyczenia, ile, &doplata, &blad)) {
         QMessageBox::warning(this, "Przedłużenie", "Nie udało się przedłużyć:\n" + blad);
         emit komunikat(blad, true);
         return;
     }
     w = m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia);
-    m_wynik->setText(QString("Przedłużono <b>%1</b> o %2 dni – nowy termin: <b>%3</b>. "
-                             "<b style='color:%4'>Dopłata klienta: %5</b>")
+    m_wynik->setText(QString("Przedłużono <b>%1</b> o %2 %3 – nowy termin: <b>%4</b>. "
+                             "<b style='color:%5'>Dopłata klienta: %6</b>")
                          .arg(w->id())
-                         .arg(dni)
-                         .arg(w->dataDo().toString("dd.MM.yyyy"), KOLOR_UWAGA, zl(doplata)));
+                         .arg(ile)
+                         .arg(naGodziny ? "godz." : "dni", w->opisTerminu(), KOLOR_UWAGA, zl(doplata)));
     emit komunikat("Przedłużono " + w->id(), false);
     odswiez();
 }
@@ -355,6 +368,9 @@ QString EkranZwrot::liniaSztuki(const QString& nazwa, const QString& rodzaj, con
     QStringList kary;
     if (wynik.dniSpoznienia > 0) {
         kary << QString("spóźnienie %1 dni %2").arg(wynik.dniSpoznienia).arg(zl(wynik.karaSpoznienie));
+    }
+    if (wynik.godzinySpoznienia > 0) {
+        kary << QString("po terminie %1 godz. %2").arg(wynik.godzinySpoznienia).arg(zl(wynik.karaSpoznienie));
     }
     if (wynik.karaUszkodzenie > 0) {
         kary << (rodzaj == "zgubiony" ? "zgubienie " : "uszkodzenie ") + zl(wynik.karaUszkodzenie);
