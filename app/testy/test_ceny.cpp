@@ -1,4 +1,4 @@
-// Testy modelu: cennik, liczenie cen i kar (CenaDzienna), rodzaje sprzętu i ich cechy,
+// Testy modelu: cennik, liczenie cen i kar (wszystkie taryfy), rodzaje sprzętu i ich cechy,
 // stany sprzętu, wypożyczenie z pozycjami, wyszukiwanie klientów.
 
 #include <QtTest>
@@ -18,7 +18,7 @@ private:
 private slots:
     void initTestCase()
     {
-        m_cennik.ustaw("narty", {60.0, 300.0, 80.0, 400.0, 1500.0});
+        m_cennik.ustaw("narty", {60.0, 300.0, 80.0, 400.0, 1500.0, 15.0, 50.0, 300.0});
         m_cennik.ustaw("kask", {15.0, 100.0, 20.0, 100.0, 250.0});
     }
 
@@ -51,7 +51,80 @@ private slots:
         QFETCH(double, cena);
         const std::unique_ptr<Sprzet> sztuka = Sprzet::utworz(typ, "AABBCCDD", "test");
         const CenaDzienna strategia(m_cennik);
-        QCOMPARE(strategia.cena(*sztuka, dni), cena);
+        QCOMPARE(strategia.cena(*sztuka, {QDate(2026, 12, 21), dni}), cena);
+    }
+
+    // Kask nie ma w tym teście stawek innych taryf – wszędzie liczy się jak dzienna
+    void inneTaryfy_data()
+    {
+        QTest::addColumn<QString>("taryfa");
+        QTest::addColumn<QString>("typ");
+        QTest::addColumn<QDate>("od");
+        QTest::addColumn<int>("ile");
+        QTest::addColumn<double>("cena");
+        const QDate poniedzialek(2026, 12, 21);
+        const QDate piatek(2026, 12, 25);
+        QTest::newRow("2 godziny") << "godzinowa" << "narty" << poniedzialek << 2 << 30.0;
+        QTest::newRow("6 godzin = najwyżej dzień") << "godzinowa" << "narty" << poniedzialek << 6 << 60.0;
+        QTest::newRow("godziny bez stawki") << "godzinowa" << "kask" << poniedzialek << 2 << 15.0;
+        QTest::newRow("pt-nd") << "weekendowa" << "narty" << piatek << 3 << 160.0;
+        QTest::newRow("pn-pt") << "weekendowa" << "narty" << poniedzialek << 5 << 300.0;
+        QTest::newRow("cały tydzień z weekendem") << "weekendowa" << "narty" << poniedzialek << 7 << 400.0;
+        QTest::newRow("weekend bez stawki") << "weekendowa" << "kask" << piatek << 3 << 45.0;
+        QTest::newRow("3 dni") << "tygodniowa" << "narty" << poniedzialek << 3 << 180.0;
+        QTest::newRow("6 dni = najwyżej tydzień") << "tygodniowa" << "narty" << poniedzialek << 6 << 300.0;
+        QTest::newRow("7 dni") << "tygodniowa" << "narty" << poniedzialek << 7 << 300.0;
+        QTest::newRow("10 dni") << "tygodniowa" << "narty" << poniedzialek << 10 << 480.0;
+        QTest::newRow("tydzień bez stawki") << "tygodniowa" << "kask" << poniedzialek << 7 << 105.0;
+    }
+
+    void inneTaryfy()
+    {
+        QFETCH(QString, taryfa);
+        QFETCH(QString, typ);
+        QFETCH(QDate, od);
+        QFETCH(int, ile);
+        QFETCH(double, cena);
+        std::vector<std::unique_ptr<StrategiaCeny>> strategie;
+        strategie.push_back(std::make_unique<CenaGodzinowa>(m_cennik));
+        strategie.push_back(std::make_unique<CenaWeekendowa>(m_cennik));
+        strategie.push_back(std::make_unique<CenaTygodniowa>(m_cennik));
+        const std::unique_ptr<Sprzet> sztuka = Sprzet::utworz(typ, "AABBCCDD", "test");
+        bool znaleziona = false;
+        for (const auto& strategia : strategie) {
+            QVERIFY(strategia->dostepna());
+            QCOMPARE(strategia->karaZaSpoznienie(*sztuka, 1), typ == "narty" ? 80.0 : 20.0);
+            if (strategia->klucz() != taryfa) continue;
+            znaleziona = true;
+            QCOMPARE(strategia->cena(*sztuka, {od, ile}), cena);
+        }
+        QVERIFY(znaleziona);
+    }
+
+    void doplataZaGodziny()
+    {
+        const Narty narty("AABBCCDD", "Narty");
+        const CenaGodzinowa godzinowa(m_cennik);
+        QCOMPARE(godzinowa.doplataZaGodziny(narty, 0), 0.0);
+        QCOMPARE(godzinowa.doplataZaGodziny(narty, 2), 30.0);
+        QCOMPARE(godzinowa.doplataZaGodziny(narty, 9), 80.0);   // najwyżej kara za dzień
+        QCOMPARE(CenaDzienna(m_cennik).doplataZaGodziny(narty, 2), 0.0);
+
+        Wypozyczenie w("ZAKOPANE-000001", "K000001", "ZAKOPANE", QDate(2026, 12, 21), QDate(2026, 12, 21), 300.0);
+        w.ustawGodziny(QTime(10, 0), 2);
+        const auto o = [](int godzina, int minuta) { return QDateTime(QDate(2026, 12, 21), QTime(godzina, minuta)); };
+        QCOMPARE(w.termin(), o(12, 0));
+        QCOMPARE(w.opisTerminu(), QString("21.12.2026 12:00"));
+        QCOMPARE(w.godzinySpoznienia(o(11, 0)), 0);
+        QCOMPARE(w.godzinySpoznienia(o(12, 15)), 0);            // 15 minut tolerancji
+        QCOMPARE(w.godzinySpoznienia(o(12, 16)), 1);
+        QCOMPARE(w.godzinySpoznienia(o(14, 1)), 3);
+        QCOMPARE(w.godzinySpoznienia(o(12, 0).addDays(1)), 0);  // od jutra liczą się dni
+        QCOMPARE(w.dniSpoznienia(QDate(2026, 12, 22)), 1);
+
+        w.ustawGodziny(QTime(23, 0), 2);                        // termin po północy
+        QCOMPARE(w.dataDo(), QDate(2026, 12, 22));
+        QCOMPARE(w.dniSpoznienia(QDate(2026, 12, 22)), 0);
     }
 
     void kary()

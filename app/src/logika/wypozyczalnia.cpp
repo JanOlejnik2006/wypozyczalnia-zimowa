@@ -3,6 +3,7 @@
 #include "logika/wypozyczalnia.h"
 
 #include <algorithm>
+#include <cmath>
 
 #include <QDateTime>
 #include <QJsonArray>
@@ -19,8 +20,11 @@ Wypozyczalnia::Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, con
     : m_repozytorium(repozytorium)
     , m_zegar(zegar)
     , m_oddzial(oddzial.trimmed().toUpper())
-    , m_strategia(std::make_unique<CenaDzienna>(m_cennik))
 {
+    m_strategie.push_back(std::make_unique<CenaDzienna>(m_cennik));
+    m_strategie.push_back(std::make_unique<CenaGodzinowa>(m_cennik));
+    m_strategie.push_back(std::make_unique<CenaWeekendowa>(m_cennik));
+    m_strategie.push_back(std::make_unique<CenaTygodniowa>(m_cennik));
 }
 
 // Destruktor tutaj, bo w nagłówku StrategiaCeny jest tylko zapowiedziana (unique_ptr musi znać pełny typ)
@@ -62,6 +66,11 @@ bool Wypozyczalnia::wczytaj(QString* blad)
             if (blad) *blad = "wypożyczenie " + w.id() + ": nieznany klient " + w.idKlienta();
             return false;
         }
+        const StrategiaCeny* strategia = znajdzStrategie(w.taryfa());
+        if (!strategia || strategia->godzinowa() != (w.godziny() > 0)) {
+            if (blad) *blad = "wypożyczenie " + w.id() + ": niepoprawna taryfa „" + w.taryfa() + "”";
+            return false;
+        }
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
             if (!uidy.contains(p.uid())) {
                 if (blad) *blad = "wypożyczenie " + w.id() + ": nieznany sprzęt " + p.uid();
@@ -73,7 +82,7 @@ bool Wypozyczalnia::wczytaj(QString* blad)
     m_sprzet = std::move(sprzet);
     m_klienci = std::move(klienci);
     m_wypozyczenia = std::move(wypozyczenia);
-    m_cennik = cennik;   // strategia trzyma referencję do m_cennik, więc widzi nowy cennik
+    m_cennik = cennik;   // strategie trzymają referencję do m_cennik, więc widzą nowy cennik
     return true;
 }
 
@@ -92,9 +101,31 @@ const Cennik& Wypozyczalnia::cennik() const
     return m_cennik;
 }
 
-const StrategiaCeny& Wypozyczalnia::strategia() const
+const StrategiaCeny* Wypozyczalnia::znajdzStrategie(const QString& klucz) const
 {
-    return *m_strategia;
+    for (const std::unique_ptr<StrategiaCeny>& strategia : m_strategie) {
+        if (strategia->klucz() == klucz) {
+            return strategia.get();
+        }
+    }
+    return nullptr;
+}
+
+const StrategiaCeny& Wypozyczalnia::strategia(const QString& klucz) const
+{
+    const StrategiaCeny* znaleziona = znajdzStrategie(klucz);
+    return znaleziona ? *znaleziona : *m_strategie.front();
+}
+
+std::vector<const StrategiaCeny*> Wypozyczalnia::dostepneStrategie() const
+{
+    std::vector<const StrategiaCeny*> wynik;
+    for (const std::unique_ptr<StrategiaCeny>& strategia : m_strategie) {
+        if (strategia->dostepna()) {
+            wynik.push_back(strategia.get());
+        }
+    }
+    return wynik;
 }
 
 // ------------------------------------------------------------------ sprzęt
@@ -284,22 +315,50 @@ const Sprzet* Wypozyczalnia::sprzetDoWypozyczenia(const QString& uid, QString* b
     return sztuka;
 }
 
-Wypozyczalnia::Wycena Wypozyczalnia::wycen(const QStringList& uidy, int dni) const
+Wypozyczalnia::Wycena Wypozyczalnia::wycen(const QStringList& uidy, int ile, const QString& taryfa) const
+{
+    return policz(uidy, m_zegar.dzis(), ile, strategia(taryfa));
+}
+
+Wypozyczalnia::Wycena Wypozyczalnia::policz(const QStringList& uidy, const QDate& od, int ile,
+                                            const StrategiaCeny& strategia) const
 {
     // Polimorfizm: cena przez StrategiaCeny& – tu nie wiadomo, jak strategia ją liczy
     Wycena wycena;
+    const StrategiaCeny::Okres okres{od, std::max(1, ile)};
+    QMap<QString, QStringList> wolne;   // typ → sztuki, które nie są jeszcze w żadnym komplecie
     for (const QString& uid : uidy) {
         if (const Sprzet* sztuka = znajdzSprzet(uid)) {
-            wycena.cena += m_strategia->cena(*sztuka, std::max(1, dni));
-            wycena.kaucja += m_strategia->kaucja(*sztuka);
+            wycena.ceny.insert(sztuka->uid(), strategia.cena(*sztuka, okres));
+            wycena.kaucja += strategia.kaucja(*sztuka);
+            wolne[sztuka->typ()].append(sztuka->uid());
         }
+    }
+
+    // Komplety w kolejności z pliku; każda sztuka najwyżej w jednym
+    for (const Cennik::Komplet& komplet : m_cennik.komplety()) {
+        while (std::all_of(komplet.typy.begin(), komplet.typy.end(),
+                           [&wolne](const QString& typ) { return !wolne.value(typ).isEmpty(); })) {
+            for (const QString& typ : komplet.typy) {
+                double& cena = wycena.ceny[wolne[typ].takeFirst()];
+                // Do pełnych groszy – tak samo zapisze się w pliku
+                const double poRabacie = std::round(cena * (100.0 - komplet.rabatProcent)) / 100.0;
+                wycena.rabat += cena - poRabacie;
+                cena = poRabacie;
+            }
+            wycena.komplety.append(komplet.nazwa);
+        }
+    }
+
+    for (const double cena : wycena.ceny) {
+        wycena.cena += cena;
     }
     wycena.razem = wycena.cena + wycena.kaucja;
     return wycena;
 }
 
-bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, int dni,
-                             QString* idNowego, QString* blad)
+bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
+                             QString* idNowego, QString* blad, const QString& taryfa)
 {
     const Klient* klient = znajdzKlienta(idKlienta);
     if (!klient) {
@@ -310,8 +369,17 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
         if (blad) *blad = "nie zeskanowano żadnego sprzętu";
         return false;
     }
-    if (dni < 1) {
-        if (blad) *blad = "wypożyczenie musi trwać co najmniej 1 dzień";
+    const StrategiaCeny* strategia = znajdzStrategie(taryfa);
+    if (!strategia || !strategia->dostepna()) {
+        if (blad) *blad = "nieznana taryfa „" + taryfa + "”";
+        return false;
+    }
+    if (ile < 1) {
+        if (blad) *blad = QString("wypożyczenie musi trwać co najmniej 1 ") + (strategia->godzinowa() ? "godzinę" : "dzień");
+        return false;
+    }
+    if (strategia->godzinowa() && ile > MAKS_GODZIN) {
+        if (blad) *blad = QString("na godziny można wypożyczyć najwyżej na %1 godz.").arg(MAKS_GODZIN);
         return false;
     }
 
@@ -329,12 +397,18 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
         czyste.append(u);
     }
 
-    const QDate dzis = m_zegar.dzis();
+    const QDateTime teraz = m_zegar.teraz();
+    const QDate dzis = teraz.date();
     const QString id = noweIdWypozyczenia();
-    const Wycena wycena = wycen(czyste, dni);
-    Wypozyczenie nowe(id, klient->id(), m_oddzial, dzis, dzis.addDays(dni), wycena.kaucja);
+    const Wycena wycena = policz(czyste, dzis, ile, *strategia);
+    Wypozyczenie nowe(id, klient->id(), m_oddzial, dzis, strategia->godzinowa() ? dzis : dzis.addDays(ile),
+                      wycena.kaucja);
+    nowe.ustawTaryfe(strategia->klucz());
+    if (strategia->godzinowa()) {
+        nowe.ustawGodziny(teraz.time(), ile);
+    }
     for (const QString& uid : czyste) {
-        nowe.dodajPozycje(Wypozyczenie::Pozycja(uid, m_strategia->cena(*znajdzSprzet(uid), dni)));
+        nowe.dodajPozycje(Wypozyczenie::Pozycja(uid, wycena.ceny.value(uid)));
     }
 
     m_wypozyczenia.push_back(nowe);
@@ -370,7 +444,7 @@ QString Wypozyczalnia::noweIdWypozyczenia() const
     return QString("%1-%2").arg(m_oddzial).arg(najwiekszy + 1, 6, 10, QChar('0'));
 }
 
-bool Wypozyczalnia::przedluz(const QString& idWypozyczenia, int dodatkoweDni, double* doplata, QString* blad)
+bool Wypozyczalnia::przedluz(const QString& idWypozyczenia, int dodatkowe, double* doplata, QString* blad)
 {
     Wypozyczenie* w = const_cast<Wypozyczenie*>(znajdzWypozyczenie(idWypozyczenia));
     if (!w) {
@@ -381,21 +455,36 @@ bool Wypozyczalnia::przedluz(const QString& idWypozyczenia, int dodatkoweDni, do
         if (blad) *blad = "wypożyczenie " + w->id() + " jest już zamknięte";
         return false;
     }
-    if (dodatkoweDni < 1) {
-        if (blad) *blad = "przedłużenie o co najmniej 1 dzień";
+    const StrategiaCeny& taryfa = strategia(w->taryfa());
+    if (dodatkowe < 1) {
+        if (blad) *blad = QString("przedłużenie o co najmniej 1 ") + (taryfa.godzinowa() ? "godzinę" : "dzień");
+        return false;
+    }
+    if (taryfa.godzinowa() && w->godziny() + dodatkowe > MAKS_GODZIN) {
+        if (blad) *blad = QString("na godziny można wypożyczyć najwyżej na %1 godz.").arg(MAKS_GODZIN);
         return false;
     }
 
     const Wypozyczenie poprzednie = *w;
-    w->przedluz(w->dataDo().addDays(dodatkoweDni));
+    if (taryfa.godzinowa()) {
+        w->ustawGodziny(w->godzinaOd(), w->godziny() + dodatkowe);
+    } else {
+        w->przedluz(w->dataDo().addDays(dodatkowe));
+    }
 
-    // Nowa cena niezwróconych sztuk za cały (dłuższy) okres; dopłata = różnica
+    // Nowa cena niezwróconych sztuk za cały (dłuższy) okres; dopłata = różnica.
+    // Komplety liczone ze wszystkich sztuk, także już oddanych – rabat z wypożyczenia zostaje.
+    QStringList uidy;
+    for (const Wypozyczenie::Pozycja& p : w->pozycje()) {
+        uidy.append(p.uid());
+    }
+    const Wycena wycena = policz(uidy, w->dataOd(), w->okres(), taryfa);
     double roznica = 0.0;
     for (Wypozyczenie::Pozycja& p : w->pozycje()) {
         if (p.zwrocona()) {
             continue;
         }
-        const double nowaCena = m_strategia->cena(*znajdzSprzet(p.uid()), w->liczbaDni());
+        const double nowaCena = wycena.ceny.value(p.uid());
         roznica += nowaCena - p.cena();
         p.ustawCene(nowaCena);
     }
@@ -453,15 +542,19 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
     }
 
     // Kary przez StrategiaCeny& (polimorfizm)
-    const QDate dzis = m_zegar.dzis();
+    const StrategiaCeny& taryfa = strategia(w->taryfa());
+    const QDateTime teraz = m_zegar.teraz();
+    const QDate dzis = teraz.date();
     WynikZwrotu wy;
     wy.idWypozyczenia = w->id();
     wy.dniSpoznienia = w->dniSpoznienia(dzis);
-    wy.karaSpoznienie = m_strategia->karaZaSpoznienie(*sztuka, wy.dniSpoznienia);
+    wy.godzinySpoznienia = w->godzinySpoznienia(teraz);
+    wy.karaSpoznienie = taryfa.karaZaSpoznienie(*sztuka, wy.dniSpoznienia)
+                        + taryfa.doplataZaGodziny(*sztuka, wy.godzinySpoznienia);
     if (nowyStan == StanSprzetu::Zgubiony) {
-        wy.karaUszkodzenie = m_strategia->karaZaZgubienie(*sztuka);
+        wy.karaUszkodzenie = taryfa.karaZaZgubienie(*sztuka);
     } else if (nowyStan == StanSprzetu::Uszkodzony) {
-        wy.karaUszkodzenie = m_strategia->karaZaUszkodzenie(*sztuka);
+        wy.karaUszkodzenie = taryfa.karaZaUszkodzenie(*sztuka);
     }
     wy.kara = wy.karaSpoznienie + wy.karaUszkodzenie;
 
@@ -573,6 +666,7 @@ void Wypozyczalnia::zglos(const QString& typ, const QString& uid, const QStringL
             pozycje.append(KolejkaSync::wierszPozycji(*wypozyczenie, p.uid(), m_oddzial));
         }
         dane["pozycje"] = pozycje;
+        dane["taryfa"] = wypozyczenie->taryfa();   // tylko w logu operacji – tabela na serwerze nie ma tej kolumny
     }
 
     // Dane są już zapisane w plikach – błąd kolejki nie cofa operacji, tylko ostrzega

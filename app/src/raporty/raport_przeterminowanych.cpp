@@ -22,7 +22,7 @@ double karaDoDzis(const Wypozyczalnia& wypozyczalnia, const Wypozyczenie& w)
     for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
         const Sprzet* sztuka = wypozyczalnia.znajdzSprzet(p.uid());
         if (!p.zwrocona() && sztuka) {
-            kara += wypozyczalnia.strategia().karaZaSpoznienie(*sztuka, dni);
+            kara += wypozyczalnia.strategia(w.taryfa()).karaZaSpoznienie(*sztuka, dni);
         }
     }
     return kara;
@@ -63,7 +63,7 @@ std::vector<Raport::Wiersz> RaportPrzeterminowanych::wiersze(const Wypozyczalnia
             w->id(),
             klient ? klient->pelneNazwisko() : w->idKlienta(),
             klient ? klient->telefon() : QString(),
-            w->dataDo().toString("dd.MM.yyyy"),
+            w->opisTerminu(),
             QString::number(w->dniSpoznienia(dzis)),
             sprzet.join(", "),
             kwota(karaDoDzis(wypozyczalnia, *w)),

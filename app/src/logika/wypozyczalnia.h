@@ -7,7 +7,8 @@
 //
 // Ustalenia MVP:
 //   - klient z przeterminowanym wypożyczeniem – tylko ostrzeżenie (maPrzeterminowane), nie blokada;
-//   - okres = liczba dni (co najmniej 1);
+//   - okres = liczba dni (co najmniej 1), a w taryfie godzinowej liczba godzin (1–24);
+//   - komplet (np. narty + buty + kask) – rabat na cenę jego sztuk, kaucja bez zmian;
 //   - płatność = tylko kwota;
 //   - nieznany tag = komunikat w blad; nowy sprzęt dodaje się osobno (dodajSprzet);
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
@@ -19,6 +20,7 @@
 #pragma once
 
 #include <QDate>
+#include <QMap>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -38,7 +40,10 @@ class Wypozyczalnia {
 public:
     // Klasa wewnętrzna: podsumowanie przed zatwierdzeniem wypożyczenia
     struct Wycena {
-        double cena = 0.0;      // suma cen wszystkich sztuk za cały okres
+        double cena = 0.0;      // suma cen wszystkich sztuk za cały okres (po rabacie)
+        double rabat = 0.0;     // ile taniej dzięki kompletom
+        QStringList komplety;   // nazwy naliczonych kompletów
+        QMap<QString, double> ceny;   // UID → cena sztuki po rabacie
         double kaucja = 0.0;
         double razem = 0.0;     // cena + kaucja – do zapłaty przy wypożyczeniu
     };
@@ -47,7 +52,8 @@ public:
     struct WynikZwrotu {
         QString idWypozyczenia;
         int dniSpoznienia = 0;
-        double karaSpoznienie = 0.0;
+        int godzinySpoznienia = 0;      // tylko taryfa godzinowa, w dniu zwrotu
+        double karaSpoznienie = 0.0;    // za dni albo za przekroczone godziny
         double karaUszkodzenie = 0.0;   // albo za zgubienie
         double kara = 0.0;              // suma kar tej sztuki
         bool wszystkoZwrocone = false;  // to była ostatnia sztuka – wypożyczenie zamknięte
@@ -61,7 +67,9 @@ public:
     Wypozyczalnia(const Wypozyczalnia&) = delete;
     Wypozyczalnia& operator=(const Wypozyczalnia&) = delete;
 
-    // Wczytuje wszystko z repozytorium i tworzy strategię ceny (CenaDzienna)
+    static constexpr int MAKS_GODZIN = 24;   // dłużej – na dni
+
+    // Wczytuje wszystko z repozytorium
     bool wczytaj(QString* blad = nullptr);
 
     // Kolejka operacji do wysłania na serwer; nullptr = bez synchronizacji (np. w testach)
@@ -70,7 +78,9 @@ public:
     QString oddzial() const;
     const Zegar& zegar() const;
     const Cennik& cennik() const;
-    const StrategiaCeny& strategia() const;
+    // Taryfa o podanym kluczu ("dzienna", "godzinowa", …); nieznany klucz = dzienna
+    const StrategiaCeny& strategia(const QString& klucz = "dzienna") const;
+    std::vector<const StrategiaCeny*> dostepneStrategie() const;   // do wyboru przy wypożyczeniu
 
     // --- Sprzęt ---
     const std::vector<std::unique_ptr<Sprzet>>& sprzet() const;
@@ -89,10 +99,12 @@ public:
     // --- Wypożyczenie ---
     // Sprawdzenie zeskanowanej sztuki: nullptr + blad, gdy nieznany tag albo sprzęt niedostępny
     const Sprzet* sprzetDoWypozyczenia(const QString& uid, QString* blad = nullptr) const;
-    Wycena wycen(const QStringList& uidy, int dni) const;
-    bool wypozycz(const QString& idKlienta, const QStringList& uidy, int dni,
-                  QString* idNowego = nullptr, QString* blad = nullptr);
-    bool przedluz(const QString& idWypozyczenia, int dodatkoweDni,
+    // ile – liczba dni, a w taryfie godzinowej godzin
+    Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna") const;
+    bool wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
+                  QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna");
+    // W tej samej taryfie: dodatkowe dni albo (godzinowa) godziny
+    bool przedluz(const QString& idWypozyczenia, int dodatkowe,
                   double* doplata = nullptr, QString* blad = nullptr);
 
     // --- Zwrot ---
@@ -110,6 +122,9 @@ public:
     std::vector<const Wypozyczenie*> przeterminowane() const;   // wg zegar().dzis()
 
 private:
+    const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej
+    // Ceny sztuk za okres liczony od podanego dnia, z rabatami za komplety
+    Wycena policz(const QStringList& uidy, const QDate& od, int ile, const StrategiaCeny& strategia) const;
     bool zapiszWszystko(QString* blad);
     // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
     void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
@@ -129,6 +144,6 @@ private:
     std::vector<Klient> m_klienci;
     std::vector<Wypozyczenie> m_wypozyczenia;
     Cennik m_cennik;
-    std::unique_ptr<StrategiaCeny> m_strategia;
+    std::vector<std::unique_ptr<StrategiaCeny>> m_strategie;   // pierwsza = dzienna
     KolejkaSync* m_kolejka = nullptr;
 };

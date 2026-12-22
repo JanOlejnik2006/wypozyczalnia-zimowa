@@ -42,7 +42,7 @@ private slots:
     {
         m_folder = std::make_unique<QTemporaryDir>();
         QVERIFY(m_folder->isValid());
-        m_repozytorium = std::make_unique<RepozytoriumPlikowe>(m_folder->path(), DANE_PRZYKLADOWE);
+        m_repozytorium = std::make_unique<RepozytoriumPlikowe>(m_folder->path(), DANE_TESTOWE);
         QVERIFY(m_repozytorium->przygotuj());
         m_zegar = std::make_unique<Zegar>();
         m_kolejka = std::make_unique<KolejkaSync>(plikKolejki(), "zakopane");
@@ -114,6 +114,19 @@ private slots:
         QCOMPARE(ostatnia().dane["wypozyczenie"]["data_do"].toString(),
                  m_zegar->dzis().addDays(3).toString(Qt::ISODate));
         QCOMPARE(ostatnia().dane["pozycje"].toArray().at(0)["cena"].toDouble(), 180.0);
+    }
+
+    // Serwer wymaga data_do późniejszej niż data_od – na godziny idą pełne chwile ze strefą czasową
+    void wypozyczenieNaGodziny()
+    {
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 2, nullptr, nullptr, "godzinowa"));
+        const QJsonObject w = ostatnia().dane["wypozyczenie"].toObject();
+        const QDateTime od = QDateTime::fromString(w["data_od"].toString(), Qt::ISODate);
+        const QDateTime doChwili = QDateTime::fromString(w["data_do"].toString(), Qt::ISODate);
+        QCOMPARE(od.secsTo(doChwili), qint64(2 * 3600));
+        QVERIFY(QRegularExpression("[+-]\\d\\d:\\d\\d$|Z$").match(w["data_od"].toString()).hasMatch());
+        QVERIFY(!w.contains("taryfa"));                          // takiej kolumny na serwerze nie ma
+        QCOMPARE(ostatnia().dane["taryfa"].toString(), QString("godzinowa"));
     }
 
     void sprzet()

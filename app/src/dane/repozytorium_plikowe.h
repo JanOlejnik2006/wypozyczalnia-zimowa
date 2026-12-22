@@ -9,9 +9,11 @@
 // Format: jeden rekord w linii, pola rozdzielone ';', UTF-8. Puste linie i linie od '#' są pomijane.
 //   sprzet.txt        uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
 //   klienci.txt       id;imie;nazwisko;telefon
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara
-//   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie
+//   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
+//   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
+// Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 3, cennik.txt: 3) też się wczytują.
 //
 // Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik)
 // i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
@@ -54,8 +56,11 @@ private:
     QString sciezka(const QString& plik) const;   // folderDanych/plik
 
     // Rekordy pliku (bez pustych linii i komentarzy), pola przycięte.
-    // Brak pliku = brak rekordów (true). wymaganePola > 0 – każdy rekord musi mieć tyle pól.
-    bool wczytajRekordy(const QString& plik, int wymaganePola, std::vector<Rekord>& rekordy, QString* blad) const;
+    // Brak pliku = brak rekordów (true). liczbyPol: pierwsza = obecny format, kolejne = starsze,
+    // z mniejszą liczbą kolumn; brakujące pola na końcu są dopisywane jako puste.
+    bool wczytajRekordy(const QString& plik, const QList<int>& liczbyPol, std::vector<Rekord>& rekordy,
+                        QString* blad) const;
+    bool wczytajKomplety(Cennik& cennik, QString* blad) const;
 
     // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje).
     // Pierwsza linia: komentarz z nazwami kolumn. ';' i znaki nowej linii w polach zamieniane na spacje.

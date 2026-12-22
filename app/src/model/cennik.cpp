@@ -24,3 +24,13 @@ bool Cennik::pusty() const
 {
     return m_stawki.isEmpty();
 }
+
+void Cennik::dodajKomplet(const Komplet& komplet)
+{
+    m_komplety.push_back(komplet);
+}
+
+const std::vector<Cennik::Komplet>& Cennik::komplety() const
+{
+    return m_komplety;
+}

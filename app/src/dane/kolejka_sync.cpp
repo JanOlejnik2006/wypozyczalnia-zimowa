@@ -181,14 +181,19 @@ QJsonObject KolejkaSync::wierszSprzetu(const Sprzet& sprzet)
 
 QJsonObject KolejkaSync::wierszWypozyczenia(const Wypozyczenie& wypozyczenie, const Klient* klient)
 {
+    // Na godziny z godziną i strefą czasową – serwer wymaga data_do późniejszej niż data_od
+    auto chwila = [&wypozyczenie](const QDateTime& czas) {
+        return wypozyczenie.godziny() > 0 ? czas.toOffsetFromUtc(czas.offsetFromUtc()).toString(Qt::ISODate)
+                                          : czas.date().toString(Qt::ISODate);
+    };
     return {
         {"id", wypozyczenie.id()},
         {"oddzial", wypozyczenie.oddzial()},
         {"klient_imie", klient ? klient->imie() : QString("?")},
         {"klient_nazwisko", klient ? klient->nazwisko() : QString("?")},
         {"klient_telefon", klient ? klient->telefon() : QString("?")},
-        {"data_od", wypozyczenie.dataOd().toString(Qt::ISODate)},
-        {"data_do", wypozyczenie.dataDo().toString(Qt::ISODate)},
+        {"data_od", chwila(wypozyczenie.poczatek())},
+        {"data_do", chwila(wypozyczenie.termin())},
         {"kaucja", wypozyczenie.kaucja()},
         {"status", statusNaTekst(wypozyczenie.status())},
     };
