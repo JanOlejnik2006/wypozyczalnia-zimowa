@@ -4,7 +4,7 @@
 //   - KLASA ABSTRAKCYJNA – tytul(), nazwaPliku(), naglowki(), wiersze() czysto wirtualne;
 //   - KLASA WEWNĘTRZNA   – Raport::Wiersz (jeden wiersz tabeli raportu);
 //   - DZIEDZICZENIE      – RaportWypozyczen, RaportPrzeterminowanych, RaportPrzychodu,
-//                          RaportPopularnosci (raporty.h);
+//                          RaportPopularnosci, RaportStanuMagazynu (raporty.h);
 //   - POLIMORFIZM        – GUI trzyma listę std::unique_ptr<Raport> i woła zapisz() dla wybranego;
 //   - RAPORT Z DZIAŁANIA PROGRAMU DO PLIKU TEKSTOWEGO – zapisz().
 //
