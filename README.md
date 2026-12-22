@@ -43,6 +43,13 @@ Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem ht
 
 ## Historia wersji
 
+### 1.5.0 (2026-12-22)
+- zwrot sprzętu wypożyczonego w innym oddziale: wypożyczenie z serwera, kary i dopłata liczone od razu (`oplaty.txt`)
+- zakładka „Inne oddziały”: dostępny sprzęt w innych oddziałach, zamawianie, wysyłka i przyjęcie dostawy
+- zmiany zrobione w innych oddziałach pobierają się z serwera; nowy oddział sam pobiera swój sprzęt
+- raport stanu magazynu
+- strona WWW z dostępnością sprzętu, serwer w C++ (`www/`)
+
 ### 1.4.0 (2026-12-22)
 - taryfy godzinowa, weekendowa i tygodniowa obok dziennej; rabat za komplet (`komplety.txt`)
 - logowanie pracowników PIN-em przy starcie; przy wypożyczeniu i zwrocie zapisuje się, kto je obsłużył (przykładowe konta: `anna` 1111, `marek` 2222)
