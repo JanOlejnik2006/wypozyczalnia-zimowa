@@ -4,3 +4,10 @@ K000002;Piotr;Kowalski;601200300
 K000003;Katarzyna;Wiśniewska;602300400
 K000004;Tomasz;Wójcik;603400500
 K000005;Magdalena;Kamińska;604500600
+K000006;Michał;Lewandowski;605600700
+K000007;Agnieszka;Zielińska;606700800
+K000008;Paweł;Szymański;607800900
+K000009;Ewa;Dąbrowska;608900100
+K000010;Krzysztof;Kozłowski;609100300
+K000011;Joanna;Mazurek;
+K000012;Rafał;Krawczyk;601300500

@@ -1,0 +1,4 @@
+# nazwa;typy;rabat_procent
+Komplet narciarski z kijkami;narty+buty+kask+kijki;15
+Komplet narciarski;narty+buty+kask;10
+Komplet snowboardowy;snowboard+buty+kask;10

@@ -1,0 +1,12 @@
+# id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+# {dzis-3} = trzy dni przed pierwszym uruchomieniem aplikacji (podstawiane przy kopiowaniu do dane/)
+ZAKOPANE-000001;K000002;ZAKOPANE;{dzis-20};{dzis-17};550.00;zamkniete;dzienna;;;anna
+ZAKOPANE-000002;K000003;ZAKOPANE;{dzis-16};{dzis-14};300.00;zamkniete;dzienna;;;marek
+ZAKOPANE-000003;K000001;ZAKOPANE;{dzis-15};{dzis-8};450.00;zamkniete;tygodniowa;;;anna
+ZAKOPANE-000004;K000006;ZAKOPANE;{dzis-10};{dzis-8};300.00;zamkniete;dzienna;;;anna
+ZAKOPANE-000005;K000004;ZAKOPANE;{dzis-9};{dzis-7};350.00;zamkniete;dzienna;;;marek
+ZAKOPANE-000006;K000007;ZAKOPANE;{dzis-6};{dzis-6};400.00;zamkniete;godzinowa;10:00;3;anna
+ZAKOPANE-000007;K000005;ZAKOPANE;{dzis-6};{dzis-3};450.00;otwarte;dzienna;;;marek
+ZAKOPANE-000008;K000008;ZAKOPANE;{dzis-4};{dzis-1};550.00;otwarte;dzienna;;;anna
+ZAKOPANE-000009;K000009;ZAKOPANE;{dzis-2};{dzis+3};500.00;otwarte;dzienna;;;marek
+ZAKOPANE-000010;K000001;ZAKOPANE;{dzis-1};{dzis+6};550.00;otwarte;tygodniowa;;;anna

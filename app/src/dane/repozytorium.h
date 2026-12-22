@@ -15,6 +15,7 @@
 
 #include "model/cennik.h"
 #include "model/klient.h"
+#include "model/pracownik.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
 
@@ -30,8 +31,9 @@ public:
     virtual bool wczytajKlientow(std::vector<Klient>& wynik, QString* blad = nullptr) = 0;
     virtual bool wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad = nullptr) = 0;
     virtual bool wczytajCennik(Cennik& wynik, QString* blad = nullptr) = 0;
+    virtual bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) = 0;   // pusta lista = błąd
 
-    // Zapis – całe kolekcje (cennik w MVP tylko do odczytu)
+    // Zapis – całe kolekcje (cennik i pracownicy tylko do odczytu)
     virtual bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) = 0;
     virtual bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) = 0;
     virtual bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) = 0;

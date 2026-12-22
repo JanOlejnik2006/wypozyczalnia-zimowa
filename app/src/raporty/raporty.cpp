@@ -1,9 +1,11 @@
-// RaportWypozyczen i RaportPrzychodu.
+// RaportWypozyczen, RaportPrzychodu i RaportPopularnosci.
 // RaportPrzeterminowanych: raport_przeterminowanych.cpp (Jan).
 
 #include "raporty/raporty.h"
 
 #include <algorithm>
+
+#include <QMap>
 
 #include "logika/wypozyczalnia.h"
 
@@ -18,6 +20,46 @@ QString klientWypozyczenia(const Wypozyczalnia& wypozyczalnia, const Wypozyczeni
 {
     const Klient* klient = wypozyczalnia.znajdzKlienta(w.idKlienta());
     return klient ? klient->pelneNazwisko() : w.idKlienta();
+}
+
+// Ile razy wypożyczono i ile to przyniosło (cena + kary)
+struct Wynik {
+    QString nazwa;       // nazwa sztuki albo typ sprzętu
+    QString uid;         // pusty dla typu
+    QString typ;
+    int wypozyczen = 0;
+    double przychod = 0.0;
+};
+
+// Od najpopularniejszych; przy tej samej liczbie – wg przychodu, potem alfabetycznie
+void posortuj(std::vector<Wynik>& wyniki)
+{
+    std::sort(wyniki.begin(), wyniki.end(), [](const Wynik& a, const Wynik& b) {
+        if (a.wypozyczen != b.wypozyczen) return a.wypozyczen > b.wypozyczen;
+        if (a.przychod != b.przychod) return a.przychod > b.przychod;
+        if (a.nazwa != b.nazwa) return a.nazwa < b.nazwa;
+        return a.uid < b.uid;
+    });
+}
+
+// Wyniki każdej sztuki, także tych ani razu niewypożyczonych
+std::vector<Wynik> popularnoscSztuk(const Wypozyczalnia& wypozyczalnia)
+{
+    QMap<QString, Wynik> wgUid;
+    for (const std::unique_ptr<Sprzet>& sztuka : wypozyczalnia.sprzet()) {
+        wgUid.insert(sztuka->uid(), {sztuka->nazwa(), sztuka->uid(), sztuka->typ(), 0, 0.0});
+    }
+    for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+        for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
+            const auto wynik = wgUid.find(p.uid());
+            if (wynik == wgUid.end()) continue;
+            wynik->wypozyczen += 1;
+            wynik->przychod += p.cena() + p.kara();
+        }
+    }
+    std::vector<Wynik> wyniki(wgUid.cbegin(), wgUid.cend());
+    posortuj(wyniki);
+    return wyniki;
 }
 
 }  // namespace
@@ -57,7 +99,7 @@ std::vector<Raport::Wiersz> RaportWypozyczen::wiersze(const Wypozyczalnia& wypoz
             klientWypozyczenia(wypozyczalnia, *w),
             klient ? klient->telefon() : QString(),
             w->dataOd().toString("dd.MM.yyyy"),
-            w->dataDo().toString("dd.MM.yyyy"),
+            w->opisTerminu(),
             sprzet.join(", "),
             kwota(w->kaucja()),
         });
@@ -122,4 +164,56 @@ QStringList RaportPrzychodu::podsumowanie(const Wypozyczalnia& wypozyczalnia) co
         "Kary: " + kwota(kary) + " zł",
         "Przychód razem: " + kwota(ceny + kary) + " zł",
     };
+}
+
+// ------------------------------------------------------------------ RaportPopularnosci
+
+QString RaportPopularnosci::tytul() const
+{
+    return "Najpopularniejszy sprzęt";
+}
+
+QString RaportPopularnosci::nazwaPliku() const
+{
+    return "popularnosc";
+}
+
+QStringList RaportPopularnosci::naglowki() const
+{
+    return {"Miejsce", "Sprzęt", "Typ", "UID", "Wypożyczeń", "Przychód [zł]"};
+}
+
+std::vector<Raport::Wiersz> RaportPopularnosci::wiersze(const Wypozyczalnia& wypozyczalnia) const
+{
+    std::vector<Wiersz> wynik;
+    for (const Wynik& w : popularnoscSztuk(wypozyczalnia)) {
+        wynik.emplace_back(QStringList{
+            QString::number(wynik.size() + 1),
+            w.nazwa,
+            w.typ,
+            w.uid,
+            QString::number(w.wypozyczen),
+            kwota(w.przychod),
+        });
+    }
+    return wynik;
+}
+
+QStringList RaportPopularnosci::podsumowanie(const Wypozyczalnia& wypozyczalnia) const
+{
+    QMap<QString, Wynik> wgTypu;
+    for (const Wynik& w : popularnoscSztuk(wypozyczalnia)) {
+        Wynik& typ = wgTypu[w.typ];
+        typ.nazwa = w.typ;
+        typ.wypozyczen += w.wypozyczen;
+        typ.przychod += w.przychod;
+    }
+    std::vector<Wynik> typy(wgTypu.cbegin(), wgTypu.cend());
+    posortuj(typy);
+
+    QStringList linie{"Typy sprzętu od najpopularniejszego (liczba wypożyczonych sztuk, przychód):"};
+    for (const Wynik& t : typy) {
+        linie << QString("  %1: %2, %3 zł").arg(t.nazwa).arg(t.wypozyczen).arg(kwota(t.przychod));
+    }
+    return linie;
 }

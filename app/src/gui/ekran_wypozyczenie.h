@@ -1,4 +1,5 @@
-// Ekran Wypożyczenie: wybór klienta, skanowanie sprzętu na listę, liczba dni, wycena na żywo, zatwierdzenie.
+// Ekran Wypożyczenie: wybór klienta, skanowanie sprzętu na listę, taryfa i okres,
+// wycena na żywo (z rabatem za komplet), zatwierdzenie.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
@@ -11,6 +12,7 @@
 #include <QStringList>
 #include <QWidget>
 
+class QComboBox;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -45,6 +47,9 @@ private:
     void usunZaznaczone();
     void odswiezSprzet();
     void odswiezWycene();
+    void odswiezTaryfy();        // lista z cennika; wybrana zostaje, jeśli nadal jest
+    void zmienTaryfe();          // dni albo godziny w polu okresu
+    QString taryfa() const;
     void zatwierdz();
     void wyczysc();
 
@@ -60,9 +65,12 @@ private:
     QTableWidget* m_tabelaSprzetu = nullptr;
     QPushButton* m_usun = nullptr;
 
-    QSpinBox* m_dni = nullptr;
+    QComboBox* m_taryfa = nullptr;
+    QLabel* m_opisOkresu = nullptr;   // „Liczba dni:” / „Liczba godzin:”
+    QSpinBox* m_okres = nullptr;      // dni albo godziny
     QLabel* m_termin = nullptr;
     QLabel* m_cena = nullptr;
+    QLabel* m_komplet = nullptr;
     QLabel* m_kaucja = nullptr;
     QLabel* m_razem = nullptr;
     QPushButton* m_wypozycz = nullptr;

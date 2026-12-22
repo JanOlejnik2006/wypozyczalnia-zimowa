@@ -9,9 +9,12 @@
 // Format: jeden rekord w linii, pola rozdzielone ';', UTF-8. Puste linie i linie od '#' są pomijane.
 //   sprzet.txt        uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
 //   klienci.txt       id;imie;nazwisko;telefon
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara
-//   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik    pracownik = kto przyjął zwrot
+//   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
+//   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
+//   pracownicy.txt    login;imie;nazwisko;skrot_pin
+// Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
 // Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik)
 // i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
@@ -30,7 +33,9 @@ public:
     explicit RepozytoriumPlikowe(const QString& folderDanych = "dane",
                                  const QString& folderPrzykladowy = "dane_przykladowe");
 
-    // Tworzy folder danych; brakujące pliki kopiuje z folderu przykładowego
+    // Tworzy folder danych; brakujące pliki kopiuje z folderu przykładowego, zamieniając {dzis-3}
+    // na datę sprzed 3 dni. Przykładowe wypożyczenia tylko do zupełnie nowych danych – odwołują się
+    // do przykładowego sprzętu i klientów, więc nie pasowałyby do istniejących.
     bool przygotuj(QString* blad = nullptr);
 
     QString opis() const override;
@@ -39,6 +44,7 @@ public:
     bool wczytajKlientow(std::vector<Klient>& wynik, QString* blad = nullptr) override;
     bool wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad = nullptr) override;
     bool wczytajCennik(Cennik& wynik, QString* blad = nullptr) override;
+    bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;
@@ -54,8 +60,12 @@ private:
     QString sciezka(const QString& plik) const;   // folderDanych/plik
 
     // Rekordy pliku (bez pustych linii i komentarzy), pola przycięte.
-    // Brak pliku = brak rekordów (true). wymaganePola > 0 – każdy rekord musi mieć tyle pól.
-    bool wczytajRekordy(const QString& plik, int wymaganePola, std::vector<Rekord>& rekordy, QString* blad) const;
+    // Brak pliku = brak rekordów (true). liczbyPol: pierwsza = obecny format, kolejne = starsze,
+    // z mniejszą liczbą kolumn; brakujące pola na końcu są dopisywane jako puste.
+    bool wczytajRekordy(const QString& plik, const QList<int>& liczbyPol, std::vector<Rekord>& rekordy,
+                        QString* blad) const;
+    bool kopiujPrzyklad(const QString& plik, QString* blad) const;
+    bool wczytajKomplety(Cennik& cennik, QString* blad) const;
 
     // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje).
     // Pierwsza linia: komentarz z nazwami kolumn. ';' i znaki nowej linii w polach zamieniane na spacje.

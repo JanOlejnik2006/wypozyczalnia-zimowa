@@ -1,16 +1,20 @@
 // Cennik – stawki dla każdego typu sprzętu, wczytywane z pliku.
 //
 // Wymagania prowadzącego:
-//   - KLASA WEWNĘTRZNA – Cennik::Stawka (stawki jednego typu sprzętu).
+//   - KLASY WEWNĘTRZNE – Cennik::Stawka (stawki jednego typu sprzętu), Cennik::Komplet (rabat za zestaw).
 //
-// Plik cennik.txt: typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie
-//   kara_dzien – za każdy dzień spóźnienia (za sztukę)
+// Plik cennik.txt: typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
+//   kara_dzien   – za każdy dzień spóźnienia (za sztukę)
+//   cena_weekend – za sobotę i za niedzielę (za każdy z tych dni), cena_tydzien – za 7 dni
+//   trzy ostatnie kolumny mogą nie wystąpić – wtedy działa sama stawka dzienna
+// Plik komplety.txt: nazwa;typy;rabat_procent, np. "Komplet narciarski;narty+buty+kask;10"
 
 #pragma once
 
 #include <QMap>
 #include <QString>
 #include <QStringList>
+#include <vector>
 
 class Cennik {
 public:
@@ -21,6 +25,17 @@ public:
         double karaDzien = 0.0;
         double karaUszkodzenie = 0.0;
         double karaZgubienie = 0.0;
+        // Stawki innych taryf; 0 = nie ma takiej stawki
+        double cenaGodzina = 0.0;
+        double cenaWeekend = 0.0;   // za jeden dzień weekendu
+        double cenaTydzien = 0.0;   // za 7 dni
+    };
+
+    // Klasa wewnętrzna: zestaw typów sprzętu wypożyczany razem taniej
+    struct Komplet {
+        QString nazwa;
+        QStringList typy;           // po jednej sztuce każdego typu
+        double rabatProcent = 0.0;  // od ceny wypożyczenia (nie od kaucji)
     };
 
     void ustaw(const QString& typ, const Stawka& stawka);
@@ -29,6 +44,10 @@ public:
     QStringList typy() const;
     bool pusty() const;
 
+    void dodajKomplet(const Komplet& komplet);
+    const std::vector<Komplet>& komplety() const;
+
 private:
     QMap<QString, Stawka> m_stawki;   // typ → stawki
+    std::vector<Komplet> m_komplety;  // w kolejności z pliku
 };
