@@ -75,6 +75,10 @@ public:
     // Kolejka operacji do wysłania na serwer; nullptr = bez synchronizacji (np. w testach)
     void ustawKolejke(KolejkaSync* kolejka);
 
+    // Login zalogowanego pracownika – zapisywany przy wypożyczeniu i zwrocie
+    void ustawPracownika(const QString& login);
+    QString pracownik() const;
+
     QString oddzial() const;
     const Zegar& zegar() const;
     const Cennik& cennik() const;
@@ -139,6 +143,7 @@ private:
     Repozytorium& m_repozytorium;
     const Zegar& m_zegar;
     QString m_oddzial;
+    QString m_pracownik;
 
     std::vector<std::unique_ptr<Sprzet>> m_sprzet;
     std::vector<Klient> m_klienci;

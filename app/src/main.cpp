@@ -2,9 +2,10 @@
 // Uruchamiać z folderu app/ (tam leżą config.txt, dane i raporty).
 //
 // Tryb testowy: wypozyczalnia --zrzut plik.png [sekundy]
-// – po podanym czasie (domyślnie 5 s) zapisuje zrzut okna i kończy (np. do sprawozdania).
+// – bez logowania; po podanym czasie (domyślnie 5 s) zapisuje zrzut okna i kończy (np. do sprawozdania).
 
 #include <QApplication>
+#include <QMessageBox>
 #include <QTimer>
 #include <memory>
 
@@ -18,6 +19,7 @@
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
+#include "gui/okno_logowania.h"
 #include "konfiguracja.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -31,14 +33,47 @@ int main(int argc, char* argv[])
     QString bladKonfiguracji;
     const bool jestKonfiguracja = konfiguracja.wczytaj("config.txt", &bladKonfiguracji);
 
-    Zegar zegar;
-    OknoGlowne okno(konfiguracja.oddzial(), konfiguracja.portCzytnika(), zegar);
+    const bool zrzut = argc >= 3 && QString(argv[1]) == "--zrzut";
 
     // Dane w plikach (app/dane/); Wypozyczalnia zna tylko Repozytorium& – polimorfizm
+    Zegar zegar;
     RepozytoriumPlikowe repozytorium;
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
     const bool saDane = repozytorium.przygotuj(&bladDanych) && wypozyczalnia.wczytaj(&bladDanych);
+
+    // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
+    std::vector<Pracownik> pracownicy;
+    QString nazwaPracownika;
+    if (!zrzut) {
+        QString bladPracownikow;
+        if (!repozytorium.wczytajPracownikow(pracownicy, &bladPracownikow)) {
+            QMessageBox::critical(nullptr, "Logowanie", "Nie można wczytać pracowników:\n" + bladPracownikow);
+            return 1;
+        }
+        // Zamknięcie okna logowania (jedynego w tej chwili) nie może zakończyć aplikacji
+        aplikacja.setQuitOnLastWindowClosed(false);
+        OknoLogowania logowanie(pracownicy);
+        if (logowanie.exec() != QDialog::Accepted) {
+            return 0;
+        }
+        aplikacja.setQuitOnLastWindowClosed(true);
+        wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
+        nazwaPracownika = logowanie.pracownik().pelneNazwisko();
+    }
+
+    OknoGlowne okno(konfiguracja.oddzial(), konfiguracja.portCzytnika(), zegar);
+    if (!nazwaPracownika.isEmpty()) {
+        okno.ustawPracownika(nazwaPracownika);
+    }
+    QObject::connect(&okno, &OknoGlowne::zmianaPracownika, &okno, [&okno, &wypozyczalnia, &pracownicy] {
+        if (pracownicy.empty()) return;
+        OknoLogowania logowanie(pracownicy, wypozyczalnia.pracownik(), &okno);
+        if (logowanie.exec() != QDialog::Accepted) return;   // zostaje poprzedni pracownik
+        wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
+        okno.ustawPracownika(logowanie.pracownik().pelneNazwisko());
+        okno.pokazKomunikat("Zalogowano: " + logowanie.pracownik().pelneNazwisko());
+    });
 
     // Synchronizacja z serwerem: każda zmiana trafia do kolejki (plik), serwer wysyła ją, gdy jest internet
     KolejkaSync kolejka("dane/kolejka_sync.txt", konfiguracja.oddzial());
@@ -127,7 +162,7 @@ int main(int argc, char* argv[])
     }
     okno.show();
 
-    if (argc >= 3 && QString(argv[1]) == "--zrzut") {
+    if (zrzut) {
         const QString plik = argv[2];
         const int sekundy = argc >= 4 ? QString(argv[3]).toInt() : 5;
         QTimer::singleShot(sekundy * 1000, &okno, [&okno, &aplikacja, plik] {

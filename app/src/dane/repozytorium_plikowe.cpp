@@ -20,7 +20,7 @@ const char* PLIK_KOMPLETOW = "komplety.txt";
 
 // Wszystkie pliki danych – przygotuj() kopiuje brakujące z folderu przykładowego
 const char* PLIKI_DANYCH[] = {"sprzet.txt", "klienci.txt", "wypozyczenia.txt", "pozycje.txt", "cennik.txt",
-                             "komplety.txt"};
+                             "komplety.txt", "pracownicy.txt"};
 
 }  // namespace
 

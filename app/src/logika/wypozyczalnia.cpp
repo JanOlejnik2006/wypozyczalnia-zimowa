@@ -86,6 +86,16 @@ bool Wypozyczalnia::wczytaj(QString* blad)
     return true;
 }
 
+void Wypozyczalnia::ustawPracownika(const QString& login)
+{
+    m_pracownik = login;
+}
+
+QString Wypozyczalnia::pracownik() const
+{
+    return m_pracownik;
+}
+
 QString Wypozyczalnia::oddzial() const
 {
     return m_oddzial;
@@ -404,6 +414,7 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
     Wypozyczenie nowe(id, klient->id(), m_oddzial, dzis, strategia->godzinowa() ? dzis : dzis.addDays(ile),
                       wycena.kaucja);
     nowe.ustawTaryfe(strategia->klucz());
+    nowe.ustawPracownika(m_pracownik);
     if (strategia->godzinowa()) {
         nowe.ustawGodziny(teraz.time(), ile);
     }
@@ -562,7 +573,7 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
     const StanSprzetu poprzedniStan = sztuka->stan();
     const QString poprzedniaLokalizacja = sztuka->lokalizacja();
 
-    w->pozycja(u)->zwroc(dzis, wy.kara);
+    w->pozycja(u)->zwroc(dzis, wy.kara, m_pracownik);
     sztuka->ustawStan(nowyStan);
     if (nowyStan != StanSprzetu::Zgubiony) {
         sztuka->ustawLokalizacje(m_oddzial);   // oddany w tym oddziale
@@ -667,6 +678,10 @@ void Wypozyczalnia::zglos(const QString& typ, const QString& uid, const QStringL
         }
         dane["pozycje"] = pozycje;
         dane["taryfa"] = wypozyczenie->taryfa();   // tylko w logu operacji – tabela na serwerze nie ma tej kolumny
+    }
+
+    if (!m_pracownik.isEmpty()) {
+        dane["pracownik"] = m_pracownik;   // też tylko w logu operacji
     }
 
     // Dane są już zapisane w plikach – błąd kolejki nie cofa operacji, tylko ostrzega

@@ -9,11 +9,12 @@
 // Format: jeden rekord w linii, pola rozdzielone ';', UTF-8. Puste linie i linie od '#' są pomijane.
 //   sprzet.txt        uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
 //   klienci.txt       id;imie;nazwisko;telefon
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik    pracownik = kto przyjął zwrot
 //   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
 //   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
-// Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 3, cennik.txt: 3) też się wczytują.
+//   pracownicy.txt    login;imie;nazwisko;skrot_pin
+// Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
 // Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik)
 // i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
@@ -41,6 +42,7 @@ public:
     bool wczytajKlientow(std::vector<Klient>& wynik, QString* blad = nullptr) override;
     bool wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad = nullptr) override;
     bool wczytajCennik(Cennik& wynik, QString* blad = nullptr) override;
+    bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;

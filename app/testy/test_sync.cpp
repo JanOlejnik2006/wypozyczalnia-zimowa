@@ -84,6 +84,14 @@ private slots:
         QVERIFY(op.dane["pozycje"].toArray().at(0)["data_zwrotu"].isNull());
     }
 
+    void pracownikWLogu()
+    {
+        m_w->ustawPracownika("anna");
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1));
+        QCOMPARE(ostatnia().dane["pracownik"].toString(), QString("anna"));
+        QVERIFY(!ostatnia().dane["wypozyczenie"].toObject().contains("pracownik"));   // nie ma takiej kolumny
+    }
+
     void zwrotIZamkniecie()
     {
         QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 3));

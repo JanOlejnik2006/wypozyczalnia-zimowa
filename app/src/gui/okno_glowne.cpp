@@ -94,6 +94,7 @@ void OknoGlowne::zbudujMenu()
     menuBar()->setNativeMenuBar(false);
 
     QMenu* plik = menuBar()->addMenu("&Plik");
+    plik->addAction("Zmień &pracownika…", this, &OknoGlowne::zmianaPracownika);
     plik->addAction("&Zakończ", QKeySequence::Quit, this, &QWidget::close);
 
     QMenu* ustawienia = menuBar()->addMenu("&Ustawienia");
@@ -180,6 +181,7 @@ void OknoGlowne::zbudujPasekStanu()
     m_znacznikDebug = new QLabel(" DEBUG ");
     m_znacznikDebug->setStyleSheet(
         QString("background: %1; color: white; font-weight: bold; border-radius: 3px;").arg(KOLOR_BLAD));
+    m_stanPracownika = new QLabel("Pracownik: —");
     m_stanOddzialu = new QLabel(m_oddzial.isEmpty() ? "Oddział: brak w config.txt" : "Oddział: " + m_oddzial);
     m_stanSerwera = new QLabel;
     m_stanSerwera->hide();   // pokazuje się po ustawStanSerwera()
@@ -187,6 +189,7 @@ void OknoGlowne::zbudujPasekStanu()
 
     statusBar()->addWidget(m_komunikat, 1);
     statusBar()->addPermanentWidget(m_znacznikDebug);
+    statusBar()->addPermanentWidget(m_stanPracownika);
     statusBar()->addPermanentWidget(m_stanOddzialu);
     statusBar()->addPermanentWidget(m_stanSerwera);
     statusBar()->addPermanentWidget(m_stanDaty);
@@ -215,6 +218,11 @@ void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)
     m_komunikat->setText(QTime::currentTime().toString("HH:mm:ss") + "  " + tekst);
     m_komunikat->setStyleSheet(blad ? QString("color: %1;").arg(KOLOR_BLAD) : QString());
     m_komunikat->setToolTip(tekst);
+}
+
+void OknoGlowne::ustawPracownika(const QString& nazwa)
+{
+    m_stanPracownika->setText("Pracownik: " + nazwa);
 }
 
 void OknoGlowne::ustawStanSerwera(const QString& tekst, bool problem, const QString& szczegoly)

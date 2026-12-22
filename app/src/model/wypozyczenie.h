@@ -9,10 +9,11 @@
 // Płatność = tylko kwota (bez formy płatności).
 //
 // Pliki (daty jako yyyy-MM-dd, kwoty z kropką):
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
 //                     status: otwarte / zamkniete; taryfa: StrategiaCeny::klucz();
 //                     godzina_od (HH:mm) i godziny tylko w taryfie godzinowej
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara     data_zwrotu pusta = niezwrócone
+//                     pracownik – login osoby, która wydała sprzęt
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik     data_zwrotu pusta = niezwrócone
 
 #pragma once
 
@@ -40,16 +41,18 @@ public:
         double cena() const;          // cena za cały okres, liczona przy wypożyczeniu/przedłużeniu
         bool zwrocona() const;        // dataZwrotu().isValid()
         QDate dataZwrotu() const;     // pusta (nieważna) = jeszcze nie zwrócona
+        QString pracownikZwrotu() const;   // login osoby, która przyjęła zwrot
         double kara() const;          // suma kar tej sztuki (spóźnienie, uszkodzenie, zgubienie)
 
         void ustawCene(double cena);
-        void zwroc(const QDate& data, double kara);
+        void zwroc(const QDate& data, double kara, const QString& pracownik = {});
 
     private:
         QString m_uid;
         double m_cena = 0.0;
         QDate m_dataZwrotu;
         double m_kara = 0.0;
+        QString m_pracownikZwrotu;
     };
 
     Wypozyczenie() = default;
@@ -62,6 +65,7 @@ public:
     QDate dataOd() const;
     QDate dataDo() const;             // planowany termin zwrotu
     int liczbaDni() const;
+    QString pracownik() const;        // login osoby, która wydała sprzęt (pusty w starszych danych)
     QString taryfa() const;           // StrategiaCeny::klucz(), domyślnie "dzienna"
     int godziny() const;              // 0 = wypożyczenie na dni
     QTime godzinaOd() const;          // nieważna, gdy na dni
@@ -94,6 +98,7 @@ public:
     double sumaKar() const;
 
     void przedluz(const QDate& noweDataDo);            // ceny pozycji przelicza Wypozyczalnia
+    void ustawPracownika(const QString& login);
     void ustawTaryfe(const QString& taryfa);
     void ustawGodziny(const QTime& godzinaOd, int godziny);   // przelicza też dataDo
     void ustawKaucje(double kaucja);
@@ -106,6 +111,7 @@ private:
     QDate m_dataOd;
     QDate m_dataDo;
     double m_kaucja = 0.0;
+    QString m_pracownik;
     QString m_taryfa = "dzienna";
     QTime m_godzinaOd;
     int m_godziny = 0;

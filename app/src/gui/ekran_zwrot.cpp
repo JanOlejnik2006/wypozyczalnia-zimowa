@@ -213,7 +213,9 @@ void EkranZwrot::odswiez()
     m_szczegoly->setText(QString("Od %1 do %2 (%3, %4) &nbsp;·&nbsp; %5 &nbsp;·&nbsp; kaucja %6")
                              .arg(w->poczatek().toString(w->godziny() > 0 ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"),
                                   w->opisTerminu(), w->opisOkresu(),
-                                  m_wypozyczalnia.strategia(w->taryfa()).nazwa().toLower(), termin, zl(w->kaucja())));
+                                  m_wypozyczalnia.strategia(w->taryfa()).nazwa().toLower(), termin, zl(w->kaucja()))
+                         + (w->pracownik().isEmpty() ? QString()
+                                                     : " &nbsp;·&nbsp; wydał(a): " + w->pracownik().toHtmlEscaped()));
 
     for (const Wypozyczenie::Pozycja& p : w->pozycje()) {
         const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(p.uid());
@@ -221,7 +223,8 @@ void EkranZwrot::odswiez()
         QString kolor;
         if (p.zwrocona()) {
             const bool zgubiona = sztuka && sztuka->stan() == StanSprzetu::Zgubiony;
-            status = (zgubiona ? "zgubiona " : "zwrócona ") + p.dataZwrotu().toString("dd.MM.yyyy");
+            status = (zgubiona ? "zgubiona " : "zwrócona ") + p.dataZwrotu().toString("dd.MM.yyyy")
+                     + (p.pracownikZwrotu().isEmpty() ? QString() : " (" + p.pracownikZwrotu() + ")");
             kolor = zgubiona ? KOLOR_BLAD : KOLOR_SZARY;
         }
         const int wiersz = m_tabela->rowCount();
