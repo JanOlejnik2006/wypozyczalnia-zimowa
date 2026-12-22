@@ -52,6 +52,8 @@ private slots:
         QVERIFY2(repozytorium.wczytajWypozyczenia(wypozyczenia, &blad), qPrintable(blad));
 
         QCOMPARE(cennik.typy().size(), 5);
+        QVERIFY(cennik.stawka("narty").cenaGodzina > 0);
+        QCOMPARE(cennik.komplety().size(), std::size_t(3));
         QCOMPARE(sprzet.size(), std::size_t(11));
         QCOMPARE(klienci.size(), std::size_t(5));
         QVERIFY(wypozyczenia.empty());   // brak plików wypożyczeń = brak wypożyczeń
@@ -159,6 +161,25 @@ private slots:
         QCOMPARE(klienci[0].telefon(), QString("600100200"));
     }
 
+    void bledyKompletow()
+    {
+        const std::pair<QString, QString> przypadki[] = {
+            {"Zestaw;narty+sanki;10\n", "brak typu „sanki” w cenniku"},
+            {"Zestaw;narty;10\n", "co najmniej dwa typy"},
+            {"Zestaw;narty+narty;10\n", "występuje drugi raz"},
+            {"Zestaw;narty+kask;120\n", "niepoprawny rabat „120”"},
+        };
+        for (const auto& [tresc, oczekiwany] : przypadki) {
+            zapisz("cennik.txt", "narty;60;300;80;400;1500\nkask;15;100;20;100;250\n");
+            zapisz("komplety.txt", tresc);
+            RepozytoriumPlikowe repozytorium = puste();
+            Cennik cennik;
+            QString blad;
+            QVERIFY(!repozytorium.wczytajCennik(cennik, &blad));
+            QVERIFY2(blad.contains("komplety.txt, linia 1") && blad.contains(oczekiwany), qPrintable(blad));
+        }
+    }
+
     // Błąd w pliku: false i opis z nazwą pliku, numerem linii i przyczyną
     void bledy_data()
     {
@@ -172,6 +193,9 @@ private slots:
         QTest::newRow("cennik: zła kwota") << "cennik.txt" << "narty;6O.00;300.00;80.00;400.00;1500.00\n"
                                            << "cennik.txt, linia 1: niepoprawna kwota „6O.00”";
         QTest::newRow("cennik: za mało pól") << "cennik.txt" << "narty;60.00\n" << "cennik.txt, linia 1:";
+        QTest::newRow("cennik: zła stawka tygodniowa") << "cennik.txt"
+                                                       << "narty;60;300;80;400;1500;15;50;tydzień\n"
+                                                       << "cennik.txt, linia 1: niepoprawna kwota „tydzień”";
         QTest::newRow("cennik: pusty") << "cennik.txt" << "# typ;cena\n" << "brak cennika";
 
         const QString narty = "6CB3DC42;narty;Narty;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8\n";
@@ -200,6 +224,12 @@ private slots:
         QTest::newRow("wypożyczenia: do przed od") << "wypozyczenia.txt"
                                                    << "Z-1;K000001;ZAKOPANE;2026-12-05;2026-12-04;100.00;otwarte\n"
                                                    << "data do jest wcześniejsza niż data od";
+        QTest::newRow("wypożyczenia: godziny bez godziny od") << "wypozyczenia.txt"
+            << "Z-1;K000001;ZAKOPANE;2026-12-01;2026-12-01;100.00;otwarte;godzinowa;;2\n"
+            << "niepoprawna godzina od";
+        QTest::newRow("wypożyczenia: zła liczba godzin") << "wypozyczenia.txt"
+            << "Z-1;K000001;ZAKOPANE;2026-12-01;2026-12-01;100.00;otwarte;godzinowa;10:00;dwie\n"
+            << "niepoprawna liczba godzin „dwie”";
         QTest::newRow("pozycje: nieznane wypożyczenie") << "pozycje.txt" << "Z-9;6CB3DC42;60.00;;0.00\n"
                                                         << "pozycje.txt, linia 1: nieznane wypożyczenie „Z-9”";
     }

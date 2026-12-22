@@ -2,13 +2,13 @@
 // Przygotowanie folderu, odczyt/zapis rekordów, sprzęt i cennik: repozytorium_plikowe.cpp (Jan).
 //
 // Do użycia z tamtego pliku (prywatne pomocnicze klasy):
-//   wczytajRekordy(plik, liczbaPol, rekordy, blad)  – rekordy z numerami linii, bez komentarzy
+//   wczytajRekordy(plik, {liczbaPol}, rekordy, blad) – rekordy z numerami linii, bez komentarzy
 //   zapiszRekordy(plik, "kolumny;…", rekordy, blad) – zapis całego pliku naraz
 //   liczba(tekst, wynik), kwota(wartosc), opisBledu(plik, rekord, opis)
 //
 // Formaty (daty yyyy-MM-dd, kwoty z kropką):
 //   klienci.txt       id;imie;nazwisko;telefon
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara     data_zwrotu pusta = niezwrócona
 
 #include "dane/repozytorium_plikowe.h"
@@ -22,6 +22,7 @@ const char* PLIK_KLIENTOW = "klienci.txt";
 const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
 const char* PLIK_POZYCJI = "pozycje.txt";
 const char* FORMAT_DATY = "yyyy-MM-dd";
+const char* FORMAT_GODZINY = "HH:mm";
 
 QString dataNaTekst(const QDate& data)
 {
@@ -40,7 +41,7 @@ QDate dataZTekstu(const QString& tekst)
 bool RepozytoriumPlikowe::wczytajKlientow(std::vector<Klient>& wynik, QString* blad)
 {
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_KLIENTOW, 4, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_KLIENTOW, {4}, rekordy, blad)) {
         return false;
     }
 
@@ -83,7 +84,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
 {
     // 1. Wypożyczenia
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_WYPOZYCZEN, 7, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_WYPOZYCZEN, {10, 7}, rekordy, blad)) {
         return false;
     }
 
@@ -96,6 +97,11 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
         double kaucja = 0.0;
         StatusWypozyczenia status = StatusWypozyczenia::Otwarte;
 
+        // Godziny: obie kolumny albo żadna
+        const QTime godzinaOd = QTime::fromString(rekord.pola[8], FORMAT_GODZINY);
+        bool liczbaGodzin = true;
+        const int godziny = rekord.pola[9].isEmpty() ? 0 : rekord.pola[9].toInt(&liczbaGodzin);
+
         QString problem;
         if (id.isEmpty())                                  problem = "brak identyfikatora wypożyczenia";
         else if (indeksy.contains(id))                     problem = "wypożyczenie „" + id + "” występuje drugi raz";
@@ -106,12 +112,21 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
         else if (!liczba(rekord.pola[5], kaucja) || kaucja < 0)
                                                            problem = "niepoprawna kaucja „" + rekord.pola[5] + "”";
         else if (!statusZTekstu(rekord.pola[6], status))   problem = "nieznany status „" + rekord.pola[6] + "”";
+        else if (!liczbaGodzin || godziny < 0)             problem = "niepoprawna liczba godzin „" + rekord.pola[9] + "”";
+        else if (godziny > 0 ? !godzinaOd.isValid() : !rekord.pola[8].isEmpty())
+                                                           problem = "niepoprawna godzina od „" + rekord.pola[8] + "”";
         if (!problem.isEmpty()) {
             if (blad) *blad = opisBledu(PLIK_WYPOZYCZEN, rekord, problem);
             return false;
         }
 
         Wypozyczenie wypozyczenie(id, rekord.pola[1], rekord.pola[2], od, doDnia, kaucja);
+        if (!rekord.pola[7].isEmpty()) {
+            wypozyczenie.ustawTaryfe(rekord.pola[7]);   // czy taka jest, sprawdza Wypozyczalnia
+        }
+        if (godziny > 0) {
+            wypozyczenie.ustawGodziny(godzinaOd, godziny);
+        }
         if (status == StatusWypozyczenia::Zamkniete) {
             wypozyczenie.zamknij();
         }
@@ -120,7 +135,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
     }
 
     // 2. Pozycje – każda należy do wypożyczenia z pliku wyżej
-    if (!wczytajRekordy(PLIK_POZYCJI, 5, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_POZYCJI, {5}, rekordy, blad)) {
         return false;
     }
     for (const Rekord& rekord : rekordy) {
@@ -167,7 +182,9 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
     std::vector<QStringList> pozycje;
     for (const Wypozyczenie& w : wypozyczenia) {
         naglowki.push_back({w.id(), w.idKlienta(), w.oddzial(), dataNaTekst(w.dataOd()), dataNaTekst(w.dataDo()),
-                            kwota(w.kaucja()), statusNaTekst(w.status())});
+                            kwota(w.kaucja()), statusNaTekst(w.status()), w.taryfa(),
+                            w.godziny() > 0 ? w.godzinaOd().toString(FORMAT_GODZINY) : QString(),
+                            w.godziny() > 0 ? QString::number(w.godziny()) : QString()});
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
             pozycje.push_back({w.id(), p.uid(), kwota(p.cena()), dataNaTekst(p.dataZwrotu()), kwota(p.kara())});
         }
@@ -175,6 +192,7 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
 
     // Najpierw wypożyczenia, potem pozycje: gdyby drugi zapis się nie udał, pliki dalej dadzą się
     // wczytać (pozycja bez wypożyczenia byłaby błędem odczytu, wypożyczenie bez pozycji nie jest).
-    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status", naglowki, blad)
+    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny",
+                         naglowki, blad)
         && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara", pozycje, blad);
 }

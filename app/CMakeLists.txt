@@ -57,6 +57,7 @@ target_link_libraries(podglad_czytnika PRIVATE ${QT_BIBLIOTEKI})
 # ---------------------------------------------------------------------------
 # Testy jednostkowe (Qt Test) – folder testy/, uruchamianie: ctest --test-dir build
 # Każdy test pracuje na kopii danych w folderze tymczasowym – nie rusza app/dane/.
+# testy/dane/ – stałe, małe dane testów; dane_przykladowe/ można zmieniać bez psucia testów.
 # ---------------------------------------------------------------------------
 enable_testing()
 set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync)
@@ -64,7 +65,8 @@ foreach(test ${TESTY})
     add_executable(${test} testy/${test}.cpp)
     target_link_libraries(${test} PRIVATE rdzen Qt6::Test)
     target_compile_definitions(${test} PRIVATE
-        DANE_PRZYKLADOWE="${CMAKE_CURRENT_SOURCE_DIR}/dane_przykladowe")
+        DANE_PRZYKLADOWE="${CMAKE_CURRENT_SOURCE_DIR}/dane_przykladowe"
+        DANE_TESTOWE="${CMAKE_CURRENT_SOURCE_DIR}/testy/dane")
     add_test(NAME ${test} COMMAND ${test})
     set_tests_properties(${test} PROPERTIES ENVIRONMENT "QT_QPA_PLATFORM=offscreen")
 endforeach()

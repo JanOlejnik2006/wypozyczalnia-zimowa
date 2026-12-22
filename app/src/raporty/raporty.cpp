@@ -99,7 +99,7 @@ std::vector<Raport::Wiersz> RaportWypozyczen::wiersze(const Wypozyczalnia& wypoz
             klientWypozyczenia(wypozyczalnia, *w),
             klient ? klient->telefon() : QString(),
             w->dataOd().toString("dd.MM.yyyy"),
-            w->dataDo().toString("dd.MM.yyyy"),
+            w->opisTerminu(),
             sprzet.join(", "),
             kwota(w->kaucja()),
         });

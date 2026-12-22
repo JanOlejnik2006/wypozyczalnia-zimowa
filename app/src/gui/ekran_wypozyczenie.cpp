@@ -1,5 +1,8 @@
 #include "gui/ekran_wypozyczenie.h"
 
+#include <algorithm>
+
+#include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -21,8 +24,10 @@
 
 namespace {
 
+const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_UWAGA = "#bc4c00";
 const char* KOLOR_SZARY = "#57606a";
+constexpr int MAKS_DNI = 60;
 
 QString zl(double kwota)
 {
@@ -48,6 +53,7 @@ EkranWypozyczenie::EkranWypozyczenie(Wypozyczalnia& wypozyczalnia, QWidget* rodz
         odswiezWycene();
     });
 
+    odswiezTaryfy();
     szukajKlientow();
     odswiezWycene();
 }
@@ -120,17 +126,30 @@ QWidget* EkranWypozyczenie::zbudujSprzet()
 QWidget* EkranWypozyczenie::zbudujPodsumowanie()
 {
     auto* grupa = new QGroupBox("3. Okres i płatność");
-    auto* uklad = new QHBoxLayout(grupa);
+    auto* calosc = new QVBoxLayout(grupa);
+    auto* uklad = new QHBoxLayout;
+    calosc->addLayout(uklad);
 
-    uklad->addWidget(new QLabel("Liczba dni:"));
-    m_dni = new QSpinBox;
-    m_dni->setRange(1, 60);
-    uklad->addWidget(m_dni);
+    uklad->addWidget(new QLabel("Taryfa:"));
+    m_taryfa = new QComboBox;
+    uklad->addWidget(m_taryfa);
+    uklad->addSpacing(12);
+    m_opisOkresu = new QLabel("Liczba dni:");
+    uklad->addWidget(m_opisOkresu);
+    m_okres = new QSpinBox;
+    m_okres->setRange(1, MAKS_DNI);
+    uklad->addWidget(m_okres);
     m_termin = new QLabel;
     m_termin->setStyleSheet(QString("color: %1;").arg(KOLOR_SZARY));
     uklad->addWidget(m_termin);
-    uklad->addSpacing(24);
+    m_komplet = new QLabel;
+    m_komplet->setStyleSheet(QString("color: %1; font-weight: bold;").arg(KOLOR_OK));
+    uklad->addSpacing(12);
+    uklad->addWidget(m_komplet);
+    uklad->addStretch();
 
+    uklad = new QHBoxLayout;
+    calosc->addLayout(uklad);
     m_cena = new QLabel;
     m_kaucja = new QLabel;
     m_razem = new QLabel;
@@ -147,7 +166,8 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
     uklad->addWidget(wyczysc);
     uklad->addWidget(m_wypozycz);
 
-    connect(m_dni, &QSpinBox::valueChanged, this, &EkranWypozyczenie::odswiezWycene);
+    connect(m_taryfa, &QComboBox::currentIndexChanged, this, &EkranWypozyczenie::zmienTaryfe);
+    connect(m_okres, &QSpinBox::valueChanged, this, &EkranWypozyczenie::odswiezWycene);
     connect(wyczysc, &QPushButton::clicked, this, &EkranWypozyczenie::wyczysc);
     connect(m_wypozycz, &QPushButton::clicked, this, &EkranWypozyczenie::zatwierdz);
     return grupa;
@@ -273,7 +293,7 @@ void EkranWypozyczenie::odswiezSprzet()
         const int wiersz = m_tabelaSprzetu->rowCount();
         m_tabelaSprzetu->insertRow(wiersz);
         const QStringList komorki = {sztuka->uid(), sztuka->nazwa(), sztuka->typ(), sztuka->opisCech(),
-                                     zl(m_wypozyczalnia.strategia().cena(*sztuka, m_dni->value()))};
+                                     QString()};   // cenę wpisuje odswiezWycene()
         for (int kolumna = 0; kolumna < komorki.size(); ++kolumna) {
             auto* komorka = new QTableWidgetItem(komorki[kolumna]);
             if (kolumna == 4) komorka->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
@@ -283,21 +303,52 @@ void EkranWypozyczenie::odswiezSprzet()
     odswiezWycene();
 }
 
-// ------------------------------------------------------------------ wycena i zatwierdzenie
+// ------------------------------------------------------------------ taryfa, wycena i zatwierdzenie
+
+QString EkranWypozyczenie::taryfa() const
+{
+    return m_taryfa->currentData().toString();
+}
+
+void EkranWypozyczenie::odswiezTaryfy()
+{
+    const QString poprzednia = taryfa();
+    m_taryfa->blockSignals(true);
+    m_taryfa->clear();
+    // Polimorfizm: nazwy przez StrategiaCeny* – ekran nie zna konkretnych taryf
+    for (const StrategiaCeny* strategia : m_wypozyczalnia.dostepneStrategie()) {
+        m_taryfa->addItem(strategia->nazwa(), strategia->klucz());
+    }
+    m_taryfa->setCurrentIndex(std::max(0, m_taryfa->findData(poprzednia)));
+    m_taryfa->blockSignals(false);
+    zmienTaryfe();
+}
+
+void EkranWypozyczenie::zmienTaryfe()
+{
+    const bool godziny = m_wypozyczalnia.strategia(taryfa()).godzinowa();
+    m_opisOkresu->setText(godziny ? "Liczba godzin:" : "Liczba dni:");
+    m_okres->setMaximum(godziny ? Wypozyczalnia::MAKS_GODZIN : MAKS_DNI);
+    odswiezWycene();
+}
 
 void EkranWypozyczenie::odswiezWycene()
 {
-    const int dni = m_dni->value();
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, dni);
+    const int okres = m_okres->value();
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa());
 
-    // Ceny w tabeli zależą od liczby dni
+    // Ceny w tabeli zależą od taryfy, okresu i kompletów
     for (int wiersz = 0; wiersz < m_tabelaSprzetu->rowCount(); ++wiersz) {
-        if (const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(m_tabelaSprzetu->item(wiersz, 0)->text())) {
-            m_tabelaSprzetu->item(wiersz, 4)->setText(zl(m_wypozyczalnia.strategia().cena(*sztuka, dni)));
-        }
+        m_tabelaSprzetu->item(wiersz, 4)->setText(zl(wycena.ceny.value(m_tabelaSprzetu->item(wiersz, 0)->text())));
     }
 
-    m_termin->setText("zwrot do " + m_wypozyczalnia.zegar().dzis().addDays(dni).toString("dd.MM.yyyy"));
+    const QDateTime teraz = m_wypozyczalnia.zegar().teraz();
+    m_termin->setText("zwrot do " + (m_wypozyczalnia.strategia(taryfa()).godzinowa()
+                                         ? teraz.addSecs(okres * 3600).toString("dd.MM.yyyy HH:mm")
+                                         : teraz.addDays(okres).toString("dd.MM.yyyy")));
+    m_komplet->setText(wycena.komplety.isEmpty()
+                           ? QString()
+                           : wycena.komplety.join(", ") + ": taniej o " + zl(wycena.rabat));
     m_cena->setText("Cena: " + zl(wycena.cena));
     m_kaucja->setText("Kaucja: " + zl(wycena.kaucja));
     m_razem->setText("<b style='font-size:16px'>Do zapłaty: " + zl(wycena.razem) + "</b>");
@@ -310,12 +361,12 @@ void EkranWypozyczenie::zatwierdz()
     if (!klient || m_uidy.isEmpty()) {
         return;
     }
-    const int dni = m_dni->value();
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, dni);
+    const int okres = m_okres->value();
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa());
 
     QString idNowego;
     QString blad;
-    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, dni, &idNowego, &blad)) {
+    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, taryfa())) {
         QMessageBox::warning(this, "Wypożyczenie", "Nie udało się wypożyczyć:\n" + blad);
         emit komunikat(blad, true);
         return;
@@ -328,7 +379,7 @@ void EkranWypozyczenie::zatwierdz()
                 "Cena: %5\nKaucja: %6\nDo zapłaty: %7")
             .arg(idNowego, klient->pelneNazwisko())
             .arg(m_uidy.size())
-            .arg(nowe ? nowe->dataDo().toString("dd.MM.yyyy") : QString(), zl(wycena.cena), zl(wycena.kaucja),
+            .arg(nowe ? nowe->opisTerminu() : QString(), zl(wycena.cena), zl(wycena.kaucja),
                  zl(wycena.razem)));
     emit komunikat("Zapisano wypożyczenie " + idNowego, false);
     wyczysc();
@@ -338,7 +389,8 @@ void EkranWypozyczenie::wyczysc()
 {
     m_uidy.clear();
     m_idKlienta.clear();
-    m_dni->setValue(1);
+    m_taryfa->setCurrentIndex(0);
+    m_okres->setValue(1);
     m_szukaj->clear();   // odświeża też listę klientów
     szukajKlientow();
     wybierzKlienta();
@@ -348,6 +400,7 @@ void EkranWypozyczenie::wyczysc()
 void EkranWypozyczenie::showEvent(QShowEvent* zdarzenie)
 {
     QWidget::showEvent(zdarzenie);
+    odswiezTaryfy();
     szukajKlientow();
     wybierzKlienta();
     odswiezSprzet();

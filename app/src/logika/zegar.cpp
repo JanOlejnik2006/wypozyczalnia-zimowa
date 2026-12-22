@@ -7,6 +7,12 @@ QDate Zegar::dzis() const
     return QDate::currentDate().addDays(m_przesuniecie);
 }
 
+QDateTime Zegar::teraz() const
+{
+    const QTime godzina = QTime::currentTime();
+    return QDateTime(dzis(), QTime(godzina.hour(), godzina.minute()));
+}
+
 int Zegar::przesuniecie() const
 {
     return m_przesuniecie;

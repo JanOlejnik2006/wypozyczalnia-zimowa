@@ -1,14 +1,15 @@
-// Testy logiki wypożyczalni na danych przykładowych: wycena, wypożyczenie, zwrot w terminie
+// Testy logiki wypożyczalni na danych z testy/dane/: wycena, wypożyczenie, zwrot w terminie
 // i po terminie (symulowany czas), kary za uszkodzenie i zgubienie, rozliczenie kaucji,
 // przedłużenie, przeterminowane, zapis zmian do plików.
 //
-// Ceny z dane_przykladowe/cennik.txt (zł):
+// Ceny z testy/dane/cennik.txt (zł):
 //   narty: 60/dzień, kaucja 300, kara 80/dzień spóźnienia, uszkodzenie 400, zgubienie 1500
 //   buty:  30/dzień, kaucja 150, kara 40/dzień spóźnienia, uszkodzenie 150, zgubienie 500
 //   kask:  15/dzień, kaucja 100, kara 20/dzień spóźnienia, uszkodzenie 100, zgubienie 250
 
 #include <QtTest>
 
+#include <QFile>
 #include <QTemporaryDir>
 
 #include "dane/repozytorium_plikowe.h"
@@ -44,6 +45,17 @@ private:
         return w;
     }
 
+    // Dopisuje komplety.txt i wczytuje dane od nowa (w testy/dane/ kompletów nie ma)
+    void dodajKomplety(const QByteArray& tresc)
+    {
+        QFile plik(m_folder->filePath("komplety.txt"));
+        QVERIFY(plik.open(QIODevice::WriteOnly));
+        plik.write(tresc);
+        plik.close();
+        QString blad;
+        QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
+    }
+
     QString wypozyczNartyButyKask(int dni)
     {
         QString id;
@@ -57,7 +69,7 @@ private slots:
     {
         m_folder = std::make_unique<QTemporaryDir>();
         QVERIFY(m_folder->isValid());
-        m_repozytorium = std::make_unique<RepozytoriumPlikowe>(m_folder->path(), DANE_PRZYKLADOWE);
+        m_repozytorium = std::make_unique<RepozytoriumPlikowe>(m_folder->path(), DANE_TESTOWE);
         QVERIFY(m_repozytorium->przygotuj());
         m_zegar = std::make_unique<Zegar>();
         m_w = std::make_unique<Wypozyczalnia>(*m_repozytorium, *m_zegar, "zakopane");
@@ -200,6 +212,105 @@ private slots:
         QString blad;
         QVERIFY(!m_w->przedluz(id, 0, nullptr, &blad));
         QVERIFY(!m_w->przedluz("ZAKOPANE-999999", 1, nullptr, &blad));
+    }
+
+    void komplety()
+    {
+        dodajKomplety("Zestaw z kijkami;narty+buty+kask+kijki;15\nZestaw;narty+buty+kask;10\n");
+        const double przed = (60.0 + 30.0 + 15.0) * 3;
+
+        const Wypozyczalnia::Wycena wycena = m_w->wycen({KASK, NARTY, BUTY}, 3);   // kolejność skanów bez znaczenia
+        QCOMPARE(wycena.komplety, QStringList({"Zestaw"}));
+        QCOMPARE(wycena.cena, przed * 0.9);
+        QCOMPARE(wycena.rabat, przed * 0.1);
+        QCOMPARE(wycena.kaucja, 550.0);              // kaucja bez rabatu
+        QCOMPARE(wycena.ceny.value(NARTY), 162.0);
+
+        // Większy komplet jest w pliku pierwszy; dodatkowa sztuka w pełnej cenie
+        const QString KIJKI = "9265786A";
+        const QString DRUGIE_NARTY = "F2F0D56A";
+        const Wypozyczalnia::Wycena wieksza = m_w->wycen({NARTY, BUTY, KASK, KIJKI, DRUGIE_NARTY}, 1);
+        QCOMPARE(wieksza.komplety, QStringList({"Zestaw z kijkami"}));
+        QCOMPARE(wieksza.cena, 115.0 * 0.85 + 60.0);
+
+        QVERIFY(m_w->wycen({NARTY, BUTY}, 3).komplety.isEmpty());
+
+        // Rabat zostaje w wypożyczeniu i przy przedłużeniu, także gdy część sztuk już wróciła
+        const QString id = wypozyczNartyButyKask(3);
+        QCOMPARE(m_w->znajdzWypozyczenie(id)->sumaCen(), przed * 0.9);
+        QVERIFY(m_w->zwroc(BUTY, false));
+        double doplata = 0.0;
+        QVERIFY(m_w->przedluz(id, 1, &doplata));
+        QCOMPARE(doplata, (60.0 + 15.0) * 0.9);
+    }
+
+    void taryfaGodzinowa()
+    {
+        QString id;
+        QString blad;
+        QVERIFY2(m_w->wypozycz(ANNA, {NARTY, KASK}, 2, &id, &blad, "godzinowa"), qPrintable(blad));
+        const Wypozyczenie* w = m_w->znajdzWypozyczenie(id);
+        QCOMPARE(w->taryfa(), QString("godzinowa"));
+        QCOMPARE(w->godziny(), 2);
+        QCOMPARE(w->poczatek().secsTo(w->termin()), qint64(2 * 3600));
+        QCOMPARE(w->sumaCen(), (15.0 + 4.0) * 2);
+
+        // Przedłużenie w godzinach; cena nie przekracza stawki dziennej
+        double doplata = 0.0;
+        QVERIFY(m_w->przedluz(id, 1, &doplata));
+        QCOMPARE(doplata, 15.0 + 4.0);
+        QVERIFY(!m_w->przedluz(id, 22, nullptr, &blad));
+        QVERIFY(!m_w->wypozycz(ANNA, {BUTY}, 25, nullptr, &blad, "godzinowa"));
+        QVERIFY(!m_w->wypozycz(ANNA, {BUTY}, 1, nullptr, &blad, "nocna"));
+        QVERIFY(m_w->znajdzSprzet(BUTY)->dostepny());
+
+        // Zapis i odczyt z pliku
+        const auto ponownie = wczytajPonownie();
+        const Wypozyczenie* odczytane = ponownie->znajdzWypozyczenie(id);
+        QVERIFY(odczytane);
+        QCOMPARE(odczytane->godziny(), 3);
+        QCOMPARE(odczytane->termin(), m_w->znajdzWypozyczenie(id)->termin());
+
+        // Zwrot w terminie bez dopłaty; dwa dni po terminie – kara za dni, jak w innych taryfach
+        Wypozyczalnia::WynikZwrotu wynik;
+        QVERIFY(m_w->zwroc(KASK, false, &wynik));
+        QCOMPARE(wynik.kara, 0.0);
+        const int doTerminu = static_cast<int>(m_zegar->dzis().daysTo(m_w->znajdzWypozyczenie(id)->dataDo()));
+        m_zegar->przesun(doTerminu + 2);
+        QVERIFY(m_w->zwroc(NARTY, false, &wynik));
+        QCOMPARE(wynik.kara, 160.0);
+    }
+
+    void taryfaTygodniowa()
+    {
+        QString id;
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 7, &id, nullptr, "tygodniowa"));
+        QCOMPARE(m_w->znajdzWypozyczenie(id)->sumaCen(), 300.0);
+        double doplata = 0.0;
+        QVERIFY(m_w->przedluz(id, 2, &doplata));     // dalej w taryfie tygodniowej
+        QCOMPARE(doplata, 120.0);
+        QCOMPARE(m_w->dostepneStrategie().size(), std::size_t(4));
+    }
+
+    // Pliki sprzed taryf: cennik z 6 kolumnami, wypożyczenia z 7
+    void starePliki()
+    {
+        QFile cennik(m_folder->filePath("cennik.txt"));
+        QVERIFY(cennik.open(QIODevice::WriteOnly));
+        cennik.write("narty;60.00;300.00;80.00;400.00;1500.00\nsnowboard;60;300;80;400;1400\n"
+                     "buty;30;150;40;150;500\nkask;15;100;20;100;250\nkijki;10;50;15;50;120\n");
+        cennik.close();
+        QFile wypozyczenia(m_folder->filePath("wypozyczenia.txt"));
+        QVERIFY(wypozyczenia.open(QIODevice::WriteOnly));
+        wypozyczenia.write("ZAKOPANE-000007;K000001;ZAKOPANE;2026-12-01;2026-12-04;300.00;zamkniete\n");
+        wypozyczenia.close();
+
+        QString blad;
+        QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
+        QCOMPARE(m_w->znajdzWypozyczenie("ZAKOPANE-000007")->taryfa(), QString("dzienna"));
+        QCOMPARE(m_w->znajdzWypozyczenie("ZAKOPANE-000007")->liczbaDni(), 3);
+        QCOMPARE(m_w->dostepneStrategie().size(), std::size_t(1));   // sama dzienna
+        QVERIFY(!m_w->wypozycz(ANNA, {NARTY}, 2, nullptr, &blad, "godzinowa"));
     }
 
     void raportPopularnosci()
