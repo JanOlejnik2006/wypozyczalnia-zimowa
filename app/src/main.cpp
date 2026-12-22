@@ -147,6 +147,7 @@ int main(int argc, char* argv[])
     ekranRaporty->dodajRaport(std::make_unique<RaportPrzeterminowanych>());
     ekranRaporty->dodajRaport(std::make_unique<RaportPrzychodu>());
     ekranRaporty->dodajRaport(std::make_unique<RaportPopularnosci>());
+    ekranRaporty->dodajRaport(std::make_unique<RaportStanuMagazynu>());
     okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
     QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 

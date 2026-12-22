@@ -47,3 +47,14 @@ public:
     std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
     QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // wg typów
 };
+
+// Stan magazynu: sprzęt, który jest w tym oddziale – typ × stan;
+// w podsumowaniu nasz sprzęt znajdujący się w innych oddziałach
+class RaportStanuMagazynu : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "stan_magazynu"
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;
+};
