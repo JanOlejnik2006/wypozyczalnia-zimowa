@@ -5,7 +5,8 @@
 // Co robi:
 //   - pobierzZmiany(): sprzęt oddziału i zwroty przyjęte gdzie indziej → Wypozyczalnia::zastosujZSerwera();
 //     woła ją sygnał SerwerSupabase::zsynchronizowano (kolejka pusta, serwer odpowiada);
-//   - znajdzWypozyczenie(): otwarte wypożyczenie zeskanowanej sztuki, zrobione w innym oddziale.
+//   - znajdzWypozyczenie(): otwarte wypożyczenie zeskanowanej sztuki, zrobione w innym oddziale;
+//   - pobierzDostepne(), pobierzZamowienia(): ekran Inne oddziały.
 // Zmiany zapisuje Wypozyczalnia, a na serwer wysyła je KolejkaSync + SerwerSupabase.
 
 #pragma once
@@ -15,6 +16,10 @@
 #include <QStringList>
 #include <functional>
 #include <memory>
+#include <vector>
+
+#include "model/sprzet.h"
+#include "model/zamowienie.h"
 
 class KolejkaSync;
 class ObceWypozyczenie;
@@ -34,6 +39,13 @@ public:
     // Gdy kontekst zniknie przed odpowiedzią, wynik nie jest wołany.
     using WynikSzukania = std::function<void(std::unique_ptr<ObceWypozyczenie> wypozyczenie, const QString& blad)>;
     void znajdzWypozyczenie(const QString& uid, QObject* kontekst, const WynikSzukania& wynik);
+
+    // Dostępny sprzęt w innych oddziałach, bez sztuk z otwartym zamówieniem; blad niepusty = nie udało się
+    using WynikDostepnych = std::function<void(std::vector<std::unique_ptr<Sprzet>> sprzet, const QString& blad)>;
+    void pobierzDostepne(QObject* kontekst, const WynikDostepnych& wynik);
+    // Ostatnie zamówienia do nas i od nas, najnowsze pierwsze
+    using WynikZamowien = std::function<void(std::vector<Zamowienie> zamowienia, const QString& blad)>;
+    void pobierzZamowienia(QObject* kontekst, const WynikZamowien& wynik);
 
 signals:
     void zmieniono(const QStringList& opisy);   // inny oddział zmienił coś, co nas dotyczy

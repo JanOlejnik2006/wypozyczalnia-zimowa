@@ -69,6 +69,7 @@ std::vector<SerwerSupabase::Zapytanie> SerwerSupabase::zapytania(const KolejkaSy
     QJsonObject wypozyczenie = operacja.dane.value("wypozyczenie").toObject();
     const QJsonArray pozycje = operacja.dane.value("pozycje").toArray();
     const QJsonArray wczesniejsze = operacja.dane.value("pozycje_wczesniejsze").toArray();
+    const QJsonObject zamowienie = operacja.dane.value("zamowienie").toObject();
 
     // Oddziały, do których odwołują się wiersze – na serwerze muszą istnieć (klucze obce)
     QStringList idOddzialow{oddzial};
@@ -84,6 +85,9 @@ std::vector<SerwerSupabase::Zapytanie> SerwerSupabase::zapytania(const KolejkaSy
         for (const QJsonValue& p : lista) {
             if (p["oddzial_zwrotu"].isString()) idOddzialow << p["oddzial_zwrotu"].toString();
         }
+    }
+    if (!zamowienie.isEmpty()) {
+        idOddzialow << zamowienie["z_oddzialu"].toString() << zamowienie["do_oddzialu"].toString();
     }
     idOddzialow.removeAll(QString());
     idOddzialow.removeDuplicates();
@@ -123,6 +127,9 @@ std::vector<SerwerSupabase::Zapytanie> SerwerSupabase::zapytania(const KolejkaSy
     dodaj("pozycje_wypozyczenia", wczesniejsze, false);
     dodaj("pozycje_wypozyczenia", zwrocone, true);
     dodaj("pozycje_wypozyczenia", niezwrocone, true);
+    if (!zamowienie.isEmpty()) {
+        dodaj("zamowienia", {zamowienie}, true);
+    }
     const QJsonObject log{
         {"id_operacji", operacja.id},
         {"oddzial", oddzial},
@@ -166,6 +173,8 @@ void SerwerSupabase::wyslijZapytanie()
         ustawStan(Stan::Online);
         if (!m_kolejka.pusta()) {
             QTimer::singleShot(0, this, &SerwerSupabase::wyslijNastepna);
+        } else {
+            emit zsynchronizowano();
         }
         return;
     }

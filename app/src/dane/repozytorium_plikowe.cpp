@@ -172,6 +172,8 @@ bool RepozytoriumPlikowe::wczytajOplaty(Cennik& cennik, QString* blad) const
             problem = "niepoprawna kwota „" + rekord.pola[1] + "”";
         } else if (rekord.pola[0] == "zwrot_w_innym_oddziale") {
             oplaty.zwrotWInnymOddziale = kwotaOplaty;
+        } else if (rekord.pola[0] == "zamowienie_z_innego_oddzialu") {
+            oplaty.zamowienie = kwotaOplaty;
         } else {
             problem = "nieznana opłata „" + rekord.pola[0] + "”";
         }

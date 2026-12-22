@@ -8,7 +8,8 @@
 //   kara_dzien   – za każdy dzień spóźnienia (za sztukę)
 //   cena_weekend – za sobotę i za niedzielę (za każdy z tych dni), cena_tydzien – za 7 dni
 //   trzy ostatnie kolumny mogą nie wystąpić – wtedy działa sama stawka dzienna
-// Plik oplaty.txt: nazwa;kwota – zwrot_w_innym_oddziale (za sztukę); brak pliku = bez dopłat
+// Plik oplaty.txt: nazwa;kwota – zwrot_w_innym_oddziale, zamowienie_z_innego_oddzialu
+//   (za sztukę); brak pliku = bez dopłat
 // Plik komplety.txt: nazwa;typy;rabat_procent, np. "Komplet narciarski;narty+buty+kask;10"
 
 #pragma once
@@ -43,6 +44,7 @@ public:
     // Klasa wewnętrzna: dopłaty przy współpracy oddziałów (zł za sztukę)
     struct Oplaty {
         double zwrotWInnymOddziale = 0.0;
+        double zamowienie = 0.0;            // sprowadzenie sprzętu z innego oddziału
     };
 
     void ustaw(const QString& typ, const Stawka& stawka);

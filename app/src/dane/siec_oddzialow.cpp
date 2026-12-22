@@ -5,6 +5,7 @@
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
+#include <QSet>
 #include <QUrl>
 
 #include "dane/kolejka_sync.h"
@@ -126,5 +127,46 @@ void SiecOddzialow::znajdzWypozyczenie(const QString& uid, QObject* kontekst, co
         QString blad;
         std::unique_ptr<ObceWypozyczenie> znalezione = ObceWypozyczenie::zJson(wiersze.first()["wypozyczenia"].toObject(), &blad);
         wynik(std::move(znalezione), blad);
+    });
+}
+
+// ------------------------------------------------------------------ zamawianie sprzętu
+
+void SiecOddzialow::pobierzDostepne(QObject* kontekst, const WynikDostepnych& wynik)
+{
+    const QString sprzet = QString("sprzet?stan=eq.dostepny&lokalizacja=neq.%1&order=typ,nazwa")
+                               .arg(zakodowany(m_wypozyczalnia.oddzial()));
+    pobierz("zamowienia?select=uid&status=in.(nowe,wyslane)", kontekst,
+            [this, kontekst, sprzet, wynik](bool okZamowien, const QJsonArray& zamowienia, const QString& bladZamowien) {
+        if (!okZamowien) {
+            wynik({}, bladZamowien);
+            return;
+        }
+        QSet<QString> zamowione;
+        for (const QJsonValue& z : zamowienia) {
+            zamowione.insert(z["uid"].toString());
+        }
+        pobierz(sprzet, kontekst, [zamowione, wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
+            std::vector<std::unique_ptr<Sprzet>> dostepne;
+            for (const QJsonValue& wiersz : wiersze) {
+                std::unique_ptr<Sprzet> sztuka = KolejkaSync::sprzetZWiersza(wiersz.toObject());
+                if (sztuka && !zamowione.contains(sztuka->uid())) dostepne.push_back(std::move(sztuka));
+            }
+            wynik(std::move(dostepne), ok ? QString() : blad);
+        });
+    });
+}
+
+void SiecOddzialow::pobierzZamowienia(QObject* kontekst, const WynikZamowien& wynik)
+{
+    const QString sciezka = QString("zamowienia?select=*,sprzet(*)&or=(z_oddzialu.eq.%1,do_oddzialu.eq.%1)"
+                                    "&order=utworzono.desc&limit=50").arg(zakodowany(m_wypozyczalnia.oddzial()));
+    pobierz(sciezka, kontekst, [wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
+        std::vector<Zamowienie> zamowienia;
+        for (const QJsonValue& wiersz : wiersze) {
+            Zamowienie zamowienie;
+            if (Zamowienie::zJson(wiersz.toObject(), zamowienie)) zamowienia.push_back(zamowienie);
+        }
+        wynik(std::move(zamowienia), ok ? QString() : blad);
     });
 }

@@ -9,6 +9,7 @@
 //
 // Operacja niesie gotowe wiersze tabel serwera (db/schema.sql) w polu dane, np.
 //   {"sprzet":[{...}], "wypozyczenie":{...}, "pozycje":[{...}]}
+//   zamowienie – wiersz tabeli zamowienia (sprzęt między oddziałami);
 //   sprzet_powiazany, pozycje_wczesniejsze – wiersze, których operacja nie zmienia; serwer dopisuje je
 //   tylko, gdy ich nie zna (inny oddział mógł je w międzyczasie zmienić)
 // więc ponowne wysłanie tej samej operacji niczego nie psuje (serwer nadpisuje wiersze).
@@ -35,7 +36,8 @@ public:
     // Klasa wewnętrzna: jedna operacja czekająca na wysłanie
     struct Operacja {
         QString id;          // np. "ZAKOPANE-OP-1765290000123" – serwer ignoruje powtórki
-        QString typ;         // wypozyczenie, zwrot, przedluzenie, nowy_sprzet, zmiana_stanu
+        QString typ;         // wypozyczenie, zwrot, przedluzenie, nowy_sprzet, zmiana_stanu,
+                             // zamowienie, wyslanie, dostawa
         QString uid;         // sprzęt, którego dotyczy (pusty, gdy kilku sztuk)
         QDateTime czas;      // czas operacji w oddziale (symulowana data z Zegar)
         QJsonObject dane;
