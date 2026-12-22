@@ -8,6 +8,8 @@
 #include <QTemporaryDir>
 
 #include "dane/repozytorium_plikowe.h"
+#include "logika/wypozyczalnia.h"
+#include "logika/zegar.h"
 #include "model/rodzaje_sprzetu.h"
 
 class TestPliki : public QObject {
@@ -54,14 +56,66 @@ private slots:
         QCOMPARE(cennik.typy().size(), 5);
         QVERIFY(cennik.stawka("narty").cenaGodzina > 0);
         QCOMPARE(cennik.komplety().size(), std::size_t(3));
-        QCOMPARE(sprzet.size(), std::size_t(11));
-        QCOMPARE(klienci.size(), std::size_t(5));
-        QVERIFY(wypozyczenia.empty());   // brak plików wypożyczeń = brak wypożyczeń
+        QCOMPARE(sprzet.size(), std::size_t(27));
+        QCOMPARE(klienci.size(), std::size_t(12));
+        QCOMPARE(wypozyczenia.size(), std::size_t(10));
 
         // Każda sztuka ma typ z cennika
         for (const auto& sztuka : sprzet) {
             QVERIFY2(cennik.zawiera(sztuka->typ()), qPrintable(sztuka->uid()));
         }
+
+        // Stan sztuki zgadza się z wypożyczeniami; są wypożyczenia zamknięte, w terminie i po terminie
+        QStringList uKlientow;
+        int zamkniete = 0, wTerminie = 0, poTerminie = 0;
+        for (const Wypozyczenie& w : wypozyczenia) {
+            if (!w.otwarte()) ++zamkniete;
+            else if (w.przeterminowane(QDate::currentDate())) ++poTerminie;
+            else ++wTerminie;
+            for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
+                QVERIFY2(w.otwarte() || p.zwrocona(), qPrintable(w.id()));
+                if (!p.zwrocona()) uKlientow.append(p.uid());
+            }
+        }
+        QCOMPARE(zamkniete, 6);
+        QCOMPARE(wTerminie, 2);
+        QCOMPARE(poTerminie, 2);
+        QCOMPARE(uKlientow.removeDuplicates(), 0);
+        for (const auto& sztuka : sprzet) {
+            QVERIFY2((sztuka->stan() == StanSprzetu::Wypozyczony) == uKlientow.contains(sztuka->uid()),
+                     qPrintable(sztuka->uid()));
+        }
+    }
+
+    // Kwoty w danych przykładowych są takie, jakie policzyłaby aplikacja
+    void kwotyPrzykladowe()
+    {
+        RepozytoriumPlikowe repozytorium(m_folder->path(), DANE_PRZYKLADOWE);
+        Zegar zegar;
+        Wypozyczalnia wypozyczalnia(repozytorium, zegar, "ZAKOPANE");
+        QString blad;
+        QVERIFY2(repozytorium.przygotuj(&blad) && wypozyczalnia.wczytaj(&blad), qPrintable(blad));
+        for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+            QStringList uidy;
+            for (const Wypozyczenie::Pozycja& p : w.pozycje()) uidy.append(p.uid());
+            const Wypozyczalnia::Wycena wycena = wypozyczalnia.wycen(uidy, w.okres(), w.taryfa());
+            QCOMPARE(w.kaucja(), wycena.kaucja);
+            for (const Wypozyczenie::Pozycja& p : w.pozycje()) QCOMPARE(p.cena(), wycena.ceny.value(p.uid()));
+        }
+    }
+
+    // Dane sprzed tej wersji: jest sprzęt i klienci, nie ma wypożyczeń – przykładowe nie mogą się dokleić
+    void przykladoweWypozyczeniaTylkoDoNowychDanych()
+    {
+        zapisz("sprzet.txt", "6CB3DC42;narty;Narty;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8\n");
+        zapisz("klienci.txt", "K000009;Jan;Testowy;\n");
+        RepozytoriumPlikowe repozytorium(m_folder->path(), DANE_PRZYKLADOWE);
+        Zegar zegar;
+        Wypozyczalnia wypozyczalnia(repozytorium, zegar, "ZAKOPANE");
+        QString blad;
+        QVERIFY2(repozytorium.przygotuj(&blad) && wypozyczalnia.wczytaj(&blad), qPrintable(blad));
+        QVERIFY(wypozyczalnia.wypozyczenia().empty());
+        QVERIFY(QFile::exists(sciezka("pracownicy.txt")));
     }
 
     void pracownicy()

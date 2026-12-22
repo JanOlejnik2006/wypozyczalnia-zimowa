@@ -215,7 +215,8 @@ private slots:
 
         QVERIFY(m_w->przedluz(m_w->wypozyczenia().back().id(), 1));
         const auto przedluzenie = SerwerSupabase::zapytania(ostatnia(), m_kolejka->oddzial());
-        QCOMPARE(przedluzenie.size(), size_t(4));   // bez sprzętu
+        QCOMPARE(przedluzenie.size(), size_t(5));   // też ze sprzętem – serwer może go jeszcze nie znać
+        QCOMPARE(przedluzenie[1].wiersze.size(), 2);
     }
 };
 

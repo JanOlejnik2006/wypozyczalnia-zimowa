@@ -1,12 +1,30 @@
 # uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
+# prawdziwe tagi NFC
 6CB3DC42;narty;Narty allmountain 170;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170,din=8
 F2F0D56A;narty;Narty slalom 160;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=160,din=6
 62DFBD6A;snowboard;Snowboard freeride 155;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=155
-829BE36A;snowboard;Snowboard park 150;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=150
+829BE36A;snowboard;Snowboard park 150;wypozyczony;ZAKOPANE;ZAKOPANE;dlugosc=150
 A214986A;buty;Buty narciarskie 42;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=42
 22EED56A;buty;Buty narciarskie 44;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=44
-9234E26A;buty;Buty snowboardowe 40;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=40
+9234E26A;buty;Buty snowboardowe 40;wypozyczony;ZAKOPANE;ZAKOPANE;rozmiar=40
 D0AC75E7;kask;Kask M;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=M
 3239C16A;kask;Kask L;w_serwisie;ZAKOPANE;ZAKOPANE;rozmiar=L
 9265786A;kijki;Kijki 120;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=120
 0CC3B042;kijki;Kijki 130;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=130
+# bez tagów (fikcyjne UID)
+E0000001;narty;Narty carving 165;wypozyczony;ZAKOPANE;ZAKOPANE;dlugosc=165,din=7
+E0000002;narty;Narty junior 130;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=130,din=4
+E0000003;narty;Narty freeride 180;wypozyczony;ZAKOPANE;ZAKOPANE;dlugosc=180,din=10
+E0000010;narty;Narty touringowe 172;w_transporcie;ZAKOPANE;ZAKOPANE;dlugosc=172,din=9
+E0000004;snowboard;Snowboard allmountain 158;wypozyczony;ZAKOPANE;ZAKOPANE;dlugosc=158
+E0000005;snowboard;Snowboard junior 135;uszkodzony;ZAKOPANE;ZAKOPANE;dlugosc=135
+E0000006;buty;Buty narciarskie 38;wypozyczony;ZAKOPANE;ZAKOPANE;rozmiar=38
+E0000007;buty;Buty narciarskie 43;wypozyczony;ZAKOPANE;ZAKOPANE;rozmiar=43
+E0000008;buty;Buty snowboardowe 43;wypozyczony;ZAKOPANE;ZAKOPANE;rozmiar=43
+E0000009;buty;Buty narciarskie 46;w_serwisie;ZAKOPANE;ZAKOPANE;rozmiar=46
+E000000A;kask;Kask S;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=S
+E000000B;kask;Kask L;dostepny;ZAKOPANE;ZAKOPANE;rozmiar=L
+E000000C;kask;Kask XL;wypozyczony;ZAKOPANE;ZAKOPANE;rozmiar=XL
+E000000D;kijki;Kijki 110;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=110
+E000000E;kijki;Kijki 125;wypozyczony;ZAKOPANE;ZAKOPANE;dlugosc=125
+E000000F;kijki;Kijki 115;zgubiony;ZAKOPANE;ZAKOPANE;dlugosc=115

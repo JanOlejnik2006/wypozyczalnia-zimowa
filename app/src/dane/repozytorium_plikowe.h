@@ -33,7 +33,9 @@ public:
     explicit RepozytoriumPlikowe(const QString& folderDanych = "dane",
                                  const QString& folderPrzykladowy = "dane_przykladowe");
 
-    // Tworzy folder danych; brakujące pliki kopiuje z folderu przykładowego
+    // Tworzy folder danych; brakujące pliki kopiuje z folderu przykładowego, zamieniając {dzis-3}
+    // na datę sprzed 3 dni. Przykładowe wypożyczenia tylko do zupełnie nowych danych – odwołują się
+    // do przykładowego sprzętu i klientów, więc nie pasowałyby do istniejących.
     bool przygotuj(QString* blad = nullptr);
 
     QString opis() const override;
@@ -62,6 +64,7 @@ private:
     // z mniejszą liczbą kolumn; brakujące pola na końcu są dopisywane jako puste.
     bool wczytajRekordy(const QString& plik, const QList<int>& liczbyPol, std::vector<Rekord>& rekordy,
                         QString* blad) const;
+    bool kopiujPrzyklad(const QString& plik, QString* blad) const;
     bool wczytajKomplety(Cennik& cennik, QString* blad) const;
 
     // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje).
