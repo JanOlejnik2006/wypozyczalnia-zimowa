@@ -40,6 +40,11 @@ Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-fai
 
 ## Historia wersji
 
+### 1.3.0 (2026-12-14)
+- synchronizacja z serwerem Supabase: każda zmiana trafia do kolejki `dane/kolejka_sync.txt` i jest wysyłana, gdy jest internet (tryb offline)
+- pasek stanu: stan serwera (online / offline / błąd) i liczba operacji w kolejce
+- przykładowe dane na serwerze bez wypożyczeń Zakopanego
+
 ### 1.2.1 (2026-12-13) – hotfix
 - Zwrot: zaznaczanie kilku sztuk naraz (skan zaznacza, „Zaznacz wszystkie”), uszkodzenie osobno dla każdej sztuki, jedno rozliczenie dla wszystkich
 
