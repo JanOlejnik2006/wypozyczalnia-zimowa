@@ -85,3 +85,8 @@ endforeach()
 # Programy uruchamiane z folderu app/ – tam leżą config.txt, dane i raporty
 set_property(TARGET ${CELE}
     PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# ---------------------------------------------------------------------------
+# Strona WWW z dostępnością sprzętu (folder www/) – osobny program, korzysta z biblioteki rdzen
+# ---------------------------------------------------------------------------
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../www" www)
