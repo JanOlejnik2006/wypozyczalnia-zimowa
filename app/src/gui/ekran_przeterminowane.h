@@ -19,12 +19,12 @@ class EkranPrzeterminowane : public QWidget {
 public:
     explicit EkranPrzeterminowane(Wypozyczalnia& wypozyczalnia, QWidget* rodzic = nullptr);
 
+    void odswiez();
+
 protected:
     void showEvent(QShowEvent* zdarzenie) override;
 
 private:
-    void odswiez();
-
     Wypozyczalnia& m_wypozyczalnia;
 
     QLabel* m_naglowek = nullptr;

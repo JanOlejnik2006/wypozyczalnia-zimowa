@@ -65,19 +65,25 @@ std::vector<SerwerSupabase::Zapytanie> SerwerSupabase::zapytania(const KolejkaSy
                                                                  const QString& oddzial)
 {
     const QJsonArray sprzet = operacja.dane.value("sprzet").toArray();
-    const QJsonObject wypozyczenie = operacja.dane.value("wypozyczenie").toObject();
+    const QJsonArray powiazany = operacja.dane.value("sprzet_powiazany").toArray();
+    QJsonObject wypozyczenie = operacja.dane.value("wypozyczenie").toObject();
     const QJsonArray pozycje = operacja.dane.value("pozycje").toArray();
+    const QJsonArray wczesniejsze = operacja.dane.value("pozycje_wczesniejsze").toArray();
 
     // Oddziały, do których odwołują się wiersze – na serwerze muszą istnieć (klucze obce)
     QStringList idOddzialow{oddzial};
-    for (const QJsonValue& s : sprzet) {
-        idOddzialow << s["oddzial_macierzysty"].toString() << s["lokalizacja"].toString();
+    for (const QJsonArray& lista : {sprzet, powiazany}) {
+        for (const QJsonValue& s : lista) {
+            idOddzialow << s["oddzial_macierzysty"].toString() << s["lokalizacja"].toString();
+        }
     }
     if (!wypozyczenie.isEmpty()) {
         idOddzialow << wypozyczenie["oddzial"].toString();
     }
-    for (const QJsonValue& p : pozycje) {
-        if (p["oddzial_zwrotu"].isString()) idOddzialow << p["oddzial_zwrotu"].toString();
+    for (const QJsonArray& lista : {pozycje, wczesniejsze}) {
+        for (const QJsonValue& p : lista) {
+            if (p["oddzial_zwrotu"].isString()) idOddzialow << p["oddzial_zwrotu"].toString();
+        }
     }
     idOddzialow.removeAll(QString());
     idOddzialow.removeDuplicates();
@@ -86,17 +92,37 @@ std::vector<SerwerSupabase::Zapytanie> SerwerSupabase::zapytania(const KolejkaSy
         oddzialy.append(QJsonObject{{"id", id}, {"nazwa", id}});
     }
 
+    // Kolumny pominięte w wierszu przy nadpisywaniu zostają na serwerze bez zmian
+    if (wypozyczenie.value("status").toString() == "otwarte") {
+        wypozyczenie.remove("status");
+    }
+    QJsonArray zwrocone;
+    QJsonArray niezwrocone;
+    for (const QJsonValue& p : pozycje) {
+        QJsonObject wiersz = p.toObject();
+        if (wiersz.value("data_zwrotu").isString()) {
+            zwrocone.append(wiersz);
+        } else {
+            wiersz.remove("data_zwrotu");
+            wiersz.remove("oddzial_zwrotu");
+            wiersz.remove("kara");
+            niezwrocone.append(wiersz);
+        }
+    }
+
     std::vector<Zapytanie> wynik;
-    wynik.push_back({"oddzialy", oddzialy, false});   // istniejących (z nazwą i adresem) nie ruszamy
-    if (!sprzet.isEmpty()) {
-        wynik.push_back({"sprzet", sprzet, true});
-    }
+    auto dodaj = [&wynik](const QString& tabela, const QJsonArray& wiersze, bool nadpisz) {
+        if (!wiersze.isEmpty()) wynik.push_back({tabela, wiersze, nadpisz});
+    };
+    dodaj("oddzialy", oddzialy, false);   // istniejących (z nazwą i adresem) nie ruszamy
+    dodaj("sprzet", sprzet, true);
+    dodaj("sprzet", powiazany, false);
     if (!wypozyczenie.isEmpty()) {
-        wynik.push_back({"wypozyczenia", QJsonArray{wypozyczenie}, true});
+        dodaj("wypozyczenia", {wypozyczenie}, true);
     }
-    if (!pozycje.isEmpty()) {
-        wynik.push_back({"pozycje_wypozyczenia", pozycje, true});
-    }
+    dodaj("pozycje_wypozyczenia", wczesniejsze, false);
+    dodaj("pozycje_wypozyczenia", zwrocone, true);
+    dodaj("pozycje_wypozyczenia", niezwrocone, true);
     const QJsonObject log{
         {"id_operacji", operacja.id},
         {"oddzial", oddzial},
@@ -177,6 +203,7 @@ void SerwerSupabase::sprawdzPolaczenie()
         m_zajety = false;
         if (obsluzOdpowiedz(odpowiedz)) {
             ustawStan(Stan::Online);
+            if (m_kolejka.pusta()) emit zsynchronizowano();
         }
         // Operacja dopisana w czasie sprawdzania – wysyłka od razu
         if (!m_kolejka.pusta()) {

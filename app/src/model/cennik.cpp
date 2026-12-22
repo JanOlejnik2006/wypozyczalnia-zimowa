@@ -34,3 +34,13 @@ const std::vector<Cennik::Komplet>& Cennik::komplety() const
 {
     return m_komplety;
 }
+
+void Cennik::ustawOplaty(const Oplaty& oplaty)
+{
+    m_oplaty = oplaty;
+}
+
+const Cennik::Oplaty& Cennik::oplaty() const
+{
+    return m_oplaty;
+}

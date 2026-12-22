@@ -60,7 +60,7 @@ target_link_libraries(podglad_czytnika PRIVATE ${QT_BIBLIOTEKI})
 # testy/dane/ – stałe, małe dane testów; dane_przykladowe/ można zmieniać bez psucia testów.
 # ---------------------------------------------------------------------------
 enable_testing()
-set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync)
+set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync test_oddzialy)
 foreach(test ${TESTY})
     add_executable(${test} testy/${test}.cpp)
     target_link_libraries(${test} PRIVATE rdzen Qt6::Test)

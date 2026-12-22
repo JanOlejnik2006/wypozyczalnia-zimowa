@@ -6,6 +6,8 @@
 //   - co 30 s (i od razu po dopisaniu operacji) wysyła najstarszą operację z kolejki;
 //   - jedna operacja = kilka zapytań po kolei: oddziały (gdy brak), sprzęt, wypożyczenie, pozycje
 //     – wiersze nadpisywane (upsert), na końcu wpis w tabeli operacje (powtórka ignorowana);
+//   - niezwrócone pozycje i otwarte wypożyczenie idą bez kolumn zwrotu i statusu: operacja, która długo
+//     czekała w kolejce, nie cofnie zwrotu przyjętego w międzyczasie przez inny oddział;
 //   - dopiero gdy wszystkie się udadzą, operacja znika z kolejki – zerwane połączenie niczego nie gubi;
 //   - pusta kolejka: tylko lekkie zapytanie, żeby wiedzieć, czy serwer jest osiągalny (online/offline).
 //
@@ -53,6 +55,7 @@ public:
 
 signals:
     void stanZmieniony();
+    void zsynchronizowano();   // kolejka pusta i serwer odpowiada – można pobierać zmiany innych oddziałów
 
 private:
     void wyslijNastepna();
