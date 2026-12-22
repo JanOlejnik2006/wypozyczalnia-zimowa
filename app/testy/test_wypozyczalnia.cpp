@@ -14,6 +14,7 @@
 #include "dane/repozytorium_plikowe.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
+#include "raporty/raporty.h"
 
 namespace {
 
@@ -199,6 +200,29 @@ private slots:
         QString blad;
         QVERIFY(!m_w->przedluz(id, 0, nullptr, &blad));
         QVERIFY(!m_w->przedluz("ZAKOPANE-999999", 1, nullptr, &blad));
+    }
+
+    void raportPopularnosci()
+    {
+        // Narty 2 razy (60 + 120), buty raz z karą za uszkodzenie (30 + 150), kask raz (15)
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY, KASK}, 1));
+        QVERIFY(m_w->zwroc(NARTY, false));
+        QVERIFY(m_w->zwroc(BUTY, true));
+        QVERIFY(m_w->wypozycz("K000002", {NARTY}, 2));
+
+        const RaportPopularnosci raport;
+        const std::vector<Raport::Wiersz> wiersze = raport.wiersze(*m_w);
+        QCOMPARE(wiersze.size(), m_w->sprzet().size());   // także sztuki ani razu niewypożyczone
+        QCOMPARE(wiersze[0].komorki(), QStringList({"1", "Narty allmountain 170", "narty", NARTY, "2", "180.00"}));
+        QCOMPARE(wiersze[1].komorki(), QStringList({"2", "Buty narciarskie 42", "buty", BUTY, "1", "180.00"}));
+        QCOMPARE(wiersze[2].komorki()[3], KASK);          // tyle samo wypożyczeń, mniejszy przychód
+        QCOMPARE(wiersze.back().komorki()[4], QString("0"));
+
+        const QStringList typy = raport.podsumowanie(*m_w);
+        QCOMPARE(typy.size(), 6);                         // nagłówek i 5 typów
+        QCOMPARE(typy[1], QString("  narty: 2, 180.00 zł"));
+        QCOMPARE(typy[2], QString("  buty: 1, 180.00 zł"));
+        QVERIFY(raport.tekst(*m_w).contains("NAJPOPULARNIEJSZY SPRZĘT"));
     }
 
     void sprzetIKlienci()
