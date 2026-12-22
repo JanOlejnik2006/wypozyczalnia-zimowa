@@ -3,9 +3,11 @@
 
 #include "dane/repozytorium_plikowe.h"
 
+#include <QDate>
 #include <QDir>
 #include <QFile>
 #include <QFileInfo>
+#include <QRegularExpression>
 #include <QSaveFile>
 #include <QSet>
 #include <QTextStream>
@@ -15,10 +17,11 @@
 namespace {
 
 const char* PLIK_SPRZETU = "sprzet.txt";
+const char* PLIK_KLIENTOW = "klienci.txt";
+const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
+const char* PLIK_POZYCJI = "pozycje.txt";
 const char* PLIK_CENNIKA = "cennik.txt";
-
-// Wszystkie pliki danych – przygotuj() kopiuje brakujące z folderu przykładowego
-const char* PLIKI_DANYCH[] = {"sprzet.txt", "klienci.txt", "wypozyczenia.txt", "pozycje.txt", "cennik.txt"};
+const char* PLIK_KOMPLETOW = "komplety.txt";
 
 }  // namespace
 
@@ -35,18 +38,50 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad)
         return false;
     }
 
-    for (const char* nazwa : PLIKI_DANYCH) {
-        const QString cel = sciezka(nazwa);
-        const QString wzor = QDir(m_folderPrzykladowy).filePath(nazwa);
-        if (QFile::exists(cel) || !QFile::exists(wzor)) {
-            continue;
-        }
-        if (!QFile::copy(wzor, cel)) {
-            if (blad) *blad = "nie można skopiować " + wzor + " do " + cel;
+    bool noweDane = true;
+    for (const char* nazwa : {PLIK_SPRZETU, PLIK_KLIENTOW, PLIK_WYPOZYCZEN, PLIK_POZYCJI}) {
+        noweDane = noweDane && !QFile::exists(sciezka(nazwa));
+    }
+    // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, "pracownicy.txt", PLIK_SPRZETU, PLIK_KLIENTOW};
+    if (noweDane) {
+        pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
+    }
+    for (const QString& nazwa : pliki) {
+        if (!QFile::exists(sciezka(nazwa)) && !kopiujPrzyklad(nazwa, blad)) {
             return false;
         }
-        // kopia z repo może być tylko do odczytu – dane robocze muszą dać się zapisać
-        QFile(cel).setPermissions(QFile::ReadOwner | QFile::WriteOwner | QFile::ReadGroup | QFile::ReadOther);
+    }
+    return true;
+}
+
+bool RepozytoriumPlikowe::kopiujPrzyklad(const QString& plik, QString* blad) const
+{
+    QFile wzor(QDir(m_folderPrzykladowy).filePath(plik));
+    if (!wzor.exists()) {
+        return true;
+    }
+    if (!wzor.open(QIODevice::ReadOnly)) {
+        if (blad) *blad = "nie można odczytać " + wzor.fileName();
+        return false;
+    }
+    QString tresc = QString::fromUtf8(wzor.readAll());
+
+    // {dzis}, {dzis-3}, {dzis+2} → data; komentarze zostają bez zmian
+    static const QRegularExpression wzorDaty("\\{dzis([+-]\\d+)?\\}");
+    QStringList linie = tresc.split('\n');
+    for (QString& linia : linie) {
+        if (linia.startsWith('#')) continue;
+        for (auto data = wzorDaty.match(linia); data.hasMatch(); data = wzorDaty.match(linia)) {
+            linia.replace(data.capturedStart(), data.capturedLength(),
+                          QDate::currentDate().addDays(data.captured(1).toInt()).toString("yyyy-MM-dd"));
+        }
+    }
+
+    QSaveFile cel(sciezka(plik));
+    if (!cel.open(QIODevice::WriteOnly) || cel.write(linie.join('\n').toUtf8()) < 0 || !cel.commit()) {
+        if (blad) *blad = "nie można zapisać " + cel.fileName();
+        return false;
     }
     return true;
 }
@@ -61,7 +96,7 @@ QString RepozytoriumPlikowe::opis() const
 bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
 {
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_CENNIKA, 6, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_CENNIKA, {9, 6}, rekordy, blad)) {
         return false;
     }
 
@@ -77,8 +112,11 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
             return false;
         }
 
-        double kwoty[5];
-        for (int i = 0; i < 5; ++i) {
+        double kwoty[8] = {};
+        for (int i = 0; i < 8; ++i) {
+            if (i >= 5 && rekord.pola[i + 1].isEmpty()) {
+                continue;   // stawki innych taryf są nieobowiązkowe
+            }
             if (!liczba(rekord.pola[i + 1], kwoty[i]) || kwoty[i] < 0) {
                 if (blad) *blad = opisBledu(PLIK_CENNIKA, rekord,
                                             "niepoprawna kwota „" + rekord.pola[i + 1] + "”");
@@ -92,6 +130,9 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
         stawka.karaDzien = kwoty[2];
         stawka.karaUszkodzenie = kwoty[3];
         stawka.karaZgubienie = kwoty[4];
+        stawka.cenaGodzina = kwoty[5];
+        stawka.cenaWeekend = kwoty[6];
+        stawka.cenaTydzien = kwoty[7];
         cennik.ustaw(typ, stawka);
     }
 
@@ -99,7 +140,42 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
         if (blad) *blad = "brak cennika – plik " + sciezka(PLIK_CENNIKA) + " jest pusty albo go nie ma";
         return false;
     }
+    if (!wczytajKomplety(cennik, blad)) {
+        return false;
+    }
     wynik = cennik;
+    return true;
+}
+
+bool RepozytoriumPlikowe::wczytajKomplety(Cennik& cennik, QString* blad) const
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_KOMPLETOW, {3}, rekordy, blad)) {
+        return false;
+    }
+    for (const Rekord& rekord : rekordy) {
+        Cennik::Komplet komplet;
+        komplet.nazwa = rekord.pola[0];
+        for (const QString& typ : rekord.pola[1].split('+')) {
+            komplet.typy.append(typ.trimmed());
+        }
+
+        QString problem;
+        if (komplet.nazwa.isEmpty())        problem = "brak nazwy kompletu";
+        else if (komplet.typy.size() < 2)   problem = "komplet musi mieć co najmniej dwa typy sprzętu";
+        else if (!liczba(rekord.pola[2], komplet.rabatProcent) || komplet.rabatProcent <= 0
+                 || komplet.rabatProcent >= 100)
+                                            problem = "niepoprawny rabat „" + rekord.pola[2] + "”";
+        for (const QString& typ : komplet.typy) {
+            if (problem.isEmpty() && !cennik.zawiera(typ)) problem = "brak typu „" + typ + "” w cenniku";
+            if (problem.isEmpty() && komplet.typy.count(typ) > 1) problem = "typ „" + typ + "” występuje drugi raz";
+        }
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_KOMPLETOW, rekord, problem);
+            return false;
+        }
+        cennik.dodajKomplet(komplet);
+    }
     return true;
 }
 
@@ -108,7 +184,7 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
 bool RepozytoriumPlikowe::wczytajSprzet(std::vector<std::unique_ptr<Sprzet>>& wynik, QString* blad)
 {
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_SPRZETU, 7, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_SPRZETU, {7}, rekordy, blad)) {
         return false;
     }
 
@@ -187,7 +263,7 @@ QString RepozytoriumPlikowe::sciezka(const QString& plik) const
     return QDir(m_folderDanych).filePath(plik);
 }
 
-bool RepozytoriumPlikowe::wczytajRekordy(const QString& plik, int wymaganePola, std::vector<Rekord>& rekordy,
+bool RepozytoriumPlikowe::wczytajRekordy(const QString& plik, const QList<int>& liczbyPol, std::vector<Rekord>& rekordy,
                                          QString* blad) const
 {
     rekordy.clear();
@@ -216,10 +292,13 @@ bool RepozytoriumPlikowe::wczytajRekordy(const QString& plik, int wymaganePola, 
         for (const QString& pole : linia.split(';')) {
             rekord.pola.append(pole.trimmed());
         }
-        if (wymaganePola > 0 && rekord.pola.size() != wymaganePola) {
+        if (!liczbyPol.contains(rekord.pola.size())) {
             if (blad) *blad = opisBledu(plik, rekord, QString("jest %1 pól, powinno być %2")
-                                                           .arg(rekord.pola.size()).arg(wymaganePola));
+                                                           .arg(rekord.pola.size()).arg(liczbyPol.first()));
             return false;
+        }
+        while (rekord.pola.size() < liczbyPol.first()) {   // starszy format – bez nowych kolumn
+            rekord.pola.append(QString());
         }
         rekordy.push_back(rekord);
     }

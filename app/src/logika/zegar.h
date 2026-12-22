@@ -7,6 +7,7 @@
 #pragma once
 
 #include <QDate>
+#include <QDateTime>
 #include <QObject>
 
 class Zegar : public QObject {
@@ -16,6 +17,7 @@ public:
     explicit Zegar(QObject* rodzic = nullptr);
 
     QDate dzis() const;              // QDate::currentDate() + przesunięcie
+    QDateTime teraz() const;         // dzis() z bieżącą godziną (do pełnych minut)
     int przesuniecie() const;        // w dniach
     bool symulacja() const;          // przesunięcie != 0 – do pokazania w pasku stanu
 

@@ -168,7 +168,7 @@ void EkranKlienci::pokazWypozyczenia()
         m_wypozyczenia->insertRow(wiersz);
         m_wypozyczenia->setItem(wiersz, KolWId, new QTableWidgetItem(w.id()));
         m_wypozyczenia->setItem(wiersz, KolWOd, new QTableWidgetItem(w.dataOd().toString("dd.MM.yyyy")));
-        m_wypozyczenia->setItem(wiersz, KolWDo, new QTableWidgetItem(w.dataDo().toString("dd.MM.yyyy")));
+        m_wypozyczenia->setItem(wiersz, KolWDo, new QTableWidgetItem(w.opisTerminu()));
         m_wypozyczenia->setItem(wiersz, KolWSprzet, new QTableWidgetItem(sprzet.join(", ")));
         auto* poleStatusu = new QTableWidgetItem(status);
         if (w.przeterminowane(dzis)) poleStatusu->setForeground(QColor(KOLOR_UWAGA));

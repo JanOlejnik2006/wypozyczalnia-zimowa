@@ -61,10 +61,16 @@ void Wypozyczenie::Pozycja::ustawCene(double cena)
     m_cena = cena;
 }
 
-void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara)
+void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara, const QString& pracownik)
 {
     m_dataZwrotu = data;
     m_kara = kara;
+    m_pracownikZwrotu = pracownik;
+}
+
+QString Wypozyczenie::Pozycja::pracownikZwrotu() const
+{
+    return m_pracownikZwrotu;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,6 +116,52 @@ QDate Wypozyczenie::dataDo() const
 int Wypozyczenie::liczbaDni() const
 {
     return std::max<int>(1, static_cast<int>(m_dataOd.daysTo(m_dataDo)));
+}
+
+QString Wypozyczenie::pracownik() const
+{
+    return m_pracownik;
+}
+
+QString Wypozyczenie::taryfa() const
+{
+    return m_taryfa;
+}
+
+int Wypozyczenie::godziny() const
+{
+    return m_godziny;
+}
+
+QTime Wypozyczenie::godzinaOd() const
+{
+    return m_godzinaOd;
+}
+
+int Wypozyczenie::okres() const
+{
+    return m_godziny > 0 ? m_godziny : liczbaDni();
+}
+
+QDateTime Wypozyczenie::poczatek() const
+{
+    return m_godziny > 0 ? QDateTime(m_dataOd, m_godzinaOd) : m_dataOd.startOfDay();
+}
+
+QDateTime Wypozyczenie::termin() const
+{
+    return m_godziny > 0 ? poczatek().addSecs(m_godziny * 3600) : m_dataDo.startOfDay();
+}
+
+QString Wypozyczenie::opisOkresu() const
+{
+    if (m_godziny > 0) return QString("%1 godz.").arg(m_godziny);
+    return liczbaDni() == 1 ? QString("1 dzień") : QString("%1 dni").arg(liczbaDni());
+}
+
+QString Wypozyczenie::opisTerminu() const
+{
+    return termin().toString(m_godziny > 0 ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy");
 }
 
 double Wypozyczenie::kaucja() const
@@ -183,6 +235,16 @@ int Wypozyczenie::dniSpoznienia(const QDate& dzis) const
     return std::max<int>(0, static_cast<int>(m_dataDo.daysTo(dzis)));
 }
 
+int Wypozyczenie::godzinySpoznienia(const QDateTime& teraz) const
+{
+    constexpr qint64 TOLERANCJA_S = 15 * 60;
+    if (m_godziny == 0 || teraz.date() != m_dataDo) {
+        return 0;
+    }
+    const qint64 poTerminie = termin().secsTo(teraz);
+    return poTerminie <= TOLERANCJA_S ? 0 : static_cast<int>((poTerminie + 3599) / 3600);
+}
+
 double Wypozyczenie::sumaCen() const
 {
     double suma = 0.0;
@@ -204,6 +266,23 @@ double Wypozyczenie::sumaKar() const
 void Wypozyczenie::przedluz(const QDate& noweDataDo)
 {
     m_dataDo = noweDataDo;
+}
+
+void Wypozyczenie::ustawPracownika(const QString& login)
+{
+    m_pracownik = login;
+}
+
+void Wypozyczenie::ustawTaryfe(const QString& taryfa)
+{
+    m_taryfa = taryfa;
+}
+
+void Wypozyczenie::ustawGodziny(const QTime& godzinaOd, int godziny)
+{
+    m_godzinaOd = godzinaOd;
+    m_godziny = godziny;
+    m_dataDo = termin().date();
 }
 
 void Wypozyczenie::ustawKaucje(double kaucja)
