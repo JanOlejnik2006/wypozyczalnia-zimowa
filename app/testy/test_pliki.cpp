@@ -64,6 +64,29 @@ private slots:
         }
     }
 
+    void pracownicy()
+    {
+        RepozytoriumPlikowe repozytorium(m_folder->path(), DANE_PRZYKLADOWE);
+        QVERIFY(repozytorium.przygotuj());
+        std::vector<Pracownik> pracownicy;
+        QString blad;
+        QVERIFY2(repozytorium.wczytajPracownikow(pracownicy, &blad), qPrintable(blad));
+        QCOMPARE(pracownicy.size(), std::size_t(2));
+        QCOMPARE(pracownicy[0].pelneNazwisko(), QString("Anna Zawadzka"));
+        QVERIFY(pracownicy[0].pinPoprawny("1111"));
+        QVERIFY(!pracownicy[0].pinPoprawny("2222"));
+        QVERIFY(!pracownicy[0].pinPoprawny(""));
+        QVERIFY(pracownicy[1].pinPoprawny("2222"));
+
+        // Bez pracowników nie da się zalogować – to błąd, nie pusta lista
+        zapisz("pracownicy.txt", "# login;imie;nazwisko;skrot_pin\n");
+        QVERIFY(!repozytorium.wczytajPracownikow(pracownicy, &blad));
+        QVERIFY(blad.contains("brak pracowników"));
+        zapisz("pracownicy.txt", "anna;Anna;Zawadzka;1111\n");
+        QVERIFY(!repozytorium.wczytajPracownikow(pracownicy, &blad));
+        QVERIFY(blad.contains("pracownicy.txt, linia 1: niepoprawny skrót"));
+    }
+
     // przygotuj() nie nadpisuje danych, które już są
     void przygotujNieNadpisuje()
     {

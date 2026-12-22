@@ -1,4 +1,4 @@
-// RepozytoriumPlikowe – część Mateusza: klienci, wypożyczenia, pozycje.
+// RepozytoriumPlikowe – część Mateusza: klienci, pracownicy, wypożyczenia, pozycje.
 // Przygotowanie folderu, odczyt/zapis rekordów, sprzęt i cennik: repozytorium_plikowe.cpp (Jan).
 //
 // Do użycia z tamtego pliku (prywatne pomocnicze klasy):
@@ -8,17 +8,20 @@
 //
 // Formaty (daty yyyy-MM-dd, kwoty z kropką):
 //   klienci.txt       id;imie;nazwisko;telefon
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara     data_zwrotu pusta = niezwrócona
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik     data_zwrotu pusta = niezwrócona
+//   pracownicy.txt    login;imie;nazwisko;skrot_pin
 
 #include "dane/repozytorium_plikowe.h"
 
 #include <QHash>
+#include <QRegularExpression>
 #include <QSet>
 
 namespace {
 
 const char* PLIK_KLIENTOW = "klienci.txt";
+const char* PLIK_PRACOWNIKOW = "pracownicy.txt";
 const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
 const char* PLIK_POZYCJI = "pozycje.txt";
 const char* FORMAT_DATY = "yyyy-MM-dd";
@@ -78,13 +81,49 @@ bool RepozytoriumPlikowe::zapiszKlientow(const std::vector<Klient>& klienci, QSt
     return zapiszRekordy(PLIK_KLIENTOW, "id;imie;nazwisko;telefon", rekordy, blad);
 }
 
+// ------------------------------------------------------------------ pracownicy
+
+bool RepozytoriumPlikowe::wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad)
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_PRACOWNIKOW, {4}, rekordy, blad)) {
+        return false;
+    }
+
+    static const QRegularExpression wzorSkrotu("^[0-9a-fA-F]{64}$");
+    std::vector<Pracownik> pracownicy;
+    QSet<QString> loginy;
+    for (const Rekord& rekord : rekordy) {
+        const QString& login = rekord.pola[0];
+        QString problem;
+        if (login.isEmpty())                       problem = "brak loginu";
+        else if (loginy.contains(login))           problem = "pracownik „" + login + "” występuje drugi raz";
+        else if (rekord.pola[2].isEmpty())         problem = "brak nazwiska";
+        else if (!wzorSkrotu.match(rekord.pola[3]).hasMatch())
+                                                   problem = "niepoprawny skrót PIN-u (SHA-256, 64 znaki)";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_PRACOWNIKOW, rekord, problem);
+            return false;
+        }
+        loginy.insert(login);
+        pracownicy.emplace_back(login, rekord.pola[1], rekord.pola[2], rekord.pola[3]);
+    }
+    if (pracownicy.empty()) {
+        if (blad) *blad = "brak pracowników – plik " + sciezka(PLIK_PRACOWNIKOW) + " jest pusty albo go nie ma";
+        return false;
+    }
+
+    wynik = std::move(pracownicy);
+    return true;
+}
+
 // ------------------------------------------------------------------ wypożyczenia i pozycje
 
 bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad)
 {
     // 1. Wypożyczenia
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_WYPOZYCZEN, {10, 7}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_WYPOZYCZEN, {11, 10, 7}, rekordy, blad)) {
         return false;
     }
 
@@ -121,6 +160,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
         }
 
         Wypozyczenie wypozyczenie(id, rekord.pola[1], rekord.pola[2], od, doDnia, kaucja);
+        wypozyczenie.ustawPracownika(rekord.pola[10]);
         if (!rekord.pola[7].isEmpty()) {
             wypozyczenie.ustawTaryfe(rekord.pola[7]);   // czy taka jest, sprawdza Wypozyczalnia
         }
@@ -135,7 +175,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
     }
 
     // 2. Pozycje – każda należy do wypożyczenia z pliku wyżej
-    if (!wczytajRekordy(PLIK_POZYCJI, {5}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_POZYCJI, {6, 5}, rekordy, blad)) {
         return false;
     }
     for (const Rekord& rekord : rekordy) {
@@ -167,7 +207,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
 
         Wypozyczenie::Pozycja pozycja(uid, cena);
         if (dataZwrotu.isValid()) {
-            pozycja.zwroc(dataZwrotu, kara);
+            pozycja.zwroc(dataZwrotu, kara, rekord.pola[5]);
         }
         wypozyczenia[indeksy.value(idWypozyczenia)].dodajPozycje(pozycja);
     }
@@ -184,15 +224,16 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
         naglowki.push_back({w.id(), w.idKlienta(), w.oddzial(), dataNaTekst(w.dataOd()), dataNaTekst(w.dataDo()),
                             kwota(w.kaucja()), statusNaTekst(w.status()), w.taryfa(),
                             w.godziny() > 0 ? w.godzinaOd().toString(FORMAT_GODZINY) : QString(),
-                            w.godziny() > 0 ? QString::number(w.godziny()) : QString()});
+                            w.godziny() > 0 ? QString::number(w.godziny()) : QString(), w.pracownik()});
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
-            pozycje.push_back({w.id(), p.uid(), kwota(p.cena()), dataNaTekst(p.dataZwrotu()), kwota(p.kara())});
+            pozycje.push_back({w.id(), p.uid(), kwota(p.cena()), dataNaTekst(p.dataZwrotu()), kwota(p.kara()),
+                               p.pracownikZwrotu()});
         }
     }
 
     // Najpierw wypożyczenia, potem pozycje: gdyby drugi zapis się nie udał, pliki dalej dadzą się
     // wczytać (pozycja bez wypożyczenia byłaby błędem odczytu, wypożyczenie bez pozycji nie jest).
-    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny",
+    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik",
                          naglowki, blad)
-        && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara", pozycje, blad);
+        && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara;pracownik", pozycje, blad);
 }

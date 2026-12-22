@@ -61,10 +61,16 @@ void Wypozyczenie::Pozycja::ustawCene(double cena)
     m_cena = cena;
 }
 
-void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara)
+void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara, const QString& pracownik)
 {
     m_dataZwrotu = data;
     m_kara = kara;
+    m_pracownikZwrotu = pracownik;
+}
+
+QString Wypozyczenie::Pozycja::pracownikZwrotu() const
+{
+    return m_pracownikZwrotu;
 }
 
 // ---------------------------------------------------------------------------
@@ -110,6 +116,11 @@ QDate Wypozyczenie::dataDo() const
 int Wypozyczenie::liczbaDni() const
 {
     return std::max<int>(1, static_cast<int>(m_dataOd.daysTo(m_dataDo)));
+}
+
+QString Wypozyczenie::pracownik() const
+{
+    return m_pracownik;
 }
 
 QString Wypozyczenie::taryfa() const
@@ -255,6 +266,11 @@ double Wypozyczenie::sumaKar() const
 void Wypozyczenie::przedluz(const QDate& noweDataDo)
 {
     m_dataDo = noweDataDo;
+}
+
+void Wypozyczenie::ustawPracownika(const QString& login)
+{
+    m_pracownik = login;
 }
 
 void Wypozyczenie::ustawTaryfe(const QString& taryfa)

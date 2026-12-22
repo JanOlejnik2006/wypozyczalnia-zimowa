@@ -313,6 +313,20 @@ private slots:
         QVERIFY(!m_w->wypozycz(ANNA, {NARTY}, 2, nullptr, &blad, "godzinowa"));
     }
 
+    void pracownikPrzyWypozyczeniuIZwrocie()
+    {
+        m_w->ustawPracownika("anna");
+        const QString id = wypozyczNartyButyKask(1);
+        m_w->ustawPracownika("marek");
+        QVERIFY(m_w->zwroc(NARTY, false));
+
+        const auto ponownie = wczytajPonownie();
+        const Wypozyczenie* w = ponownie->znajdzWypozyczenie(id);
+        QCOMPARE(w->pracownik(), QString("anna"));
+        QCOMPARE(w->pozycja(NARTY)->pracownikZwrotu(), QString("marek"));
+        QVERIFY(w->pozycja(BUTY)->pracownikZwrotu().isEmpty());
+    }
+
     void raportPopularnosci()
     {
         // Narty 2 razy (60 + 120), buty raz z karą za uszkodzenie (30 + 150), kask raz (15)
