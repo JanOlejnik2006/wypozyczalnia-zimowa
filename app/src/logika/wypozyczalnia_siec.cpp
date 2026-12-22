@@ -1,11 +1,12 @@
-// Wypozyczalnia – współpraca z innymi oddziałami: zwrot sprzętu wypożyczonego gdzie indziej
-// i przyjęcie zmian z serwera. Sama nie łączy się z siecią – dane dostaje od SiecOddzialow,
+// Wypozyczalnia – współpraca z innymi oddziałami: zwrot sprzętu wypożyczonego gdzie indziej,
+// zamówienia i przyjęcie zmian z serwera. Sama nie łączy się z siecią – dane dostaje od SiecOddzialow,
 // a swoje zmiany dopisuje do KolejkaSync.
 
 #include "logika/wypozyczalnia.h"
 
 #include <algorithm>
 
+#include <QDateTime>
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QMap>
@@ -173,4 +174,106 @@ bool Wypozyczalnia::zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray&
 void Wypozyczalnia::ustawNumerZSerwera(int najwyzszy)
 {
     m_numerZSerwera = std::max(m_numerZSerwera, najwyzszy);
+}
+
+// ------------------------------------------------------------------ zamówienia między oddziałami
+
+bool Wypozyczalnia::zamow(const Sprzet& sztuka, QString* idNowego, QString* blad)
+{
+    if (!m_kolejka) {
+        if (blad) *blad = "zamawianie wymaga synchronizacji z serwerem";
+        return false;
+    }
+    if (sztuka.lokalizacja() == m_oddzial) {
+        if (blad) *blad = sztuka.nazwa() + " jest już w tym oddziale";
+        return false;
+    }
+    if (!sztuka.dostepny()) {
+        if (blad) *blad = sztuka.nazwa() + ": " + stanDoWyswietlenia(sztuka.stan());
+        return false;
+    }
+    // Czas w milisekundach – unikalny bez pytania serwera
+    const QString id = QString("%1-Z-%2").arg(m_oddzial).arg(QDateTime::currentMSecsSinceEpoch());
+    const Zamowienie nowe(id, sztuka.uid(), sztuka.lokalizacja(), m_oddzial, m_cennik.oplaty().zamowienie);
+    // Sprzęt jest już na serwerze i zmienia go tylko oddział, w którym leży
+    zglosDane("zamowienie", sztuka.uid(), {{"zamowienie", nowe.wiersz()}});
+    if (idNowego) *idNowego = id;
+    return true;
+}
+
+bool Wypozyczalnia::anulujZamowienie(Zamowienie zamowienie, QString* blad)
+{
+    if (!m_kolejka || zamowienie.status() != StatusZamowienia::Nowe) {
+        if (blad) *blad = "anulować można tylko nowe zamówienie";
+        return false;
+    }
+    zamowienie.ustawStatus(StatusZamowienia::Anulowane);
+    zglosDane("zamowienie", zamowienie.uid(), {{"zamowienie", zamowienie.wiersz()}});
+    return true;
+}
+
+bool Wypozyczalnia::wyslijZamowienie(Zamowienie zamowienie, QString* blad)
+{
+    if (!m_kolejka || zamowienie.status() != StatusZamowienia::Nowe || zamowienie.zOddzialu() != m_oddzial) {
+        if (blad) *blad = "wysłać można tylko nowe zamówienie na sprzęt z tego oddziału";
+        return false;
+    }
+    if (!sprzetDoWypozyczenia(zamowienie.uid(), blad)) {   // w międzyczasie wypożyczony, uszkodzony…
+        return false;
+    }
+    if (!przeniesSprzet(zamowienie.uid(), StanSprzetu::WTransporcie, zamowienie.doOddzialu(), blad)) {
+        return false;
+    }
+    zamowienie.ustawStatus(StatusZamowienia::Wyslane);
+    zglosDane("wyslanie", zamowienie.uid(),
+              {{"sprzet", QJsonArray{KolejkaSync::wierszSprzetu(*znajdzSprzet(zamowienie.uid()))}},
+               {"zamowienie", zamowienie.wiersz()}});
+    return true;
+}
+
+bool Wypozyczalnia::przyjmijDostawe(Zamowienie zamowienie, QString* blad)
+{
+    if (!m_kolejka || zamowienie.status() != StatusZamowienia::Wyslane || zamowienie.doOddzialu() != m_oddzial) {
+        if (blad) *blad = "przyjąć można tylko wysłane zamówienie do tego oddziału";
+        return false;
+    }
+    const Sprzet* nasza = znajdzSprzet(zamowienie.uid());
+    if (!nasza) {
+        // Zmiany z serwera jeszcze nie przyszły – sprzęt z zamówienia
+        std::unique_ptr<Sprzet> zSerwera = KolejkaSync::sprzetZWiersza(zamowienie.sprzet());
+        if (!zSerwera || !m_cennik.zawiera(zSerwera->typ())) {
+            if (blad) *blad = "nieznany sprzęt " + zamowienie.uid();
+            return false;
+        }
+        m_sprzet.push_back(std::move(zSerwera));
+        if (!przeniesSprzet(zamowienie.uid(), StanSprzetu::Dostepny, m_oddzial, blad)) {
+            m_sprzet.pop_back();
+            return false;
+        }
+    } else if (nasza->lokalizacja() != m_oddzial || nasza->stan() == StanSprzetu::WTransporcie) {
+        if (!przeniesSprzet(zamowienie.uid(), StanSprzetu::Dostepny, m_oddzial, blad)) {
+            return false;
+        }
+    }   // inaczej ktoś już ręcznie zmienił stan sztuki po dostawie – zostaje, zamyka się tylko zamówienie
+
+    zamowienie.ustawStatus(StatusZamowienia::Dostarczone);
+    zglosDane("dostawa", zamowienie.uid(),
+              {{"sprzet", QJsonArray{KolejkaSync::wierszSprzetu(*znajdzSprzet(zamowienie.uid()))}},
+               {"zamowienie", zamowienie.wiersz()}});
+    return true;
+}
+
+bool Wypozyczalnia::przeniesSprzet(const QString& uid, StanSprzetu stan, const QString& lokalizacja, QString* blad)
+{
+    Sprzet* sztuka = sprzetDoZmiany(uid);
+    const StanSprzetu poprzedniStan = sztuka->stan();
+    const QString poprzedniaLokalizacja = sztuka->lokalizacja();
+    sztuka->ustawStan(stan);
+    sztuka->ustawLokalizacje(lokalizacja);
+    if (!m_repozytorium.zapiszSprzet(m_sprzet, blad)) {
+        sztuka->ustawStan(poprzedniStan);
+        sztuka->ustawLokalizacje(poprzedniaLokalizacja);
+        return false;
+    }
+    return true;
 }

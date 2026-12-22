@@ -13,7 +13,7 @@
 //   - nieznany tag = komunikat w blad; nowy sprzęt dodaje się osobno (dodajSprzet);
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
 //
-// Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej i zmiany z serwera –
+// Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej, zamówienia i zmiany z serwera –
 // wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow.
 //
 // Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
@@ -33,6 +33,7 @@
 #include "model/klient.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
+#include "model/zamowienie.h"
 
 class KolejkaSync;
 class ObceWypozyczenie;
@@ -136,6 +137,11 @@ public:
     // opisy – co się zmieniło, puste = nic. Wołać tylko przy pustej kolejce.
     bool zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray& zwroty,
                           QStringList* opisy = nullptr, QString* blad = nullptr);
+    // Zamówienia: zamawia oddział docelowy, wysyła ten, w którym sprzęt leży, dostawę przyjmuje docelowy
+    bool zamow(const Sprzet& sztuka, QString* idNowego = nullptr, QString* blad = nullptr);
+    bool anulujZamowienie(Zamowienie zamowienie, QString* blad = nullptr);
+    bool wyslijZamowienie(Zamowienie zamowienie, QString* blad = nullptr);
+    bool przyjmijDostawe(Zamowienie zamowienie, QString* blad = nullptr);
     // Najwyższy numer wypożyczenia tego oddziału na serwerze – nowe dostaną wyższy
     void ustawNumerZSerwera(int najwyzszy);
 
@@ -156,6 +162,7 @@ private:
     void zglosDane(const QString& typ, const QString& uid, QJsonObject dane);
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
+    bool przeniesSprzet(const QString& uid, StanSprzetu stan, const QString& lokalizacja, QString* blad);
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
     // Kary za sztukę oddaną teraz w podanym stanie

@@ -1,5 +1,5 @@
-// Testy współpracy oddziałów: zwrot sprzętu wypożyczonego gdzie indziej, dopłata, zmiany z serwera
-// i zabezpieczenie przed cofnięciem zwrotu przez starszą operację z kolejki.
+// Testy współpracy oddziałów: zwrot sprzętu wypożyczonego gdzie indziej, dopłata, zamówienia,
+// zmiany z serwera i zabezpieczenie przed cofnięciem zwrotu przez starszą operację z kolejki.
 // Bez sieci – „serwer” to wiersze JSON takie, jakie odsyła Supabase.
 
 #include <QtTest>
@@ -47,7 +47,7 @@ private:
         auto s = std::make_unique<Stanowisko>();
         s->repozytorium = std::make_unique<RepozytoriumPlikowe>(s->folder.path(), DANE_TESTOWE);
         QFile oplaty(s->folder.filePath("oplaty.txt"));
-        if (oplaty.open(QIODevice::WriteOnly)) oplaty.write("zwrot_w_innym_oddziale;30.00\n");
+        if (oplaty.open(QIODevice::WriteOnly)) oplaty.write("zwrot_w_innym_oddziale;30.00\nzamowienie_z_innego_oddzialu;50.00\n");
         oplaty.close();
         s->kolejka = std::make_unique<KolejkaSync>(s->folder.filePath("kolejka_sync.txt"), oddzial);
         s->w = std::make_unique<Wypozyczalnia>(*s->repozytorium, m_zegar, oddzial);
@@ -259,6 +259,60 @@ private slots:
         QString blad;
         QVERIFY2(ponownie.wczytaj(&blad), qPrintable(blad));
         QCOMPARE(ponownie.znajdzSprzet("F0000008")->stan(), StanSprzetu::WTransporcie);
+    }
+
+    // Pełna droga: Szczyrk zamawia, Zakopane wysyła, Szczyrk przyjmuje
+    void zamowienie()
+    {
+        QString blad;
+        QVERIFY(!m_zakopane->w->zamow(*m_zakopane->w->znajdzSprzet(NARTY), nullptr, &blad));   // jest na miejscu
+        QString id;
+        QVERIFY2(m_szczyrk->w->zamow(*m_zakopane->w->znajdzSprzet(NARTY), &id, &blad), qPrintable(blad));
+        QVERIFY(id.startsWith("SZCZYRK-Z-"));
+        QCOMPARE(m_szczyrk->ostatnia().typ, QString("zamowienie"));
+        QJsonObject wiersz = m_szczyrk->ostatnia().dane["zamowienie"].toObject();
+        QCOMPARE(wiersz["doplata"].toDouble(), 50.0);
+        QCOMPARE(wiersz["z_oddzialu"].toString(), QString("ZAKOPANE"));
+        const auto z = SerwerSupabase::zapytania(m_szczyrk->ostatnia(), "SZCZYRK");
+        QCOMPARE(z.size(), std::size_t(3));                       // oddziały, zamówienie, log
+        QCOMPARE(z[0].wiersze.size(), 2);
+        QCOMPARE(z[1].tabela, QString("zamowienia"));
+
+        Zamowienie zamowienie;
+        QVERIFY(!Zamowienie::zJson({}, zamowienie));
+        QVERIFY(Zamowienie::zJson(wiersz, zamowienie));
+        QVERIFY(!m_szczyrk->w->wyslijZamowienie(zamowienie));     // wysyła tylko oddział, w którym sprzęt leży
+        QVERIFY(!m_szczyrk->w->przyjmijDostawe(zamowienie));      // jeszcze nie wysłane
+
+        QVERIFY2(m_zakopane->w->wyslijZamowienie(zamowienie, &blad), qPrintable(blad));
+        QCOMPARE(m_zakopane->ostatnia().typ, QString("wyslanie"));
+        QCOMPARE(m_zakopane->w->znajdzSprzet(NARTY)->stan(), StanSprzetu::WTransporcie);
+        QVERIFY(!m_zakopane->w->sprzetDoWypozyczenia(NARTY));
+
+        wiersz = m_zakopane->ostatnia().dane["zamowienie"].toObject();
+        QCOMPARE(wiersz["status"].toString(), QString("wyslane"));
+        wiersz["sprzet"] = m_zakopane->ostatnia().dane["sprzet"].toArray().at(0);
+        QVERIFY(Zamowienie::zJson(wiersz, zamowienie));
+        QVERIFY(!m_szczyrk->w->anulujZamowienie(zamowienie));     // już jedzie
+        QVERIFY2(m_szczyrk->w->przyjmijDostawe(zamowienie, &blad), qPrintable(blad));
+        QCOMPARE(m_szczyrk->ostatnia().typ, QString("dostawa"));
+        QCOMPARE(m_szczyrk->ostatnia().dane["zamowienie"]["status"].toString(), QString("dostarczone"));
+        QVERIFY(m_szczyrk->w->sprzetDoWypozyczenia(NARTY));
+        QCOMPARE(m_szczyrk->w->znajdzSprzet(NARTY)->oddzial(), QString("ZAKOPANE"));
+    }
+
+    void zamowionySprzetZajety()
+    {
+        QVERIFY(m_szczyrk->w->zamow(*m_zakopane->w->znajdzSprzet(NARTY)));
+        Zamowienie zamowienie;
+        QVERIFY(Zamowienie::zJson(m_szczyrk->ostatnia().dane["zamowienie"].toObject(), zamowienie));
+        QVERIFY(m_zakopane->w->wypozycz(ANNA, {NARTY}, 1));
+        QString blad;
+        QVERIFY(!m_zakopane->w->wyslijZamowienie(zamowienie, &blad));
+        QVERIFY(blad.contains("wypożyczony"));
+        QVERIFY(m_zakopane->w->anulujZamowienie(zamowienie));
+        QCOMPARE(m_zakopane->ostatnia().dane["zamowienie"]["status"].toString(), QString("anulowane"));
+        QCOMPARE(m_zakopane->ostatnia().typ, QString("zamowienie"));   // typ z listy dozwolonej przez serwer
     }
 
     void numerZSerwera()

@@ -42,6 +42,7 @@ public:
         Sprzet,
         Klienci,
         Przeterminowane,
+        Oddzialy,
         Raporty,
     };
 

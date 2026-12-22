@@ -14,6 +14,7 @@
 #include "dane/serwer_supabase.h"
 #include "dane/siec_oddzialow.h"
 #include "gui/ekran_klienci.h"
+#include "gui/ekran_oddzialy.h"
 #include "gui/ekran_przeterminowane.h"
 #include "gui/ekran_raporty.h"
 #include "gui/ekran_sprzet.h"
@@ -144,6 +145,13 @@ int main(int argc, char* argv[])
     auto* ekranPrzeterminowane = new EkranPrzeterminowane(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Przeterminowane, ekranPrzeterminowane);
 
+    auto* ekranOddzialy = new EkranOddzialy(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Oddzialy, ekranOddzialy);
+    QObject::connect(ekranOddzialy, &EkranOddzialy::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranOddzialy, [&okno, ekranOddzialy](const QString& uid) {
+        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Oddzialy) ekranOddzialy->obsluzTag(uid);
+    });
+
     // Raporty przez Raport* – ekran nie wie, który to raport (polimorfizm)
     auto* ekranRaporty = new EkranRaporty(wypozyczalnia);
     ekranRaporty->dodajRaport(std::make_unique<RaportWypozyczen>());
@@ -157,6 +165,8 @@ int main(int argc, char* argv[])
     // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji, tylko gdy dane się wczytały
     if (siec && saDane) {
         ekranZwrot->ustawSiec(siec.get());
+        ekranOddzialy->ustawSiec(siec.get());
+        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranOddzialy, &EkranOddzialy::pobierz);
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), &SiecOddzialow::pobierzZmiany);
         QObject::connect(siec.get(), &SiecOddzialow::zmieniono, &okno, [=, &okno](const QStringList& opisy) {
             ekranZwrot->odswiez();
