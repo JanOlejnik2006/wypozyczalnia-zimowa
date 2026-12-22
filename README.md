@@ -40,6 +40,12 @@ Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-fai
 
 ## Historia wersji
 
+### 1.4.0 (2026-12-22)
+- taryfy godzinowa, weekendowa i tygodniowa obok dziennej; rabat za komplet (`komplety.txt`)
+- logowanie pracowników PIN-em przy starcie; przy wypożyczeniu i zwrocie zapisuje się, kto je obsłużył (przykładowe konta: `anna` 1111, `marek` 2222)
+- raport najpopularniejszego sprzętu – sztuki i typy
+- dane przykładowe pod prezentację: więcej sprzętu i klientów, gotowe wypożyczenia (zamknięte, otwarte, po terminie)
+
 ### 1.3.0 (2026-12-14)
 - synchronizacja z serwerem Supabase: każda zmiana trafia do kolejki `dane/kolejka_sync.txt` i jest wysyłana, gdy jest internet (tryb offline)
 - pasek stanu: stan serwera (online / offline / błąd) i liczba operacji w kolejce
