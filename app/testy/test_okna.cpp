@@ -1,12 +1,13 @@
-// Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko, zwrot bez skanu, opłata za uszkodzenie.
+// Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko, zwrot bez skanu, opłata za uszkodzenie,
+// długa lista klientów.
 
 #include <QtTest>
 
 #include <QCompleter>
-#include <QDoubleSpinBox>
+#include <QFile>
 #include <QInputDialog>
-#include <QLabel>
 #include <QLineEdit>
+#include <QListWidget>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
@@ -14,6 +15,8 @@
 
 #include "czytnik/czytnik_klawiatura.h"
 #include "dane/repozytorium_plikowe.h"
+#include "gui/ekran_klienci.h"
+#include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
 #include "gui/okno_sprzetu.h"
@@ -173,6 +176,41 @@ private slots:
         QCOMPARE(w->pozycja(NARTY)->kara(), 0.0);
         QCOMPARE(w->pozycja(BUTY)->kara(), 120.0);
         QCOMPARE(m_w->znajdzSprzet(BUTY)->stan(), StanSprzetu::Uszkodzony);
+    }
+
+    // Przy wielu klientach lista pokazuje początek, ale nowy klient jest na niej od razu widoczny
+    void wieluKlientow()
+    {
+        QFile plik(m_folder->filePath("klienci.txt"));
+        QVERIFY(plik.open(QIODevice::Append));
+        for (int i = 6; i <= 500; ++i) plik.write(QString("K%1;Jan;Testowy%1;600%1\n").arg(i, 6, 10, QChar('0')).toUtf8());
+        plik.close();
+        QVERIFY(m_w->wczytaj());
+
+        EkranKlienci klienci(*m_w);
+        klienci.show();
+        auto* tabela = klienci.findChild<QTableWidget*>();
+        QCOMPARE(tabela->rowCount(), 200);
+        klienci.findChild<QLineEdit*>()->setText("testowy000499");
+        QCOMPARE(tabela->rowCount(), 1);
+
+        EkranWypozyczenie wypozyczenie(*m_w);
+        wypozyczenie.show();
+        auto* wyniki = wypozyczenie.findChild<QListWidget*>();
+        QCOMPARE(wyniki->count(), 101);   // ostatni wiersz: ilu jeszcze
+        QVERIFY(!(wyniki->item(100)->flags() & Qt::ItemIsSelectable));
+        QTimer::singleShot(200, this, [] {
+            QWidget* okno = QApplication::activeModalWidget();
+            const QList<QLineEdit*> pola = okno->findChildren<QLineEdit*>();
+            QTest::keyClicks(pola[0], "Ewa");
+            QTest::keyClicks(pola[1], "Nowa");
+            QTest::keyClick(pola[1], Qt::Key_Return);
+        });
+        for (QPushButton* przycisk : wypozyczenie.findChildren<QPushButton*>()) {
+            if (przycisk->text().startsWith("Nowy klient")) przycisk->click();
+        }
+        QCOMPARE(wyniki->count(), 1);
+        QVERIFY(wyniki->currentItem() && wyniki->currentItem()->text().startsWith("Ewa Nowa"));
     }
 };
 

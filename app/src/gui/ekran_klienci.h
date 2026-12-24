@@ -1,5 +1,5 @@
 // Ekran Klienci: wyszukiwanie (nazwisko/telefon), dodawanie, poprawianie i usuwanie klienta, wypożyczenia
-// wybranego klienta i ostrzeżenie o przeterminowanych.
+// wybranego klienta i ostrzeżenie o przeterminowanych. Pokazuje pierwszych MAKS_WIERSZY, resztę znajduje wyszukiwanie.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -34,10 +34,13 @@ private:
     void poprawKlienta();
     void usunKlienta();
 
+    static constexpr int MAKS_WIERSZY = 200;
+
     Wypozyczalnia& m_wypozyczalnia;
 
     QLineEdit* m_szukaj = nullptr;
     QTableWidget* m_klienci = nullptr;
+    QLabel* m_wiecej = nullptr;   // ilu klientów nie widać na liście
     QLabel* m_wybrany = nullptr;
     QPushButton* m_popraw = nullptr;
     QPushButton* m_usun = nullptr;

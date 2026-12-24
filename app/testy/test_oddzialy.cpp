@@ -1,17 +1,22 @@
 // Testy współpracy oddziałów: zwrot sprzętu wypożyczonego gdzie indziej, dopłata, zamówienia,
 // zmiany z serwera i zabezpieczenie przed cofnięciem zwrotu przez starszą operację z kolejki.
-// Bez sieci – „serwer” to wiersze JSON takie, jakie odsyła Supabase.
+// Bez internetu – „serwer” to wiersze JSON takie, jakie odsyła Supabase, a długie listy oddaje udawany serwer HTTP.
 
 #include <QtTest>
 
 #include <QDir>
 #include <QFile>
 #include <QJsonArray>
+#include <QJsonDocument>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
+#include <QUrlQuery>
 
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium_plikowe.h"
 #include "dane/serwer_supabase.h"
+#include "dane/siec_oddzialow.h"
 #include "logika/obce_wypozyczenie.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -21,6 +26,36 @@ namespace {
 const QString NARTY = "6CB3DC42";
 const QString BUTY = "A214986A";
 const QString ANNA = "K000001";
+
+// Udawany PostgREST: tabela „sprzet” z pamięci, pozostałe puste. Jak Supabase oddaje najwyżej 1000 wierszy naraz.
+class UdawanySerwer : public QTcpServer {
+public:
+    QJsonArray sprzet;
+    QStringList sciezki;   // o co pytano
+
+    UdawanySerwer()
+    {
+        listen(QHostAddress::LocalHost);
+        connect(this, &QTcpServer::newConnection, this, [this] {
+            QTcpSocket* gniazdo = nextPendingConnection();
+            connect(gniazdo, &QTcpSocket::readyRead, gniazdo, [this, gniazdo] {
+                const QUrl adres(QString::fromLatin1(gniazdo->readAll().split(' ').value(1)));
+                sciezki << adres.path().section('/', -1) + "?" + adres.query();
+                QJsonArray wiersze;
+                if (adres.path().endsWith("/sprzet")) {
+                    const QUrlQuery pytanie(adres);
+                    const int od = pytanie.queryItemValue("offset").toInt();
+                    const int ile = pytanie.hasQueryItem("limit") ? pytanie.queryItemValue("limit").toInt() : 1000;
+                    for (int i = od; i < sprzet.size() && i < od + std::min(ile, 1000); ++i) wiersze.append(sprzet[i]);
+                }
+                const QByteArray tresc = QJsonDocument(wiersze).toJson(QJsonDocument::Compact);
+                gniazdo->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
+                               + QByteArray::number(tresc.size()) + "\r\n\r\n" + tresc);
+                gniazdo->disconnectFromHost();
+            });
+        });
+    }
+};
 
 }  // namespace
 
@@ -379,6 +414,43 @@ private slots:
         QCOMPARE(m_szczyrk->w->sprzet().size(), std::size_t(1));
         QCOMPARE(m_szczyrk->w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 170"));
         QCOMPARE(m_szczyrk->ostatnia().dane["sprzet"].toArray().at(0)["nazwa"].toString(), QString("Narty allmountain 170"));
+    }
+
+    // Supabase oddaje najwyżej 1000 wierszy naraz – większa wypożyczalnia nie może gubić reszty
+    void dlugieListyZSerwera()
+    {
+        UdawanySerwer serwer;
+        QJsonObject wiersz = KolejkaSync::wierszSprzetu(*m_zakopane->w->znajdzSprzet("D0AC75E7"));
+        for (int i = 0; i < 2300; ++i) {
+            wiersz["uid"] = QString("F%1").arg(i, 7, 16, QChar('0')).toUpper();
+            wiersz["lokalizacja"] = i < 2000 ? "SZCZYRK" : "KARPACZ";   // pełne części: 1000, 1000, 300
+            serwer.sprzet.append(wiersz);
+        }
+        SiecOddzialow siec(QString("http://127.0.0.1:%1").arg(serwer.serverPort()), "klucz", *m_zakopane->w, *m_zakopane->kolejka);
+
+        QSet<QString> dostepne;
+        bool koniec = false;
+        siec.pobierzDostepne(this, [&](std::vector<std::unique_ptr<Sprzet>> sprzet, const QString& blad) {
+            for (const std::unique_ptr<Sprzet>& sztuka : sprzet) dostepne.insert(sztuka->uid());
+            koniec = blad.isEmpty();
+        });
+        QTRY_VERIFY(koniec);
+        QCOMPARE(dostepne.size(), 2300);
+
+        // Zmiany: bez otwartych wypożyczeń nie ma o co pytać w zwrotach, a sprzęt przychodzi cały
+        serwer.sciezki.clear();
+        QSignalSpy zmieniono(&siec, &SiecOddzialow::zmieniono);
+        siec.pobierzZmiany();
+        QTRY_COMPARE(zmieniono.size(), 1);
+        QCOMPARE(m_zakopane->w->sprzet().size(), std::size_t(11 + 2300));
+        QVERIFY(serwer.sciezki.filter("pozycje_wypozyczenia").isEmpty());
+
+        QVERIFY(m_zakopane->w->wypozycz(ANNA, {NARTY}, 2));
+        m_zakopane->wyczyscKolejke();
+        serwer.sciezki.clear();
+        siec.pobierzZmiany();
+        QTRY_VERIFY(!serwer.sciezki.filter("wypozyczenia?select=id&").isEmpty());
+        QVERIFY(serwer.sciezki.first().contains("wypozyczenie_id=gte." + m_zakopane->w->otwarte().front()->id()));
     }
 };
 

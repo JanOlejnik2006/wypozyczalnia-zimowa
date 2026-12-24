@@ -1,6 +1,7 @@
 #include "gui/ekran_klienci.h"
 
 #include <QGroupBox>
+#include <QHash>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
@@ -50,6 +51,7 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     gora->addWidget(nowy);
 
     m_klienci = nowaTabela({"ID", "Imię", "Nazwisko", "Telefon", "Otwarte wypożyczenia", "Uwagi"}, KolUwagi);
+    m_wiecej = new QLabel;
 
     // --- Wybrany klient ---
     auto* grupa = new QGroupBox("Wypożyczenia klienta");
@@ -71,6 +73,7 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     auto* uklad = new QVBoxLayout(this);
     uklad->addLayout(gora);
     uklad->addWidget(m_klienci, 3);
+    uklad->addWidget(m_wiecej);
     uklad->addWidget(grupa, 2);
 
     connect(m_szukaj, &QLineEdit::textChanged, this, &EkranKlienci::odswiez);
@@ -90,23 +93,25 @@ void EkranKlienci::odswiez()
 {
     const QString poprzedni = zaznaczonyId();
 
+    QHash<QString, int> otwarte;   // ID klienta → ile ma otwartych wypożyczeń
+    for (const Wypozyczenie* w : m_wypozyczalnia.otwarte()) ++otwarte[w->idKlienta()];
+    const QSet<QString> spoznieni = m_wypozyczalnia.spoznieni();
+    const std::vector<const Klient*> znalezieni = m_wypozyczalnia.szukajKlientow(m_szukaj->text());
+
     m_klienci->blockSignals(true);
     m_klienci->setRowCount(0);
-    for (const Klient* klient : m_wypozyczalnia.szukajKlientow(m_szukaj->text())) {
-        int otwarte = 0;
-        for (const Wypozyczenie* w : m_wypozyczalnia.otwarte()) {
-            if (w->idKlienta() == klient->id()) ++otwarte;
-        }
-
+    for (const Klient* klient : znalezieni) {
+        if (m_klienci->rowCount() == MAKS_WIERSZY) break;
         const int wiersz = m_klienci->rowCount();
         m_klienci->insertRow(wiersz);
         m_klienci->setItem(wiersz, KolId, new QTableWidgetItem(klient->id()));
         m_klienci->setItem(wiersz, KolImie, new QTableWidgetItem(klient->imie()));
         m_klienci->setItem(wiersz, KolNazwisko, new QTableWidgetItem(klient->nazwisko()));
         m_klienci->setItem(wiersz, KolTelefon, new QTableWidgetItem(klient->telefon()));
-        m_klienci->setItem(wiersz, KolOtwarte, new QTableWidgetItem(otwarte ? QString::number(otwarte) : QString()));
+        const int ile = otwarte.value(klient->id());
+        m_klienci->setItem(wiersz, KolOtwarte, new QTableWidgetItem(ile ? QString::number(ile) : QString()));
         auto* uwagi = new QTableWidgetItem(klient->konto().isEmpty() ? QString() : "konto na stronie");
-        if (m_wypozyczalnia.maPrzeterminowane(klient->id())) {
+        if (spoznieni.contains(klient->id())) {
             uwagi->setText("⚠ przeterminowane wypożyczenie" + (uwagi->text().isEmpty() ? QString() : ", " + uwagi->text()));
             uwagi->setForeground(QColor(KOLOR_UWAGA));
         }
@@ -115,6 +120,8 @@ void EkranKlienci::odswiez()
         if (klient->id() == poprzedni) m_klienci->selectRow(wiersz);
     }
     m_klienci->blockSignals(false);
+    m_wiecej->setText(QString("Pokazano %1 z %2. Wpisz nazwisko albo telefon.").arg(MAKS_WIERSZY).arg(znalezieni.size()));
+    m_wiecej->setVisible(znalezieni.size() > MAKS_WIERSZY);
     pokazWypozyczenia();
 }
 
@@ -187,8 +194,9 @@ void EkranKlienci::dodajKlienta()
         return;
     }
 
+    // Nowy jest na końcu listy, więc przy wielu klientach byłoby go nie widać
     m_szukaj->blockSignals(true);
-    m_szukaj->clear();
+    m_szukaj->setText(m_wypozyczalnia.znajdzKlienta(okno.idKlienta())->pelneNazwisko());
     m_szukaj->blockSignals(false);
     odswiez();
     for (int wiersz = 0; wiersz < m_klienci->rowCount(); ++wiersz) {

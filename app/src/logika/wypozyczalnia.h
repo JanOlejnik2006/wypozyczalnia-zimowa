@@ -25,6 +25,7 @@
 
 #include <QDate>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -115,6 +116,7 @@ public:
     bool dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
                       QString* idNowego = nullptr, QString* blad = nullptr);
     bool maPrzeterminowane(const QString& idKlienta) const;  // do ostrzeżenia przy wypożyczeniu
+    QSet<QString> spoznieni() const;   // to samo dla całej listy klientów naraz: ID z przeterminowanym wypożyczeniem
     bool zmienKlienta(const QString& id, const QString& imie, const QString& nazwisko, const QString& telefon,
                       QString* blad = nullptr);
     // Na prośbę klienta; nullptr + blad, gdy ma niezwrócony sprzęt albo rozliczenia trzeba jeszcze trzymać

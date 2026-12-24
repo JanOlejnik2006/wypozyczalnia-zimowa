@@ -28,6 +28,7 @@ const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_UWAGA = "#bc4c00";
 const char* KOLOR_SZARY = "#57606a";
 constexpr int MAKS_DNI = 60;
+constexpr int MAKS_KLIENTOW = 100;   // na liście wyników; resztę znajduje wyszukiwanie
 
 QString zl(double kwota)
 {
@@ -195,12 +196,21 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
 
 void EkranWypozyczenie::szukajKlientow()
 {
+    const QSet<QString> spoznieni = m_wypozyczalnia.spoznieni();
+    const std::vector<const Klient*> znalezieni = m_wypozyczalnia.szukajKlientow(m_szukaj->text());
+
     m_wynikiKlientow->blockSignals(true);
     m_wynikiKlientow->clear();
-    for (const Klient* klient : m_wypozyczalnia.szukajKlientow(m_szukaj->text())) {
+    for (const Klient* klient : znalezieni) {
+        if (m_wynikiKlientow->count() == MAKS_KLIENTOW) {
+            auto* reszta = new QListWidgetItem(QString("… i %1 innych, wpisz więcej liter").arg(znalezieni.size() - MAKS_KLIENTOW),
+                                               m_wynikiKlientow);
+            reszta->setFlags(Qt::NoItemFlags);   // nie do wybrania
+            break;
+        }
         QString opis = klient->pelneNazwisko();
         if (!klient->telefon().isEmpty()) opis += "  ·  " + klient->telefon();
-        if (m_wypozyczalnia.maPrzeterminowane(klient->id())) opis += "  ⚠";
+        if (spoznieni.contains(klient->id())) opis += "  ⚠";
         auto* pozycja = new QListWidgetItem(opis, m_wynikiKlientow);
         pozycja->setData(Qt::UserRole, klient->id());
         if (klient->id() == m_idKlienta) m_wynikiKlientow->setCurrentItem(pozycja);
@@ -239,7 +249,7 @@ void EkranWypozyczenie::pokazKlienta(const QString& id)
 {
     m_idKlienta = id;
     m_szukaj->blockSignals(true);
-    m_szukaj->clear();
+    m_szukaj->setText(m_wypozyczalnia.znajdzKlienta(id)->pelneNazwisko());   // żeby był widoczny na liście
     m_szukaj->blockSignals(false);
     szukajKlientow();
     wybierzKlienta();

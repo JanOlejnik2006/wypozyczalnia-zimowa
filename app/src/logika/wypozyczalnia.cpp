@@ -9,7 +9,6 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QRegularExpression>
-#include <QSet>
 
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
@@ -674,6 +673,15 @@ bool Wypozyczalnia::maPrzeterminowane(const QString& idKlienta) const
         }
     }
     return false;
+}
+
+QSet<QString> Wypozyczalnia::spoznieni() const
+{
+    QSet<QString> wynik;
+    for (const Wypozyczenie* w : przeterminowane()) {
+        wynik.insert(w->idKlienta());
+    }
+    return wynik;
 }
 
 std::vector<const Wypozyczenie*> Wypozyczalnia::przeterminowane() const
