@@ -43,6 +43,10 @@ Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem ht
 
 ## Historia wersji
 
+### 1.5.1 (2026-12-24) – hotfix
+- uszkodzony plik z danymi: aplikacja pokazuje plik i linię do poprawienia i się zamyka; wcześniej otwierała się z pustymi listami, a dodanie klienta kasowało pozostałych
+- nazwa z samego średnika i brak oddziału w `config.txt` nie psują już plików z danymi
+
 ### 1.5.0 (2026-12-22)
 - zwrot sprzętu wypożyczonego w innym oddziale: wypożyczenie z serwera, kary i dopłata liczone od razu (`oplaty.txt`)
 - zakładka „Inne oddziały”: dostępny sprzęt w innych oddziałach, zamawianie, wysyłka i przyjęcie dostawy

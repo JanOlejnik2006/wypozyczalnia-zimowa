@@ -77,7 +77,7 @@ public:
 
     static constexpr int MAKS_GODZIN = 24;   // dłużej – na dni
 
-    // Wczytuje wszystko z repozytorium
+    // Wczytuje wszystko z repozytorium; dopóki się nie uda, niczego nie da się dodać ani zapisać
     bool wczytaj(QString* blad = nullptr);
 
     // Kolejka operacji do wysłania na serwer; nullptr = bez synchronizacji (np. w testach)
@@ -155,6 +155,7 @@ private:
     const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej
     // Ceny sztuk za okres liczony od podanego dnia, z rabatami za komplety
     Wycena policz(const QStringList& uidy, const QDate& od, int ile, const StrategiaCeny& strategia) const;
+    bool moznaDodawac(QString* blad) const;   // false, gdy dane nie zostały wczytane
     bool zapiszWszystko(QString* blad);
     // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
     void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
@@ -174,6 +175,7 @@ private:
     const Zegar& m_zegar;
     QString m_oddzial;
     QString m_pracownik;
+    bool m_wczytane = false;
 
     std::vector<std::unique_ptr<Sprzet>> m_sprzet;
     std::vector<Klient> m_klienci;
