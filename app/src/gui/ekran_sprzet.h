@@ -25,6 +25,7 @@ public:
     explicit EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic = nullptr);
 
     void obsluzTag(const QString& uid);
+    void odswiez();
 
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna
@@ -33,7 +34,6 @@ protected:
     void showEvent(QShowEvent* zdarzenie) override;
 
 private:
-    void odswiez();
     void zaznacz(const QString& uid);
     QString zaznaczonyUid() const;
     void zmienStan();

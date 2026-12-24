@@ -60,7 +60,7 @@ target_link_libraries(podglad_czytnika PRIVATE ${QT_BIBLIOTEKI})
 # testy/dane/ – stałe, małe dane testów; dane_przykladowe/ można zmieniać bez psucia testów.
 # ---------------------------------------------------------------------------
 enable_testing()
-set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync)
+set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync test_oddzialy)
 foreach(test ${TESTY})
     add_executable(${test} testy/${test}.cpp)
     target_link_libraries(${test} PRIVATE rdzen Qt6::Test)
@@ -85,3 +85,8 @@ endforeach()
 # Programy uruchamiane z folderu app/ – tam leżą config.txt, dane i raporty
 set_property(TARGET ${CELE}
     PROPERTY VS_DEBUGGER_WORKING_DIRECTORY "${CMAKE_CURRENT_SOURCE_DIR}")
+
+# ---------------------------------------------------------------------------
+# Strona WWW z dostępnością sprzętu (folder www/) – osobny program, korzysta z biblioteki rdzen
+# ---------------------------------------------------------------------------
+add_subdirectory("${CMAKE_CURRENT_SOURCE_DIR}/../www" www)

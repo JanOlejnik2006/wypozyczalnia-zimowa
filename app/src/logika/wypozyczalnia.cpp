@@ -7,6 +7,7 @@
 
 #include <QDateTime>
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QRegularExpression>
 #include <QSet>
 
@@ -215,6 +216,10 @@ bool Wypozyczalnia::zmienStan(const QString& uid, StanSprzetu stan, QString* bla
     }
     if (sztuka->stan() == stan) {
         return true;
+    }
+    if (sztuka->lokalizacja() != m_oddzial) {
+        if (blad) *blad = sztuka->nazwa() + " jest w oddziale " + sztuka->lokalizacja() + " – stan zmienia tamten oddział";
+        return false;
     }
     // Stan „wypożyczony” ustawia tylko wypożyczenie i zwrot – inaczej pliki przestałyby się zgadzać
     if (stan == StanSprzetu::Wypozyczony) {
@@ -445,7 +450,7 @@ QString Wypozyczalnia::noweIdWypozyczenia() const
 {
     // "<ODDZIAL>-000123": największy numer tego oddziału + 1
     const QRegularExpression wzor("^" + QRegularExpression::escape(m_oddzial) + "-(\\d+)$");
-    int najwiekszy = 0;
+    int najwiekszy = m_numerZSerwera;
     for (const Wypozyczenie& w : m_wypozyczenia) {
         const QRegularExpressionMatch dopasowanie = wzor.match(w.id());
         if (dopasowanie.hasMatch()) {
@@ -538,6 +543,27 @@ bool Wypozyczalnia::zglosZgubienie(const QString& uid, WynikZwrotu* wynik, QStri
     return zakonczSztuke(uid, StanSprzetu::Zgubiony, wynik, blad);
 }
 
+Wypozyczalnia::WynikZwrotu Wypozyczalnia::policzKary(const Wypozyczenie& w, const Sprzet& sztuka,
+                                                     StanSprzetu nowyStan) const
+{
+    // Kary przez StrategiaCeny& (polimorfizm)
+    const StrategiaCeny& taryfa = strategia(w.taryfa());
+    const QDateTime teraz = m_zegar.teraz();
+    WynikZwrotu wy;
+    wy.idWypozyczenia = w.id();
+    wy.dniSpoznienia = w.dniSpoznienia(teraz.date());
+    wy.godzinySpoznienia = w.godzinySpoznienia(teraz);
+    wy.karaSpoznienie = taryfa.karaZaSpoznienie(sztuka, wy.dniSpoznienia)
+                        + taryfa.doplataZaGodziny(sztuka, wy.godzinySpoznienia);
+    if (nowyStan == StanSprzetu::Zgubiony) {
+        wy.karaUszkodzenie = taryfa.karaZaZgubienie(sztuka);
+    } else if (nowyStan == StanSprzetu::Uszkodzony) {
+        wy.karaUszkodzenie = taryfa.karaZaUszkodzenie(sztuka);
+    }
+    wy.kara = wy.karaSpoznienie + wy.karaUszkodzenie;
+    return wy;
+}
+
 bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad)
 {
     const QString u = uid.trimmed().toUpper();
@@ -552,22 +578,8 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
         return false;
     }
 
-    // Kary przez StrategiaCeny& (polimorfizm)
-    const StrategiaCeny& taryfa = strategia(w->taryfa());
-    const QDateTime teraz = m_zegar.teraz();
-    const QDate dzis = teraz.date();
-    WynikZwrotu wy;
-    wy.idWypozyczenia = w->id();
-    wy.dniSpoznienia = w->dniSpoznienia(dzis);
-    wy.godzinySpoznienia = w->godzinySpoznienia(teraz);
-    wy.karaSpoznienie = taryfa.karaZaSpoznienie(*sztuka, wy.dniSpoznienia)
-                        + taryfa.doplataZaGodziny(*sztuka, wy.godzinySpoznienia);
-    if (nowyStan == StanSprzetu::Zgubiony) {
-        wy.karaUszkodzenie = taryfa.karaZaZgubienie(*sztuka);
-    } else if (nowyStan == StanSprzetu::Uszkodzony) {
-        wy.karaUszkodzenie = taryfa.karaZaUszkodzenie(*sztuka);
-    }
-    wy.kara = wy.karaSpoznienie + wy.karaUszkodzenie;
+    const QDate dzis = m_zegar.dzis();
+    WynikZwrotu wy = policzKary(*w, *sztuka, nowyStan);
 
     const Wypozyczenie poprzednie = *w;
     const StanSprzetu poprzedniStan = sztuka->stan();
@@ -662,31 +674,43 @@ void Wypozyczalnia::zglos(const QString& typ, const QString& uid, const QStringL
     if (!m_kolejka) {
         return;
     }
+    auto wiersze = [this](const QStringList& uidy) {
+        QJsonArray wynik;
+        for (const QString& u : uidy) {
+            if (const Sprzet* s = znajdzSprzet(u)) wynik.append(KolejkaSync::wierszSprzetu(*s));
+        }
+        return wynik;
+    };
     QJsonObject dane;
-    // Z wypożyczeniem idą wszystkie jego sztuki – pozycja nieznanej serwerowi sztuki byłaby odrzucona
-    QStringList uidy = uidySprzetu;
-    if (wypozyczenie) {
-        for (const Wypozyczenie::Pozycja& p : wypozyczenie->pozycje()) {
-            if (!uidy.contains(p.uid())) uidy.append(p.uid());
-        }
-    }
-    QJsonArray sprzet;
-    for (const QString& u : uidy) {
-        if (const Sprzet* s = znajdzSprzet(u)) sprzet.append(KolejkaSync::wierszSprzetu(*s));
-    }
-    if (!sprzet.isEmpty()) {
-        dane["sprzet"] = sprzet;
+    if (!uidySprzetu.isEmpty()) {
+        dane["sprzet"] = wiersze(uidySprzetu);
     }
     if (wypozyczenie) {
-        dane["wypozyczenie"] = KolejkaSync::wierszWypozyczenia(*wypozyczenie, znajdzKlienta(wypozyczenie->idKlienta()));
+        // Pozostałe sztuki i wcześniejsze zwroty tylko na wypadek, gdyby serwer ich nie znał
+        // (np. dane przykładowe) – ich stan mógł zmienić inny oddział
+        QStringList powiazane;
         QJsonArray pozycje;
+        QJsonArray wczesniejsze;
         for (const Wypozyczenie::Pozycja& p : wypozyczenie->pozycje()) {
-            pozycje.append(KolejkaSync::wierszPozycji(*wypozyczenie, p.uid(), m_oddzial));
+            const bool zmieniana = uidySprzetu.contains(p.uid());
+            if (!zmieniana) powiazane.append(p.uid());
+            (p.zwrocona() && !zmieniana ? wczesniejsze : pozycje)
+                .append(KolejkaSync::wierszPozycji(*wypozyczenie, p.uid(), m_oddzial));
         }
+        dane["wypozyczenie"] = KolejkaSync::wierszWypozyczenia(*wypozyczenie, znajdzKlienta(wypozyczenie->idKlienta()));
         dane["pozycje"] = pozycje;
+        if (!powiazane.isEmpty()) dane["sprzet_powiazany"] = wiersze(powiazane);
+        if (!wczesniejsze.isEmpty()) dane["pozycje_wczesniejsze"] = wczesniejsze;
         dane["taryfa"] = wypozyczenie->taryfa();   // tylko w logu operacji – tabela na serwerze nie ma tej kolumny
     }
+    zglosDane(typ, uid, dane);
+}
 
+void Wypozyczalnia::zglosDane(const QString& typ, const QString& uid, QJsonObject dane)
+{
+    if (!m_kolejka) {
+        return;
+    }
     if (!m_pracownik.isEmpty()) {
         dane["pracownik"] = m_pracownik;   // też tylko w logu operacji
     }

@@ -179,6 +179,25 @@ QJsonObject KolejkaSync::wierszSprzetu(const Sprzet& sprzet)
     };
 }
 
+std::unique_ptr<Sprzet> KolejkaSync::sprzetZWiersza(const QJsonObject& wiersz)
+{
+    QStringList cechy;
+    const QJsonObject cechyWiersza = wiersz["cechy"].toObject();
+    for (auto c = cechyWiersza.begin(); c != cechyWiersza.end(); ++c) {
+        cechy << c.key() + "=" + c.value().toVariant().toString();
+    }
+    StanSprzetu stan = StanSprzetu::Dostepny;
+    std::unique_ptr<Sprzet> sztuka = Sprzet::utworz(wiersz["typ"].toString(), wiersz["uid"].toString(),
+                                                    wiersz["nazwa"].toString());
+    if (!sztuka || !sztuka->ustawCechy(cechy.join(',')) || !stanZTekstu(wiersz["stan"].toString(), stan)) {
+        return nullptr;
+    }
+    sztuka->ustawStan(stan);
+    sztuka->ustawOddzial(wiersz["oddzial_macierzysty"].toString());
+    sztuka->ustawLokalizacje(wiersz["lokalizacja"].toString());
+    return sztuka;
+}
+
 QJsonObject KolejkaSync::wierszWypozyczenia(const Wypozyczenie& wypozyczenie, const Klient* klient)
 {
     // Na godziny z godziną i strefą czasową – serwer wymaga data_do późniejszej niż data_od

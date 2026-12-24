@@ -22,6 +22,7 @@ const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
 const char* PLIK_POZYCJI = "pozycje.txt";
 const char* PLIK_CENNIKA = "cennik.txt";
 const char* PLIK_KOMPLETOW = "komplety.txt";
+const char* PLIK_OPLAT = "oplaty.txt";
 
 }  // namespace
 
@@ -30,7 +31,7 @@ RepozytoriumPlikowe::RepozytoriumPlikowe(const QString& folderDanych, const QStr
 {
 }
 
-bool RepozytoriumPlikowe::przygotuj(QString* blad)
+bool RepozytoriumPlikowe::przygotuj(QString* blad, const QString& oddzial)
 {
     QDir dane(m_folderDanych);
     if (!dane.exists() && !QDir().mkpath(m_folderDanych)) {
@@ -43,9 +44,10 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad)
         noweDane = noweDane && !QFile::exists(sciezka(nazwa));
     }
     // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
-    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, "pracownicy.txt", PLIK_SPRZETU, PLIK_KLIENTOW};
-    if (noweDane) {
-        pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, "pracownicy.txt", PLIK_KLIENTOW};
+    if (przykladDlaOddzialu(oddzial)) {
+        pliki << PLIK_SPRZETU;
+        if (noweDane) pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
     }
     for (const QString& nazwa : pliki) {
         if (!QFile::exists(sciezka(nazwa)) && !kopiujPrzyklad(nazwa, blad)) {
@@ -53,6 +55,15 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad)
         }
     }
     return true;
+}
+
+bool RepozytoriumPlikowe::przykladDlaOddzialu(const QString& oddzial) const
+{
+    QFile wzor(QDir(m_folderPrzykladowy).filePath(PLIK_SPRZETU));
+    if (oddzial.isEmpty() || !wzor.open(QIODevice::ReadOnly)) {
+        return true;
+    }
+    return QString::fromUtf8(wzor.readAll()).contains(";" + oddzial.trimmed().toUpper() + ";");
 }
 
 bool RepozytoriumPlikowe::kopiujPrzyklad(const QString& plik, QString* blad) const
@@ -140,10 +151,38 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
         if (blad) *blad = "brak cennika – plik " + sciezka(PLIK_CENNIKA) + " jest pusty albo go nie ma";
         return false;
     }
-    if (!wczytajKomplety(cennik, blad)) {
+    if (!wczytajKomplety(cennik, blad) || !wczytajOplaty(cennik, blad)) {
         return false;
     }
     wynik = cennik;
+    return true;
+}
+
+bool RepozytoriumPlikowe::wczytajOplaty(Cennik& cennik, QString* blad) const
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_OPLAT, {2}, rekordy, blad)) {
+        return false;
+    }
+    Cennik::Oplaty oplaty;
+    for (const Rekord& rekord : rekordy) {
+        double kwotaOplaty = 0.0;
+        QString problem;
+        if (!liczba(rekord.pola[1], kwotaOplaty)) {
+            problem = "niepoprawna kwota „" + rekord.pola[1] + "”";
+        } else if (rekord.pola[0] == "zwrot_w_innym_oddziale") {
+            oplaty.zwrotWInnymOddziale = kwotaOplaty;
+        } else if (rekord.pola[0] == "zamowienie_z_innego_oddzialu") {
+            oplaty.zamowienie = kwotaOplaty;
+        } else {
+            problem = "nieznana opłata „" + rekord.pola[0] + "”";
+        }
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_OPLAT, rekord, problem);
+            return false;
+        }
+    }
+    cennik.ustawOplaty(oplaty);
     return true;
 }
 

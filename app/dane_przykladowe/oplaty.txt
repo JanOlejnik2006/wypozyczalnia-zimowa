@@ -1,0 +1,3 @@
+# nazwa;kwota (za sztukę)
+zwrot_w_innym_oddziale;30.00
+zamowienie_z_innego_oddzialu;50.00

@@ -15,6 +15,7 @@
 #include "dane/repozytorium_plikowe.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
+#include "model/rodzaje_sprzetu.h"
 #include "raporty/raporty.h"
 
 namespace {
@@ -325,6 +326,29 @@ private slots:
         QCOMPARE(w->pracownik(), QString("anna"));
         QCOMPARE(w->pozycja(NARTY)->pracownikZwrotu(), QString("marek"));
         QVERIFY(w->pozycja(BUTY)->pracownikZwrotu().isEmpty());
+    }
+
+    void raportStanuMagazynu()
+    {
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1));
+        auto obce = std::make_unique<Narty>("AABBCCDD", "Narty z daleka 160");
+        QVERIFY(obce->ustawCechy("dlugosc=160,din=6"));
+        obce->ustawOddzial("ZAKOPANE");
+        obce->ustawLokalizacje("SZCZYRK");
+        QVERIFY(m_w->dodajSprzet(std::move(obce)));
+
+        const RaportStanuMagazynu raport;
+        QCOMPARE(raport.naglowki().size(), 8);
+        const std::vector<Raport::Wiersz> wiersze = raport.wiersze(*m_w);
+        QCOMPARE(wiersze.size(), std::size_t(6));                 // 5 typów i RAZEM
+        // typ, dostępny, wypożyczony, w transporcie, w serwisie, uszkodzony, zgubiony, razem
+        QCOMPARE(wiersze[1].komorki(), QStringList({"kask", "1", "0", "0", "1", "0", "0", "2"}));
+        QCOMPARE(wiersze[3].komorki(), QStringList({"narty", "1", "1", "0", "0", "0", "0", "2"}));   // bez tych ze Szczyrku
+        QCOMPARE(wiersze.back().komorki(), QStringList({"RAZEM", "9", "1", "0", "1", "0", "0", "11"}));
+
+        const QString podsumowanie = raport.podsumowanie(*m_w).join('\n');
+        QVERIFY(podsumowanie.contains("do wypożyczenia: 9"));
+        QVERIFY(podsumowanie.contains("Narty z daleka 160 (AABBCCDD) – SZCZYRK"));
     }
 
     void raportPopularnosci()

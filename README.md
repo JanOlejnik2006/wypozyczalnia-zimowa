@@ -15,6 +15,7 @@ Budowanie i testy odpalają się same na GitHubie na Linuksie, Windowsie i macOS
 | `app/` | aplikacja (C++17, Qt 6) |
 | `czytnik/` | czytnik NFC: program na ESP32-C6 i obudowa |
 | `db/` | baza na serwerze (Supabase) – dodatek |
+| `www/` | strona z dostępnością sprzętu (serwer w C++) – dodatek |
 
 ## Budowanie
 
@@ -38,7 +39,16 @@ cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=C:/Qt/6.x.x/mingw_64; cmake --b
 
 Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-failure`
 
+Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem http://localhost:8080
+
 ## Historia wersji
+
+### 1.5.0 (2026-12-22)
+- zwrot sprzętu wypożyczonego w innym oddziale: wypożyczenie z serwera, kary i dopłata liczone od razu (`oplaty.txt`)
+- zakładka „Inne oddziały”: dostępny sprzęt w innych oddziałach, zamawianie, wysyłka i przyjęcie dostawy
+- zmiany zrobione w innych oddziałach pobierają się z serwera; nowy oddział sam pobiera swój sprzęt
+- raport stanu magazynu
+- strona WWW z dostępnością sprzętu, serwer w C++ (`www/`)
 
 ### 1.4.0 (2026-12-22)
 - taryfy godzinowa, weekendowa i tygodniowa obok dziennej; rabat za komplet (`komplety.txt`)

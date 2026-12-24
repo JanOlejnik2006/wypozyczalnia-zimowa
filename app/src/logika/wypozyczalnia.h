@@ -13,6 +13,9 @@
 //   - nieznany tag = komunikat w blad; nowy sprzęt dodaje się osobno (dodajSprzet);
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
 //
+// Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej, zamówienia i zmiany z serwera –
+// wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow.
+//
 // Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
 //
 // Metody zmieniające dane: true = udało się i zapisano; false = nic nie zmieniono, opis w blad.
@@ -30,8 +33,12 @@
 #include "model/klient.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
+#include "model/zamowienie.h"
 
 class KolejkaSync;
+class ObceWypozyczenie;
+class QJsonArray;
+class QJsonObject;
 class Repozytorium;
 class StrategiaCeny;
 class Zegar;
@@ -55,7 +62,8 @@ public:
         int godzinySpoznienia = 0;      // tylko taryfa godzinowa, w dniu zwrotu
         double karaSpoznienie = 0.0;    // za dni albo za przekroczone godziny
         double karaUszkodzenie = 0.0;   // albo za zgubienie
-        double kara = 0.0;              // suma kar tej sztuki
+        double doplataOddzial = 0.0;    // za zwrot w innym oddziale niż wypożyczenie
+        double kara = 0.0;              // suma kar i dopłat tej sztuki
         bool wszystkoZwrocone = false;  // to była ostatnia sztuka – wypożyczenie zamknięte
         double rozliczenie = 0.0;       // gdy wszystkoZwrocone: kaucja − suma kar
                                         // (> 0 zwrot dla klienta, < 0 dopłata klienta)
@@ -119,6 +127,24 @@ public:
     bool zglosZgubienie(const QString& uid,
                         WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
 
+    // --- Inne oddziały ---
+    // Ile klient zapłaci za zwrot tej sztuki tutaj (kary i dopłata); niczego nie zmienia
+    WynikZwrotu kosztZwrotuObcego(const ObceWypozyczenie& obce, const QString& uid, bool uszkodzony) const;
+    // Zwrot sprzętu wypożyczonego w innym oddziale: sztuka zostaje u nas, operacja idzie na serwer
+    bool zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool uszkodzony,
+                   WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+    // Zmiany zrobione przez inne oddziały (wiersze tabel sprzet i pozycje_wypozyczenia z serwera);
+    // opisy – co się zmieniło, puste = nic. Wołać tylko przy pustej kolejce.
+    bool zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray& zwroty,
+                          QStringList* opisy = nullptr, QString* blad = nullptr);
+    // Zamówienia: zamawia oddział docelowy, wysyła ten, w którym sprzęt leży, dostawę przyjmuje docelowy
+    bool zamow(const Sprzet& sztuka, QString* idNowego = nullptr, QString* blad = nullptr);
+    bool anulujZamowienie(Zamowienie zamowienie, QString* blad = nullptr);
+    bool wyslijZamowienie(Zamowienie zamowienie, QString* blad = nullptr);
+    bool przyjmijDostawe(Zamowienie zamowienie, QString* blad = nullptr);
+    // Najwyższy numer wypożyczenia tego oddziału na serwerze – nowe dostaną wyższy
+    void ustawNumerZSerwera(int najwyzszy);
+
     // --- Listy (także dla raportów) ---
     const std::vector<Wypozyczenie>& wypozyczenia() const;
     const Wypozyczenie* znajdzWypozyczenie(const QString& id) const;
@@ -133,10 +159,14 @@ private:
     // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
     void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
                const Wypozyczenie* wypozyczenie = nullptr);
+    void zglosDane(const QString& typ, const QString& uid, QJsonObject dane);
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
+    bool przeniesSprzet(const QString& uid, StanSprzetu stan, const QString& lokalizacja, QString* blad);
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
+    // Kary za sztukę oddaną teraz w podanym stanie
+    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan) const;
     // Wspólne dla zwroc() i zglosZgubienie(): kary, data zwrotu, nowy stan, ewentualne zamknięcie
     bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad);
 
@@ -151,4 +181,5 @@ private:
     Cennik m_cennik;
     std::vector<std::unique_ptr<StrategiaCeny>> m_strategie;   // pierwsza = dzienna
     KolejkaSync* m_kolejka = nullptr;
+    int m_numerZSerwera = 0;
 };

@@ -21,6 +21,8 @@
 class QLabel;
 class QPushButton;
 class QTableWidget;
+class ObceWypozyczenie;
+class SiecOddzialow;
 
 class EkranZwrot : public QWidget {
     Q_OBJECT
@@ -28,8 +30,14 @@ class EkranZwrot : public QWidget {
 public:
     explicit EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic = nullptr);
 
-    // Zeskanowany tag: pokazuje wypożyczenie tej sztuki i zaznacza ją do zwrotu
+    // Zeskanowany tag: pokazuje wypożyczenie tej sztuki i zaznacza ją do zwrotu.
+    // Sztuka niewypożyczona u nas – sprawdzenie na serwerze, czy nie pochodzi z innego oddziału.
     void obsluzTag(const QString& uid);
+
+    // Dane innych oddziałów; bez tego (nullptr) przyjmuje tylko własne wypożyczenia
+    void ustawSiec(SiecOddzialow* siec);
+
+    void odswiez();
 
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna
@@ -38,7 +46,8 @@ protected:
     void showEvent(QShowEvent* zdarzenie) override;
 
 private:
-    void odswiez();
+    void szukajWInnychOddzialach(const QString& uid, const QString& gdyBrak);
+    void zwrocObce(ObceWypozyczenie& obce, const QString& uid);
     void ustawWypozyczenie(const QString& id);   // nowe wypożyczenie – czyści zaznaczenia
     QStringList zaznaczone() const;              // zaznaczone i jeszcze niezwrócone, w kolejności tabeli
     void zaznaczWszystkie();
@@ -46,11 +55,13 @@ private:
     void zglosZgubienie();
     void przedluz();
     // Rozliczenie kilku sztuk naraz: linie poszczególnych sztuk i (gdy wszystko oddane) kaucja
-    void pokazWynik(const QStringList& linie, const Wypozyczalnia::WynikZwrotu& ostatni);
+    void pokazWynik(const QStringList& linie, const Wypozyczalnia::WynikZwrotu& ostatni, const Wypozyczenie* w);
     // Linia rozliczenia jednej sztuki; rodzaj: "zwrócony", "zwrócony uszkodzony", "zgubiony"
     static QString liniaSztuki(const QString& nazwa, const QString& rodzaj, const Wypozyczalnia::WynikZwrotu& wynik);
 
     Wypozyczalnia& m_wypozyczalnia;
+    SiecOddzialow* m_siec = nullptr;
+    bool m_szukanie = false;    // trwa zapytanie do serwera albo jest otwarte okno zwrotu z innego oddziału
     QString m_idWypozyczenia;   // pokazywane wypożyczenie (zostaje po zamknięciu, żeby było widać rozliczenie)
     QSet<QString> m_doZwrotu;   // UID zaznaczone w kolumnie „Zwrot”
     QSet<QString> m_uszkodzone; // UID zaznaczone w kolumnie „Uszkodzony”

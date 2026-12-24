@@ -13,6 +13,7 @@
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik    pracownik = kto przyjął zwrot
 //   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
 //   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
+//   oplaty.txt        nazwa;kwota
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
 // Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
@@ -36,7 +37,9 @@ public:
     // Tworzy folder danych; brakujące pliki kopiuje z folderu przykładowego, zamieniając {dzis-3}
     // na datę sprzed 3 dni. Przykładowe wypożyczenia tylko do zupełnie nowych danych – odwołują się
     // do przykładowego sprzętu i klientów, więc nie pasowałyby do istniejących.
-    bool przygotuj(QString* blad = nullptr);
+    // oddzial – gdy przykładowy sprzęt należy do innego oddziału, nie jest kopiowany
+    // (sprzęt tego oddziału przyjdzie z serwera); pusty = kopiowany zawsze.
+    bool przygotuj(QString* blad = nullptr, const QString& oddzial = {});
 
     QString opis() const override;
 
@@ -65,6 +68,8 @@ private:
     bool wczytajRekordy(const QString& plik, const QList<int>& liczbyPol, std::vector<Rekord>& rekordy,
                         QString* blad) const;
     bool kopiujPrzyklad(const QString& plik, QString* blad) const;
+    bool przykladDlaOddzialu(const QString& oddzial) const;
+    bool wczytajOplaty(Cennik& cennik, QString* blad) const;
     bool wczytajKomplety(Cennik& cennik, QString* blad) const;
 
     // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje).

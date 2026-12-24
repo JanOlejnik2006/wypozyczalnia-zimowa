@@ -34,6 +34,7 @@ QString tytulEkranu(OknoGlowne::Ekran ekran)
     case OknoGlowne::Ekran::Sprzet: return "Sprzęt";
     case OknoGlowne::Ekran::Klienci: return "Klienci";
     case OknoGlowne::Ekran::Przeterminowane: return "Przeterminowane";
+    case OknoGlowne::Ekran::Oddzialy: return "Inne oddziały";
     case OknoGlowne::Ekran::Raporty: return "Raporty";
     }
     return {};
@@ -120,6 +121,7 @@ void OknoGlowne::zbudujZakladki()
         {Ekran::Sprzet, "Mati"},
         {Ekran::Klienci, "Mati"},
         {Ekran::Przeterminowane, "Mati"},
+        {Ekran::Oddzialy, "Jan"},
         {Ekran::Raporty, "Mati"},
     };
     for (const auto& [ekran, autor] : ekrany) {
