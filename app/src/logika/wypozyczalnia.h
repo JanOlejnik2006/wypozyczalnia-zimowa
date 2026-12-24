@@ -113,6 +113,9 @@ public:
     const Sprzet* sprzetDoWypozyczenia(const QString& uid, QString* blad = nullptr) const;
     // ile – liczba dni, a w taryfie godzinowej godzin
     Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna") const;
+    // To samo dla dowolnych sztuk i dnia odbioru – tak liczy też strona WWW (rezerwacje)
+    static Wycena wycenZestaw(const std::vector<const Sprzet*>& sztuki, const Cennik& cennik,
+                              const StrategiaCeny& strategia, const QDate& od, int ile);
     bool wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
                   QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna");
     // W tej samej taryfie: dodatkowe dni albo (godzinowa) godziny

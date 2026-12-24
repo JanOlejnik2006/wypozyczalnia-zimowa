@@ -14,8 +14,8 @@ Budowanie i testy odpalają się same na GitHubie na Linuksie, Windowsie i macOS
 |---|---|
 | `app/` | aplikacja (C++17, Qt 6) |
 | `czytnik/` | czytnik NFC: program na ESP32-C6 i obudowa |
-| `db/` | baza na serwerze (Supabase) – dodatek |
-| `www/` | strona z dostępnością sprzętu (serwer w C++) – dodatek |
+| `db/` | baza na serwerze (Supabase): `schema.sql` dla nowej, `aktualizacja-….sql` dla istniejącej – dodatek |
+| `www/` | strona dla klientów: stany magazynowe, cennik, mapa oddziałów, konta i rezerwacje, regulamin i polityka prywatności (serwer w C++) – dodatek |
 
 ## Budowanie
 
@@ -40,6 +40,11 @@ cmake -S . -B build -G Ninja -DCMAKE_PREFIX_PATH=C:/Qt/6.x.x/mingw_64; cmake --b
 Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-failure`
 
 Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem http://localhost:8080
+
+Zanim strona trafi do klientów:
+- `dane/firma.txt` – dane firmy do stopki i dokumentów, `dane/oddzialy.txt` – telefony, położenie i godziny otwarcia, także w święta (wzory w `dane_przykladowe/`)
+- `config.txt` – adres strony (https, np. przez Caddy) i skrzynka, z której idą wiadomości; `secrets.txt` – hasło do skrzynki i klucz tajny Supabase (`sb_secret_…`)
+- Supabase, SQL Editor: `db/aktualizacja-1.6.0.sql` włącza konta i rezerwacje; `db/zamkniecie-dostepu.sql` zamyka bazę dla klucza publicznego, gdy wszystkie komputery mają już wersję 1.6.0 i klucz tajny
 
 ## Historia wersji
 

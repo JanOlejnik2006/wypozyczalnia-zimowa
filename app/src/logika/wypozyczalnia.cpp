@@ -338,20 +338,28 @@ Wypozyczalnia::Wycena Wypozyczalnia::wycen(const QStringList& uidy, int ile, con
 Wypozyczalnia::Wycena Wypozyczalnia::policz(const QStringList& uidy, const QDate& od, int ile,
                                             const StrategiaCeny& strategia) const
 {
+    std::vector<const Sprzet*> sztuki;
+    for (const QString& uid : uidy) {
+        if (const Sprzet* sztuka = znajdzSprzet(uid)) sztuki.push_back(sztuka);
+    }
+    return wycenZestaw(sztuki, m_cennik, strategia, od, ile);
+}
+
+Wypozyczalnia::Wycena Wypozyczalnia::wycenZestaw(const std::vector<const Sprzet*>& sztuki, const Cennik& cennik,
+                                                 const StrategiaCeny& strategia, const QDate& od, int ile)
+{
     // Polimorfizm: cena przez StrategiaCeny& – tu nie wiadomo, jak strategia ją liczy
     Wycena wycena;
     const StrategiaCeny::Okres okres{od, std::max(1, ile)};
     QMap<QString, QStringList> wolne;   // typ → sztuki, które nie są jeszcze w żadnym komplecie
-    for (const QString& uid : uidy) {
-        if (const Sprzet* sztuka = znajdzSprzet(uid)) {
-            wycena.ceny.insert(sztuka->uid(), strategia.cena(*sztuka, okres));
-            wycena.kaucja += strategia.kaucja(*sztuka);
-            wolne[sztuka->typ()].append(sztuka->uid());
-        }
+    for (const Sprzet* sztuka : sztuki) {
+        wycena.ceny.insert(sztuka->uid(), strategia.cena(*sztuka, okres));
+        wycena.kaucja += strategia.kaucja(*sztuka);
+        wolne[sztuka->typ()].append(sztuka->uid());
     }
 
     // Komplety w kolejności z pliku; każda sztuka najwyżej w jednym
-    for (const Cennik::Komplet& komplet : m_cennik.komplety()) {
+    for (const Cennik::Komplet& komplet : cennik.komplety()) {
         while (std::all_of(komplet.typy.begin(), komplet.typy.end(),
                            [&wolne](const QString& typ) { return !wolne.value(typ).isEmpty(); })) {
             for (const QString& typ : komplet.typy) {

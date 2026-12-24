@@ -1,10 +1,12 @@
 // Testy kolejki synchronizacji: zapis i odczyt pliku, operacje dopisywane przez Wypozyczalnia
 // (wypożyczenie, zwrot, przedłużenie, nowy sprzęt, zmiana stanu) i zapytania do serwera.
-// Bez sieci – sprawdza tylko, co zostałoby wysłane.
+// Bez internetu – sprawdza, co zostałoby wysłane, a połączenie z udawanym serwerem.
 
 #include <QtTest>
 
 #include <QJsonArray>
+#include <QTcpServer>
+#include <QTcpSocket>
 #include <QTemporaryDir>
 
 #include "dane/kolejka_sync.h"
@@ -217,6 +219,26 @@ private slots:
         const auto przedluzenie = SerwerSupabase::zapytania(ostatnia(), m_kolejka->oddzial());
         QCOMPARE(przedluzenie.size(), size_t(5));   // też ze sprzętem – serwer może go jeszcze nie znać
         QCOMPARE(przedluzenie[1].wiersze.size(), 2);
+    }
+
+    // Supabase nie wpuszcza z kluczem tajnym programu, który przedstawia się jak przeglądarka
+    void podpisProgramu()
+    {
+        QTcpServer udawany;
+        QVERIFY(udawany.listen(QHostAddress::LocalHost));
+        QByteArray zapytanie;
+        connect(&udawany, &QTcpServer::newConnection, &udawany, [&] {
+            QTcpSocket* gniazdo = udawany.nextPendingConnection();
+            connect(gniazdo, &QTcpSocket::readyRead, gniazdo, [&zapytanie, gniazdo] {
+                zapytanie += gniazdo->readAll().toLower();
+                gniazdo->write("HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 2\r\nConnection: close\r\n\r\n[]");
+                gniazdo->disconnectFromHost();
+            });
+        });
+        SerwerSupabase serwer(QString("http://127.0.0.1:%1").arg(udawany.serverPort()), "klucz", *m_kolejka);
+        serwer.uruchom();
+        QTRY_COMPARE(serwer.stan(), SerwerSupabase::Stan::Online);
+        QVERIFY(zapytanie.contains("user-agent: wypozyczalnia\r\n"));
     }
 };
 

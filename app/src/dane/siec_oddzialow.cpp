@@ -39,6 +39,7 @@ void SiecOddzialow::pobierz(const QString& sciezka, QObject* kontekst, const Wyn
 {
     QNetworkRequest zapytanie(QUrl(m_adres + "/rest/v1/" + sciezka));
     zapytanie.setRawHeader("apikey", m_klucz.toUtf8());
+    zapytanie.setHeader(QNetworkRequest::UserAgentHeader, "wypozyczalnia");   // jak w serwer_supabase.cpp
     zapytanie.setTransferTimeout(LIMIT_ZAPYTANIA_MS);
     QNetworkReply* odpowiedz = m_siec->get(zapytanie);
     connect(odpowiedz, &QNetworkReply::finished, odpowiedz, &QObject::deleteLater);

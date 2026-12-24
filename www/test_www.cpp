@@ -1,129 +1,733 @@
-// Testy serwera WWW. Bazę udaje małe gniazdo, które na każde zapytanie odsyła
-// przygotowany JSON – bez prawdziwej sieci.
+// Testy strony WWW. Bazę i serwer poczty udają małe gniazda na tym komputerze – bez prawdziwej sieci.
+// Cennik, oddziały i dane firmy – pliki w folderze tymczasowym.
 
 #include <QtTest>
 
+#include <QFile>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QTcpServer>
 #include <QTcpSocket>
+#include <QTemporaryDir>
+#include <QUrlQuery>
+#include <QUuid>
 
+#include "baza.h"
+#include "dane/repozytorium_plikowe.h"
+#include "konta.h"
+#include "mapa.h"
+#include "poczta.h"
+#include "rezerwacje.h"
 #include "serwer_www.h"
+#include "stany.h"
+#include "strony.h"
 
 class TestWww : public QObject {
     Q_OBJECT
 
 private:
-    // Udawana baza: liczy zapytania, może zwracać błąd
-    class Baza : public QTcpServer {
-    public:
-        int zapytan = 0;
-        bool blad = false;
-        QByteArray ostatnie;
+    static QString dzien(int zaIle) { return Stany::dzis().addDays(zaIle).toString(Qt::ISODate); }
 
-        Baza()
+    // Udawana baza Supabase: tabele w pamięci, filtry „=eq.” i „=gte.”, najwyżej 1000 wierszy naraz
+    class UdawanaBaza : public QTcpServer {
+    public:
+        QMap<QString, QJsonArray> tabele;
+        QStringList zapytania;
+        bool blad = false;
+        QString zepsuta;        // tabela, która teraz nie odpowiada
+        bool bezKont = false;   // baza sprzed wersji 1.6.0
+
+        UdawanaBaza()
         {
+            tabele["oddzialy"] = {QJsonObject{{"id", "KARPACZ"}, {"nazwa", "Karpacz"}, {"adres", QJsonValue()}},
+                                  QJsonObject{{"id", "ZAKOPANE"}, {"nazwa", "Zakopane"}, {"adres", "ul. Krupówki 1"}}};
+            dodajSprzet("narty", "Narty allmountain 170", {{"din", 8}, {"dlugosc", 170}}, "dostepny");
+            dodajSprzet("narty", "Narty slalom 170", {{"din", 6}, {"dlugosc", 170}}, "dostepny");
+            dodajSprzet("narty", "Narty junior 120", {{"din", 3}, {"dlugosc", 120}}, "wypozyczony");
+            dodajSprzet("buty", "Buty narciarskie 42", {{"rozmiar", 42}}, "dostepny");
+            dodajSprzet("buty", "Buty snowboardowe 42", {{"rozmiar", 42}}, "w_serwisie");
+            dodajSprzet("kask", "Kask M", {{"rozmiar", "M"}}, "dostepny");
             listen(QHostAddress::LocalHost);
             connect(this, &QTcpServer::newConnection, this, [this] {
                 QTcpSocket* s = nextPendingConnection();
                 connect(s, &QTcpSocket::disconnected, s, &QObject::deleteLater);
-                connect(s, &QTcpSocket::readyRead, this, [this, s] {
-                    ostatnie = s->readAll();
-                    ++zapytan;
-                    const QByteArray tresc = ostatnie.contains("/oddzialy?")
-                        ? R"([{"id":"ZAKOPANE","nazwa":"Zakopane","adres":null}])"
-                        : R"([{"oddzial":"ZAKOPANE","typ":"narty","rozmiar":"170","sztuk":2}])";
-                    s->write(QByteArray(blad ? "HTTP/1.1 500 Error" : "HTTP/1.1 200 OK")
-                             + "\r\nContent-Type: application/json\r\nConnection: close\r\nContent-Length: "
-                             + QByteArray::number(tresc.size()) + "\r\n\r\n" + tresc);
+                connect(s, &QTcpSocket::readyRead, this, [this, s, dane = QByteArray()]() mutable {
+                    dane += s->readAll();
+                    static const QRegularExpression wzorDlugosci("content-length: (\\d+)", QRegularExpression::CaseInsensitiveOption);
+                    const qsizetype tresc = dane.indexOf("\r\n\r\n") + 4;
+                    if (tresc < 4 || dane.size() < tresc + wzorDlugosci.match(QString::fromLatin1(dane)).captured(1).toInt()) return;
+                    int kod = 200;
+                    const QByteArray wynik = QJsonDocument(odpowiedz(dane, dane.mid(tresc), kod)).toJson();
+                    s->write("HTTP/1.1 " + QByteArray::number(kod) + " x\r\nContent-Type: application/json\r\nConnection: close\r\n"
+                             "Content-Length: " + QByteArray::number(wynik.size()) + "\r\n\r\n" + wynik);
                     s->disconnectFromHost();
                 });
             });
         }
+
+        QString dodajSprzet(const QString& typ, const QString& nazwa, const QJsonObject& cechy, const QString& stan)
+        {
+            const QString uid = QString::number(tabele["sprzet"].size());
+            tabele["sprzet"].append(QJsonObject{{"uid", uid}, {"typ", typ}, {"nazwa", nazwa}, {"cechy", cechy},
+                                                {"lokalizacja", "ZAKOPANE"}, {"stan", stan}});
+            return uid;
+        }
+
+        void wypozyczone(const QString& uid, int zwrotZaIleDni)
+        {
+            tabele["pozycje_wypozyczenia"].append(QJsonObject{
+                {"uid", uid}, {"wypozyczenia", QJsonObject{{"data_do", dzien(zwrotZaIleDni) + "T12:00:00+01:00"}}}});
+        }
+
+        QStringList bylo(const QString& poczatek) const { return zapytania.filter(QRegularExpression('^' + poczatek)); }
+
+    private:
+        QJsonArray odpowiedz(const QByteArray& zapytanie, const QByteArray& tresc, int& kod)
+        {
+            const QStringList pierwsza = QString::fromLatin1(zapytanie.left(zapytanie.indexOf('\r'))).split(' ');
+            const QString tabela = pierwsza[1].section("/rest/v1/", 1).section('?', 0, 0);
+            const QUrlQuery parametry(pierwsza[1].section('?', 1));
+            zapytania << pierwsza[0] + ' ' + tabela;
+            // Klucz tajny działa tylko bez podpisu przeglądarki (domyślny podpis Qt to „Mozilla/5.0”)
+            if (blad || tabela == zepsuta || !zapytanie.contains("sb_secret_test") || zapytanie.contains("Mozilla")) kod = 500;
+            if (bezKont && (tabela == "konta" || tabela == "rezerwacje")) kod = 404;
+            if (kod != 200) return {};
+
+            const auto pasuje = [&](const QJsonValue& wiersz) {
+                for (const auto& [pole, warunek] : parametry.queryItems(QUrl::FullyDecoded)) {
+                    const QString wartosc = wiersz[pole].toVariant().toString();
+                    if (warunek.startsWith("eq.") && wartosc != warunek.mid(3)) return false;
+                    if (warunek.startsWith("gte.") && wartosc < warunek.mid(4)) return false;
+                }
+                return true;
+            };
+            QJsonObject zmiany = QJsonDocument::fromJson(tresc).object();
+            QJsonArray wynik, zostaje;
+            if (pierwsza[0] == "POST") {
+                for (const QJsonValue& konto : std::as_const(tabele["konta"])) {
+                    if (tabela == "konta" && konto["email"] == zmiany["email"]) {
+                        kod = 409;
+                        return {};
+                    }
+                }
+                zmiany["id"] = tabela == "konta" ? QUuid::createUuid().toString(QUuid::WithoutBraces)
+                                                 : QString("R-%1").arg(100001 + tabele[tabela].size());
+                if (tabela == "rezerwacje") zmiany["status"] = "nowa";
+                tabele[tabela].append(zmiany);
+                return {zmiany};
+            }
+            for (const QJsonValue& w : std::as_const(tabele[tabela])) {
+                QJsonObject wiersz = w.toObject();
+                if (pasuje(wiersz)) {
+                    if (pierwsza[0] == "PATCH") {
+                        for (auto i = zmiany.begin(); i != zmiany.end(); ++i) wiersz[i.key()] = i.value();
+                    }
+                    wynik.append(wiersz);
+                    if (pierwsza[0] == "DELETE") continue;
+                }
+                zostaje.append(wiersz);
+            }
+            tabele[tabela] = zostaje;
+            if (pierwsza[0] != "GET") return wynik;
+            QJsonArray czesc;
+            const qsizetype od = parametry.queryItemValue("offset").toInt();
+            for (qsizetype i = od; i < std::min(wynik.size(), od + 1000); ++i) czesc.append(wynik[i]);
+            return czesc;
+        }
     };
 
+    // Udawana poczta: pamięta wiadomości; domyślnie jak wersja pokazowa – bez wysyłania
+    class UdawanaPoczta : public Poczta {
+    public:
+        bool dziala = false;
+        QStringList tresci;
+
+        bool wysyla() const override { return dziala; }
+        void wyslij(const QString& adres, const QString& temat, const QString& tresc) override
+        {
+            tresci << adres + '\n' + temat + '\n' + tresc;
+        }
+        QString kod() const { return tresci.last().section('#', 1).section('\n', 0, 0); }   // z linku w wiadomości
+    };
+
+    struct Wynik {
+        int kod = 0;
+        QByteArray naglowki;
+        QByteArray tresc;
+
+        QJsonObject json() const { return QJsonDocument::fromJson(tresc).object(); }
+        QString blad() const { return json()["blad"].toString(); }
+        QByteArray sesja() const
+        {
+            static const QRegularExpression wzor("Set-Cookie: (sesja=[^;]*)");
+            return wzor.match(QString::fromLatin1(naglowki)).captured(1).toLatin1();
+        }
+    };
+
+    std::unique_ptr<QTemporaryDir> m_folder;
+    std::unique_ptr<RepozytoriumPlikowe> m_pliki;
+    std::unique_ptr<UdawanaBaza> m_udawana;
+    std::unique_ptr<UdawanaPoczta> m_poczta;
     std::unique_ptr<Baza> m_baza;
+    std::unique_ptr<Stany> m_stany;
+    std::unique_ptr<Konta> m_konta;
+    std::unique_ptr<Rezerwacje> m_rezerwacje;
+    std::unique_ptr<Mapa> m_mapa;
+    std::unique_ptr<Strony> m_strony;
     std::unique_ptr<SerwerWww> m_serwer;
 
-    // Wysyła surowe zapytanie i zwraca całą odpowiedź
-    QByteArray zapytaj(const QByteArray& zapytanie)
+    void zapisz(const QString& plik, const QByteArray& tresc)
     {
-        QTcpSocket s;
-        s.connectToHost(QHostAddress::LocalHost, m_serwer->port());
-        s.write(zapytanie);
-        QByteArray odpowiedz;
-        connect(&s, &QTcpSocket::readyRead, &s, [&] { odpowiedz += s.readAll(); });
-        [[maybe_unused]] const bool rozlaczono =
-            QTest::qWaitFor([&] { return s.state() == QAbstractSocket::UnconnectedState; }, 5000);
-        return odpowiedz + s.readAll();
+        QFile f(m_folder->filePath(plik));
+        QVERIFY(f.open(QIODevice::WriteOnly) && f.write(tresc) == tresc.size());
     }
 
-    QByteArray get(const QByteArray& sciezka) { return zapytaj("GET " + sciezka + " HTTP/1.1\r\nHost: x\r\n\r\n"); }
-
-    static QJsonObject json(const QByteArray& odpowiedz)
+    // Wysyła surowe zapytanie i czeka na całą odpowiedź
+    Wynik zapytaj(const QByteArray& zapytanie)
     {
-        return QJsonDocument::fromJson(odpowiedz.mid(odpowiedz.indexOf("\r\n\r\n") + 4)).object();
+        QTcpSocket s;
+        QEventLoop petla;
+        connect(&s, &QTcpSocket::disconnected, &petla, &QEventLoop::quit);
+        QTimer::singleShot(10000, &petla, &QEventLoop::quit);
+        s.connectToHost(QHostAddress::LocalHost, m_serwer->port());
+        s.write(zapytanie);
+        petla.exec();
+        const QByteArray dane = s.readAll();
+        const qsizetype koniec = dane.indexOf("\r\n\r\n");
+        return {dane.mid(9, 3).toInt(), dane.left(koniec), dane.mid(koniec + 4)};
+    }
+
+    Wynik get(const QByteArray& sciezka, const QByteArray& dodatkowe = {})
+    {
+        return zapytaj("GET " + sciezka + " HTTP/1.1\r\nHost: localhost\r\n" + dodatkowe + "\r\n");
+    }
+
+    static QByteArray zapytaniePost(const QByteArray& sciezka, const QJsonObject& dane, const QByteArray& sesja)
+    {
+        const QByteArray tresc = QJsonDocument(dane).toJson(QJsonDocument::Compact);
+        return "POST " + sciezka + " HTTP/1.1\r\nHost: localhost\r\nOrigin: http://localhost\r\nContent-Type: application/json\r\n"
+               "Cookie: x=1; " + sesja + "\r\nContent-Length: " + QByteArray::number(tresc.size()) + "\r\n\r\n" + tresc;
+    }
+    Wynik post(const QByteArray& sciezka, const QJsonObject& dane, const QByteArray& sesja = {})
+    {
+        return zapytaj(zapytaniePost(sciezka, dane, sesja));
+    }
+
+    static QJsonObject noweKonto(const QString& email)
+    {
+        return {{"email", email}, {"haslo", "dobre haslo"}, {"imie", "Anna"}, {"nazwisko", "Kowalska"},
+                {"telefon", "600 100 200"}, {"zgoda", true}};
+    }
+    static QJsonObject koszyk(const QJsonArray& pozycje, int od = 1, int dni = 1, const QString& oddzial = "ZAKOPANE")
+    {
+        return {{"oddzial", oddzial}, {"od", dzien(od)}, {"dni", dni}, {"pozycje", pozycje}};
+    }
+    static QJsonObject rzecz(const QString& rodzaj, const QString& rozmiar) { return {{"rodzaj", rodzaj}, {"rozmiar", rozmiar}}; }
+
+    QJsonValue wiersz(const QString& tabela) const { return m_udawana->tabele.value(tabela).first(); }
+
+    // Ile wolnych; -1 = nie ma takiego rozmiaru
+    int wolne(const QString& rodzaj, const QString& rozmiar, int od = 0, int dni = 1)
+    {
+        const QJsonObject dane = get("/api/stany?od=" + dzien(od).toLatin1() + "&dni=" + QByteArray::number(dni)).json();
+        for (const QJsonValue& s : dane["sprzet"].toArray()) {
+            if (s["rodzaj"].toString() == rodzaj && s["rozmiar"].toString() == rozmiar) return s["wolne"].toInt();
+        }
+        return -1;
     }
 
 private slots:
     void init()
     {
-        m_baza = std::make_unique<Baza>();
-        m_serwer = std::make_unique<SerwerWww>(QString("http://127.0.0.1:%1/").arg(m_baza->serverPort()), "tajny-klucz",
-                                               "<h1>Strona</h1>");
+        m_folder = std::make_unique<QTemporaryDir>();
+        zapisz("cennik.txt", "narty;60;300;80;400;1500;15;50;300\nkask;15;100;20;100;250;4;12;75\nbuty;30;150;40;150;500;8;25;150\n");
+        zapisz("komplety.txt", "Narty z kaskiem;narty+kask;10\n");
+        zapisz("oplaty.txt", "zwrot_w_innym_oddziale;30\n");
+        zapisz("oddzialy.txt", "ZAKOPANE;18 000 00 01;49.2968;19.9488;pn-nd 8:00-18:00\n");
+        m_pliki = std::make_unique<RepozytoriumPlikowe>(m_folder->path(), "brak");
+        m_udawana = std::make_unique<UdawanaBaza>();
+        m_poczta = std::make_unique<UdawanaPoczta>();
+        m_baza = std::make_unique<Baza>(QString("http://127.0.0.1:%1/").arg(m_udawana->serverPort()), "sb_secret_test");
+        m_stany = std::make_unique<Stany>(*m_baza, *m_pliki);
+        m_stany->ustawWaznosc(0);
+        m_konta = std::make_unique<Konta>(*m_baza, *m_poczta, "http://localhost", "2026-12-01");
+        m_rezerwacje = std::make_unique<Rezerwacje>(*m_baza, *m_stany, *m_konta, *m_poczta);
+        m_mapa = std::make_unique<Mapa>("", m_folder->filePath("mapa"));
+        m_strony = std::make_unique<Strony>(":/strona", m_folder->filePath("firma.txt"));
+        m_serwer = std::make_unique<SerwerWww>();
+        for (Obsluga* czesc : std::initializer_list<Obsluga*>{m_stany.get(), m_konta.get(), m_rezerwacje.get(), m_mapa.get(),
+                                                              m_strony.get()}) {
+            m_serwer->dodaj(*czesc);
+        }
         QVERIFY(m_serwer->uruchom(QHostAddress(QHostAddress::LocalHost), 0));
     }
 
-    void strona()
+    // ------------------------------------------------------------------ strony i dokumenty
+
+    void strony()
     {
-        const QByteArray odpowiedz = get("/");
-        QVERIFY(odpowiedz.startsWith("HTTP/1.1 200 OK\r\n"));
-        QVERIFY(odpowiedz.contains("text/html; charset=utf-8"));
-        QVERIFY(odpowiedz.endsWith("<h1>Strona</h1>"));
-        QCOMPARE(m_baza->zapytan, 0);
+        const Wynik glowna = get("/?x=1");
+        QCOMPARE(glowna.kod, 200);
+        QVERIFY(glowna.naglowki.contains("text/html; charset=utf-8"));
+        QVERIFY(glowna.naglowki.contains("Content-Security-Policy: default-src 'self'"));
+        QVERIFY(glowna.tresc.contains("id=\"mapa\""));
+        for (const char* adres : {"/stany", "/stany/narty/170", "/cennik", "/rezerwacja", "/konto", "/konto/nowe-haslo", "/regulamin",
+                                  "/prywatnosc", "/cookies", "/reklamacje", "/dostepnosc", "/kontakt"}) {
+            const Wynik strona = get(adres);
+            QCOMPARE(strona.kod, 200);
+            QVERIFY2(strona.tresc.contains("<h1") || strona.tresc.contains("id=\"widok\""), adres);
+            QVERIFY2(!strona.tresc.contains("{{"), adres);   // każde pole ma wartość albo „uzupełnij”
+            // Zabezpieczenia strony wyłączają style i skrypty wpisane w HTML
+            QVERIFY2(!strona.tresc.contains(" style=\"") && !strona.tresc.contains(" onclick="), adres);
+        }
+        QVERIFY(get("/cennik").tresc.contains("<a href=\"/cennik\" aria-current=\"page\">"));
+        QVERIFY(get("/stany/narty").tresc.contains("<a href=\"/stany\" aria-current=\"page\">"));
+        QCOMPARE(get("/nie-ma").kod, 404);
+        QCOMPARE(get("/regulamin/nie-ma").kod, 404);
+        QVERIFY(m_udawana->zapytania.isEmpty());
+
+        // Skrypty i style: przeglądarka pyta tylko, czy plik się zmienił
+        const Wynik styl = get("/styl.css");
+        QCOMPARE(styl.kod, 200);
+        QVERIFY(styl.naglowki.contains("text/css"));
+        const QByteArray wersja = styl.naglowki.mid(styl.naglowki.indexOf("ETag: ") + 6, 42);
+        QCOMPARE(get("/styl.css", "If-None-Match: " + wersja + "\r\n").kod, 304);
     }
 
-    void dostepnosc()
+    void daneFirmy()
     {
-        const QByteArray odpowiedz = get("/api/dostepnosc?x=1");
-        QVERIFY(odpowiedz.startsWith("HTTP/1.1 200"));
-        const QJsonObject dane = json(odpowiedz);
-        QVERIFY(dane["aktualne"].toBool());
-        QCOMPARE(dane["oddzialy"][0]["id"].toString(), QString("ZAKOPANE"));
-        QCOMPARE(dane["dostepnosc"][0]["sztuk"].toInt(), 2);
-        // Klucz idzie do bazy, nigdy do przeglądarki
-        QVERIFY(m_baza->ostatnie.contains("tajny-klucz"));
-        QVERIFY(!odpowiedz.contains("tajny-klucz"));
+        QVERIFY(get("/").tresc.contains("Wersja pokazowa"));
+        QVERIFY(get("/regulamin").tresc.contains("NIP <mark>[uzupełnij: NIP]</mark>"));
+        // Liczby w regulaminie są z programu
+        QVERIFY(get("/regulamin").tresc.contains(QString("najwyżej %1 rzeczy").arg(Stany::MAKS_RZECZY).toUtf8()));
 
-        // Drugie zapytanie z pamięci
-        QCOMPARE(m_baza->zapytan, 2);
-        QVERIFY(get("/api/dostepnosc").startsWith("HTTP/1.1 200"));
-        QCOMPARE(m_baza->zapytan, 2);
+        zapisz("firma.txt", "nazwa=Narty & Spółka\nadres=ul. Testowa 1\nnip=000-000-00-00\nemail=a@example.com\ntelefon=1\n");
+        QVERIFY(!get("/").tresc.contains("Wersja pokazowa"));
+        QVERIFY(get("/prywatnosc").tresc.contains("Administratorem danych jest Narty &amp; Spółka, ul. Testowa 1"));
+    }
+
+    // ------------------------------------------------------------------ stany magazynowe i ceny
+
+    void stany()
+    {
+        m_stany->ustawWaznosc(60000);
+        const Wynik wynik = get("/api/stany");
+        QCOMPARE(wynik.kod, 200);
+        const QJsonObject dane = wynik.json();
+        QVERIFY(dane["aktualne"].toBool() && dane["konta"].toBool());
+        QCOMPARE(dane["od"].toString(), dzien(0));
+        QCOMPARE(dane["oddzialy"].toArray().size(), 2);
+        QCOMPARE(wolne("narty", "170"), 2);
+        QCOMPARE(wolne("narty", "120"), 0);   // jest, ale wypożyczone
+        QCOMPARE(wolne("buty-narciarskie", "42"), 1);
+        QCOMPARE(wolne("buty-snowboardowe", "42"), 0);
+        QCOMPARE(wolne("kask", "M"), 1);
+        QCOMPARE(wolne("kask", "L"), -1);
+        QVERIFY(!wynik.tresc.contains("sb_secret_test"));
+        QCOMPARE(m_udawana->zapytania.size(), 4);   // wszystkie odpowiedzi z jednego pobrania
+
+        // Miniony, za daleki albo błędny termin = od dziś; liczba dni w granicach
+        QCOMPARE(get("/api/stany?od=2020-01-01&dni=99").json()["od"].toString(), dzien(0));
+        QCOMPARE(get("/api/stany?od=bzdura&dni=99").json()["dni"].toInt(), Stany::MAKS_DNI);
+    }
+
+    // Ile jest wolnych w wybranym terminie: wypożyczone wracają, zarezerwowane czekają
+    void terminy()
+    {
+        m_udawana->wypozyczone("2", 3);   // narty 120 wracają za trzy dni
+        QCOMPARE(wolne("narty", "120", 1, 1), 0);
+        QCOMPARE(wolne("narty", "120", 3, 1), 0);   // dzień zwrotu jeszcze się nie liczy
+        QCOMPARE(wolne("narty", "120", 4, 1), 1);
+
+        m_udawana->wypozyczone(m_udawana->dodajSprzet("kijki", "Kijki 120", {{"dlugosc", 120}}, "wypozyczony"), -1);
+        QCOMPARE(wolne("kijki", "120", 10, 1), 0);   // spóźnione – nie wiadomo, kiedy wrócą
+
+        m_udawana->tabele["rezerwacje"].append(QJsonObject{
+            {"id", "R-1"}, {"konto", "k"}, {"oddzial", "ZAKOPANE"}, {"data_od", dzien(5)}, {"data_do", dzien(7)}, {"status", "nowa"},
+            {"pozycje", QJsonArray{rzecz("narty", "170")}}});
+        QCOMPARE(wolne("narty", "170", 3, 1), 2);
+        QCOMPARE(wolne("narty", "170", 3, 2), 1);   // zwrot w dniu, gdy zaczyna się rezerwacja
+        QCOMPARE(wolne("narty", "170", 6, 5), 1);
+        QCOMPARE(wolne("narty", "170", 8, 1), 2);
+    }
+
+    // Ceny, komplety i informacje o oddziałach z plików
+    void danePlikow()
+    {
+        const QJsonObject dane = get("/api/stany").json();
+        QCOMPARE(dane["cennik"]["narty"]["dzien"].toDouble(), 60.0);
+        QCOMPARE(dane["cennik"]["narty"]["zgubienie"].toDouble(), 1500.0);
+        QCOMPARE(dane["komplety"][0]["typy"][1].toString(), QString("kask"));
+        QCOMPARE(dane["komplety"][0]["rabat"].toDouble(), 10.0);
+        QCOMPARE(dane["oplaty"]["zwrot"].toDouble(), 30.0);
+
+        const QJsonValue karpacz = dane["oddzialy"][0], zakopane = dane["oddzialy"][1];
+        QCOMPARE(zakopane["telefon"].toString(), QString("18 000 00 01"));
+        QCOMPARE(zakopane["polozenie"][0].toDouble(), 49.2968);
+        QCOMPARE(zakopane["godziny"].toArray().size(), 7);
+        QCOMPARE(zakopane["godziny"][4][1].toString(), QString("18:00"));
+        // Oddział bez wpisu w pliku też jest na stronie, tylko bez tych informacji
+        QCOMPARE(karpacz["nazwa"].toString(), QString("Karpacz"));
+        QVERIFY(karpacz["godziny"].isUndefined() && karpacz["polozenie"].isUndefined());
+
+        // Zmiana w pliku widoczna bez uruchamiania serwera od nowa; przy błędzie zostają poprzednie dane
+        zapisz("oddzialy.txt", "ZAKOPANE;;;;pn-pt 7:00-21:00\n");
+        const QJsonValue godziny = get("/api/stany").json()["oddzialy"][1]["godziny"];
+        QCOMPARE(godziny[0][0].toString(), QString("7:00"));
+        QVERIFY(godziny[6].isNull());
+        zapisz("oddzialy.txt", "ZAKOPANE;;;;codziennie\n");
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("oddzialy.txt, linia 1"));
+        const QJsonObject poBledzie = get("/api/stany").json();
+        QCOMPARE(poBledzie["oddzialy"][1]["godziny"][0][0].toString(), QString("7:00"));
+        QVERIFY(poBledzie["aktualne"].toBool());
+    }
+
+    void wycena()
+    {
+        const QJsonArray komplet{rzecz("narty", "170"), rzecz("kask", "M")};
+        // Najbliższy poniedziałek od jutra: jeden dzień po stawce dziennej, z rabatem za komplet
+        int poniedzialek = 1;
+        while (Stany::dzis().addDays(poniedzialek).dayOfWeek() != 1) ++poniedzialek;
+        QJsonValue w = post("/api/wycena", koszyk(komplet, poniedzialek)).json();
+        QCOMPARE(w["pozycje"][0]["opis"].toString(), QString("Narty 170 cm"));
+        QCOMPARE(w["pozycje"][0]["cena"].toDouble(), 60.0);
+        QCOMPARE(w["rabat"].toDouble(), 7.5);
+        QCOMPARE(w["cena"].toDouble(), 67.5);
+        QCOMPARE(w["kaucja"].toDouble(), 400.0);
+        QCOMPARE(w["komplety"][0].toString(), QString("Narty z kaskiem"));
+        QCOMPARE(w["zwrot"].toString(), dzien(poniedzialek + 1));
+        QCOMPARE(w["przeszkoda"].toString(), QString());
+
+        // Weekend i cały tydzień: sama wybiera się najtańsza taryfa
+        const QJsonArray narty{rzecz("narty", "170")};
+        w = post("/api/wycena", koszyk(narty, poniedzialek + 5, 2)).json();
+        QCOMPARE(w["cena"].toDouble(), 100.0);
+        QCOMPARE(w["taryfa"].toString(), QString("Stawka weekendowa"));
+        QCOMPARE(post("/api/wycena", koszyk(narty, poniedzialek, 7)).json()["cena"].toDouble(), 300.0);
+
+        // Czego brakuje w którym oddziale; druga taka sama rzecz to druga sztuka
+        w = post("/api/wycena", koszyk({rzecz("kask", "M"), rzecz("kask", "M")}, 1, 1, "")).json();
+        QCOMPARE(w["braki"]["ZAKOPANE"].toArray(), QJsonArray{"Kask M"});
+        QCOMPARE(w["braki"]["KARPACZ"].toArray().size(), 2);
+        QCOMPARE(w["przeszkoda"].toString(), QString("Wybierz oddział."));
+
+        for (const QJsonObject& zly : {koszyk({}), koszyk(narty, -1), koszyk(narty, 1, 0), koszyk(narty, 1, Stany::MAKS_DNI + 1),
+                                       koszyk(narty, Stany::MAKS_NAPRZOD + 1), koszyk({rzecz("sanki", "1")}), QJsonObject{}}) {
+            QCOMPARE(post("/api/wycena", zly).kod, 400);
+        }
+        QJsonArray zaDuzo;
+        for (int i = 0; i <= Stany::MAKS_RZECZY; ++i) zaDuzo.append(rzecz("narty", "170"));
+        QCOMPARE(post("/api/wycena", koszyk(zaDuzo)).kod, 400);
+    }
+
+    // Supabase oddaje najwyżej 1000 wierszy naraz – większy magazyn przychodzi częściami
+    void duzyMagazyn()
+    {
+        m_udawana->tabele["sprzet"] = {};
+        for (int i = 0; i < 2000; ++i) m_udawana->dodajSprzet("narty", "Narty 170", {{"dlugosc", 170}}, "dostepny");
+        m_udawana->dodajSprzet("kijki", "Kijki 120", {{"dlugosc", 120}}, "dostepny");
+        m_stany->ustawWaznosc(60000);
+        QCOMPARE(wolne("narty", "170"), 2000);
+        QCOMPARE(wolne("kijki", "120"), 1);
+        QCOMPARE(m_udawana->bylo("GET sprzet").size(), 3);
     }
 
     void bazaNieOdpowiada()
     {
-        m_serwer->ustawWaznosc(0);
-        m_baza->blad = true;
-        QVERIFY(get("/api/dostepnosc").startsWith("HTTP/1.1 503"));
-        m_baza->blad = false;
-        QVERIFY(json(get("/api/dostepnosc"))["aktualne"].toBool());
+        QTest::ignoreMessage(QtWarningMsg, QRegularExpression("Baza \\(oddzialy\\): 500"));
+        m_udawana->blad = true;
+        QCOMPARE(get("/api/stany").kod, 503);
+        m_udawana->blad = false;
+        QVERIFY(get("/api/stany").json()["aktualne"].toBool());
         // Po awarii zostają ostatnie dane, oznaczone jako nieaktualne
-        m_baza->blad = true;
-        const QJsonObject dane = json(get("/api/dostepnosc"));
-        QVERIFY(!dane["aktualne"].toBool());
-        QCOMPARE(dane["dostepnosc"].toArray().size(), 1);
+        m_udawana->blad = true;
+        QVERIFY(!get("/api/stany").json()["aktualne"].toBool());
+        QCOMPARE(wolne("narty", "170"), 2);
+    }
+
+    // Na bazie bez tabel kont strona działa, tylko nie ma rezerwacji
+    void bazaBezKont()
+    {
+        m_udawana->bezKont = true;
+        const QJsonObject dane = get("/api/stany").json();
+        QVERIFY(dane["aktualne"].toBool() && !dane["konta"].toBool());
+        QCOMPARE(wolne("narty", "170"), 2);
+        QCOMPARE(post("/api/konto/zaloz", noweKonto("a@example.com")).kod, 503);
+    }
+
+    // ------------------------------------------------------------------ konta
+
+    void hasla()
+    {
+        const QString skrot = Konta::skrotHasla("zażółć gęślą");
+        QVERIFY(!skrot.contains("za") || !skrot.contains("jaźń"));
+        QVERIFY(skrot != Konta::skrotHasla("zażółć gęślą"));   // za każdym razem inna sól
+        QVERIFY(Konta::pasujeHaslo("zażółć gęślą", skrot));
+        QVERIFY(!Konta::pasujeHaslo("zażółć gęśla", skrot));
+        QVERIFY(!Konta::pasujeHaslo("", ""));
+    }
+
+    void konto()
+    {
+        const Wynik zalozone = post("/api/konto/zaloz", noweKonto(" Anna@Example.com "));
+        QCOMPARE(zalozone.kod, 200);
+        const QByteArray sesja = zalozone.sesja();
+        QVERIFY(sesja.size() > 40);
+        QVERIFY(zalozone.naglowki.contains("HttpOnly; SameSite=Strict"));
+        QCOMPARE(wiersz("konta")["email"].toString(), QString("anna@example.com"));
+        QCOMPARE(wiersz("konta")["regulamin"].toString(), QString("2026-12-01"));
+        QVERIFY(!wiersz("konta")["haslo"].toString().contains("dobre haslo"));
+
+        QCOMPARE(QJsonValue(get("/api/konto", "Cookie: " + sesja + "\r\n").json())["konto"]["imie"].toString(), QString("Anna"));
+        QVERIFY(get("/api/konto").json()["konto"].isNull());
+        QVERIFY(get("/api/konto/moje-dane", "Cookie: " + sesja + "\r\n").naglowki.contains("moje-dane.json"));
+        QCOMPARE(get("/api/konto/moje-dane").kod, 401);
+
+        QCOMPARE(post("/api/konto/zmien", {{"imie", "Ania"}, {"nazwisko", "Nowak"}, {"telefon", "+48 600-100-201"}}, sesja).kod, 200);
+        QCOMPARE(wiersz("konta")["nazwisko"].toString(), QString("Nowak"));
+        QCOMPARE(post("/api/konto/zmien", {{"imie", ""}, {"nazwisko", "Nowak"}, {"telefon", "600100200"}}, sesja).kod, 400);
+
+        QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "zle haslo"}}).blad(),
+                 QString("Zły adres e-mail albo hasło."));
+        QCOMPARE(post("/api/konto/zaloguj", {{"email", "nikt@example.com"}, {"haslo", "zle haslo"}}).blad(),
+                 QString("Zły adres e-mail albo hasło."));
+        const QByteArray druga = post("/api/konto/zaloguj", {{"email", "ANNA@example.com"}, {"haslo", "dobre haslo"}}).sesja();
+
+        // Nowe hasło wylogowuje inne urządzenia
+        QCOMPARE(post("/api/konto/zmien-haslo", {{"haslo", "zle haslo"}, {"nowe", "nowe haslo 1"}}, sesja).kod, 403);
+        const QByteArray poZmianie = post("/api/konto/zmien-haslo", {{"haslo", "dobre haslo"}, {"nowe", "nowe haslo 1"}}, sesja).sesja();
+        QVERIFY(get("/api/konto", "Cookie: " + druga + "\r\n").json()["konto"].isNull());
+        QVERIFY(get("/api/konto", "Cookie: " + poZmianie + "\r\n").json()["konto"].isObject());
+
+        QCOMPARE(post("/api/konto/wyloguj", {}, poZmianie).kod, 200);
+        QVERIFY(get("/api/konto", "Cookie: " + poZmianie + "\r\n").json()["konto"].isNull());
+
+        // Usunięcie konta wymaga hasła i naprawdę kasuje dane
+        const QByteArray trzecia = post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "nowe haslo 1"}}).sesja();
+        QCOMPARE(post("/api/konto/usun", {{"haslo", "zle haslo"}}, trzecia).kod, 403);
+        QCOMPARE(post("/api/konto/usun", {{"haslo", "nowe haslo 1"}}, trzecia).kod, 200);
+        QVERIFY(m_udawana->tabele["konta"].isEmpty());
+        QVERIFY(get("/api/konto", "Cookie: " + trzecia + "\r\n").json()["konto"].isNull());
+    }
+
+    void zleKonta()
+    {
+        const QList<QPair<QString, QJsonValue>> zle{{"email", "to nie adres"}, {"haslo", "krotkie"}, {"imie", " "},
+                                                    {"telefon", "123"}, {"zgoda", false}};
+        for (const auto& [pole, wartosc] : zle) {
+            QJsonObject dane = noweKonto("anna@example.com");
+            dane[pole] = wartosc;
+            QCOMPARE(post("/api/konto/zaloz", dane).kod, 400);
+        }
+        QVERIFY(m_udawana->tabele["konta"].isEmpty());
+        QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).kod, 200);
+        QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).kod, 409);
+
+        // Zgadywanie hasła kończy się po kilku próbach, nawet gdy następne jest dobre
+        for (int i = 0; i < 8; ++i) QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "zle"}}).kod, 403);
+        QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "dobre haslo"}}).kod, 429);
+    }
+
+    // Gdy strona wysyła pocztę, konto działa dopiero po kliknięciu linku
+    void wiadomosci()
+    {
+        m_poczta->dziala = true;
+        const QJsonObject dobre{{"email", "anna@example.com"}, {"haslo", "dobre haslo"}};
+        QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).json()["wyslano"].toString(), QString("anna@example.com"));
+        QVERIFY(m_poczta->tresci.last().contains("http://localhost/konto/potwierdz#"));
+        QCOMPARE(post("/api/konto/zaloguj", dobre).kod, 403);
+        const QString kod = m_poczta->kod();   // nowy link z ostatniej wiadomości
+        QCOMPARE(post("/api/konto/ustaw-haslo", {{"kod", kod}, {"nowe", "cudze haslo 1"}}).kod, 400);   // to link do czego innego
+        QCOMPARE(post("/api/konto/potwierdz", {{"kod", "zgaduje"}}).kod, 400);
+        QCOMPARE(post("/api/konto/potwierdz", {{"kod", kod}}).kod, 200);
+        QCOMPARE(post("/api/konto/potwierdz", {{"kod", kod}}).kod, 400);   // jednorazowy
+        QByteArray sesja = post("/api/konto/zaloguj", dobre).sesja();
+        QVERIFY(!sesja.isEmpty());
+
+        // Strona nie zdradza, kto ma konto
+        QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).json()["wyslano"].toString(), QString("anna@example.com"));
+        QVERIFY(m_poczta->tresci.last().contains("Masz już konto"));
+        const qsizetype ile = m_poczta->tresci.size();
+        QCOMPARE(post("/api/konto/przypomnij", {{"email", "nikt@example.com"}}).kod, 200);
+        QCOMPARE(post("/api/konto/przypomnij", {{"email", "anna@example.com"}}).kod, 200);
+        QTRY_COMPARE(m_poczta->tresci.size(), ile + 1);
+
+        // Zwykła zmiana hasła unieważnia wysłany wcześniej link
+        const QString stary = m_poczta->kod();
+        sesja = post("/api/konto/zmien-haslo", {{"haslo", "dobre haslo"}, {"nowe", "inne haslo 1"}}, sesja).sesja();
+        QCOMPARE(post("/api/konto/ustaw-haslo", {{"kod", stary}, {"nowe", "nowe haslo 1"}}).kod, 400);
+        QCOMPARE(post("/api/konto/przypomnij", {{"email", "anna@example.com"}}).kod, 200);
+        QTRY_COMPARE(m_poczta->tresci.size(), ile + 2);
+
+        QVERIFY(get("/api/konto", "Cookie: " + sesja + "\r\n").json()["konto"].isObject());
+        QCOMPARE(post("/api/konto/ustaw-haslo", {{"kod", m_poczta->kod()}, {"nowe", "krotkie"}}).kod, 400);
+        QCOMPARE(post("/api/konto/ustaw-haslo", {{"kod", m_poczta->kod()}, {"nowe", "nowe haslo 1"}}).kod, 200);
+        QVERIFY(get("/api/konto", "Cookie: " + sesja + "\r\n").json()["konto"].isNull());
+        QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "inne haslo 1"}}).kod, 403);
+        QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "nowe haslo 1"}}).kod, 200);
+    }
+
+    // ------------------------------------------------------------------ rezerwacje
+
+    void rezerwacja()
+    {
+        const QJsonArray komplet{rzecz("narty", "170"), rzecz("kask", "M")};
+        QCOMPARE(post("/api/rezerwacje", koszyk(komplet)).kod, 401);
+        const QByteArray anna = post("/api/konto/zaloz", noweKonto("anna@example.com")).sesja();
+        const QByteArray ola = post("/api/konto/zaloz", noweKonto("ola@example.com")).sesja();
+
+        const Wynik zarezerwowane = post("/api/rezerwacje", koszyk(komplet, 2, 3), anna);
+        QCOMPARE(zarezerwowane.kod, 200);
+        const QString id = zarezerwowane.json()["id"].toString();
+        const QJsonValue zapisana = wiersz("rezerwacje");
+        QCOMPARE(zapisana["konto"], wiersz("konta")["id"]);
+        QCOMPARE(zapisana["data_do"].toString(), dzien(5));
+        QCOMPARE(zapisana["pozycje"][1]["rozmiar"].toString(), QString("M"));
+        QVERIFY(zapisana["cena"].toDouble() > 0 && !zapisana["taryfa"].toString().isEmpty());
+        QVERIFY(m_poczta->tresci.last().contains(id) && m_poczta->tresci.last().contains("- Narty 170 cm"));
+        QCOMPARE(wolne("kask", "M", 2, 1), 0);
+
+        // Bez listy rezerwacji wyglądałoby, że kask jest wolny – wtedy strona nie przyjmuje nowych
+        m_udawana->zepsuta = "rezerwacje";
+        QCOMPARE(post("/api/rezerwacje", koszyk(komplet, 2, 3), ola).kod, 503);
+        const QJsonObject wAwarii = get("/api/stany").json();
+        QVERIFY(!wAwarii["aktualne"].toBool() && wAwarii["konta"].toBool());
+        m_udawana->zepsuta.clear();
+
+        // Zajęty kask, nieznany oddział, oddział bez sprzętu
+        QCOMPARE(post("/api/rezerwacje", koszyk(komplet, 5, 1), ola).blad(), QString("W tym terminie nie ma: Kask M."));
+        QCOMPARE(post("/api/rezerwacje", koszyk(komplet, 6, 1, "NIGDZIE"), ola).kod, 409);
+        QCOMPARE(post("/api/rezerwacje", koszyk(komplet, 6, 1, "KARPACZ"), ola).kod, 409);
+
+        // Cudzej nie da się anulować, a swoją tylko raz
+        QCOMPARE(post("/api/rezerwacje/anuluj", {{"id", id}}, ola).kod, 404);
+        QCOMPARE(post("/api/rezerwacje/anuluj", {{"id", id}}, anna).kod, 200);
+        QCOMPARE(post("/api/rezerwacje/anuluj", {{"id", id}}, anna).kod, 404);
+        QCOMPARE(wiersz("rezerwacje")["status"].toString(), QString("anulowana"));
+        QCOMPARE(post("/api/rezerwacje", koszyk(komplet, 5, 1), ola).kod, 200);
+
+        // Najwyżej tyle czynnych, ile mówi regulamin
+        const QJsonArray narty{rzecz("narty", "170")};
+        for (int i = 1; i < Stany::MAKS_REZERWACJI; ++i) QCOMPARE(post("/api/rezerwacje", koszyk(narty, 10 * i), ola).kod, 200);
+        QVERIFY(post("/api/rezerwacje", koszyk(narty, 40), ola).blad().contains("Masz już"));
+
+        // Jedna osoba nie zatka kolejki
+        int kod = 0;
+        for (int i = 0; i < 30 && kod != 429; ++i) kod = post("/api/rezerwacje", koszyk(narty, 40), ola).kod;
+        QCOMPARE(kod, 429);
+    }
+
+    // Dwie osoby naraz po ostatnią sztukę – dostaje ją jedna
+    void jednoczesnie()
+    {
+        const QByteArray sesja = post("/api/konto/zaloz", noweKonto("anna@example.com")).sesja();
+        const QByteArray zapytanie = zapytaniePost("/api/rezerwacje", koszyk({rzecz("kask", "M")}), sesja);
+        QTcpSocket pierwsza, druga;
+        for (QTcpSocket* s : {&pierwsza, &druga}) {
+            s->connectToHost(QHostAddress::LocalHost, m_serwer->port());
+            s->write(zapytanie);
+        }
+        for (QTcpSocket* s : {&pierwsza, &druga}) QTRY_COMPARE_WITH_TIMEOUT(s->state(), QAbstractSocket::UnconnectedState, 10000);
+        QCOMPARE(QByteArrayList({pierwsza.readAll().mid(9, 3), druga.readAll().mid(9, 3)}).count("200"), 1);
+        QCOMPARE(m_udawana->tabele["rezerwacje"].size(), 1);
+    }
+
+    void godzinyOtwarcia()
+    {
+        zapisz("oddzialy.txt", "ZAKOPANE;;;;pn-pt 8:00-18:00\n");
+        int sobota = 1;
+        while (Stany::dzis().addDays(sobota).dayOfWeek() != 6) ++sobota;
+        const QJsonArray narty{rzecz("narty", "170")};
+        QVERIFY(post("/api/wycena", koszyk(narty, sobota, 2)).json()["przeszkoda"].toString().contains("W dniu odbioru"));
+        QVERIFY(post("/api/wycena", koszyk(narty, sobota + 6, 1)).json()["przeszkoda"].toString().contains("W dniu zwrotu"));
+        QCOMPARE(post("/api/wycena", koszyk(narty, sobota + 2, 1)).json()["przeszkoda"].toString(), QString());
+
+        // Święto w poniedziałek: ani odbioru, ani zwrotu
+        const int swieto = sobota + 9;
+        const QDate dzien = Stany::dzis().addDays(swieto);
+        zapisz("oddzialy.txt", "ZAKOPANE;;;;pn-pt 8:00-18:00, " + dzien.toString("d.MM").toUtf8() + " zamkniete\n");
+        QVERIFY(post("/api/wycena", koszyk(narty, swieto, 1)).json()["przeszkoda"].toString().contains("W dniu odbioru"));
+        QVERIFY(post("/api/wycena", koszyk(narty, swieto - 3, 3)).json()["przeszkoda"].toString().contains("W dniu zwrotu"));
+        const QJsonValue zakopane = get("/api/stany").json()["oddzialy"][1];
+        QVERIFY(zakopane["swieta"].toObject().contains(dzien.toString("MM-dd")) && zakopane["godziny"][0].isArray());
+    }
+
+    // ------------------------------------------------------------------ poczta, mapa, bezpieczeństwo
+
+    void poczta()
+    {
+        QTcpServer serwer;
+        QVERIFY(serwer.listen(QHostAddress::LocalHost));
+        QByteArray rozmowa;
+        connect(&serwer, &QTcpServer::newConnection, &serwer, [&] {
+            QTcpSocket* s = serwer.nextPendingConnection();
+            s->write("220 poczta\r\n");
+            connect(s, &QTcpSocket::readyRead, s, [&rozmowa, s, list = false]() mutable {
+                while (s->canReadLine()) {
+                    const QByteArray linia = s->readLine();
+                    rozmowa += linia;
+                    if (list && linia != ".\r\n") continue;
+                    s->write(linia.startsWith("EHLO") ? "250-poczta\r\n250 AUTH PLAIN\r\n" : linia.startsWith("AUTH") ? "235 ok\r\n"
+                             : linia.startsWith("DATA") ? "354 dawaj\r\n" : linia.startsWith("QUIT") ? "221 pa\r\n" : "250 ok\r\n");
+                    list = linia.startsWith("DATA");
+                    if (linia.startsWith("QUIT")) s->disconnectFromHost();
+                }
+            });
+        });
+        PocztaSmtp poczta("127.0.0.1", serwer.serverPort(), "sklep@example.com", "haslo", "sklep@example.com", "Wypożyczalnia");
+        poczta.wyslij("anna@example.com", "Zażółć\r\nBcc: ktos@example.com", "Cześć!\n");
+        QTRY_VERIFY(rozmowa.contains("QUIT"));
+        QVERIFY(rozmowa.contains("AUTH PLAIN " + QByteArray("\0sklep@example.com\0haslo", 24).toBase64()));
+        QVERIFY(rozmowa.contains("MAIL FROM:<sklep@example.com>\r\nRCPT TO:<anna@example.com>\r\nDATA\r\n"));
+        QVERIFY(rozmowa.contains("\r\n\r\n" + QByteArray("Cześć!\n").toBase64() + "\r\n.\r\n"));
+        QVERIFY(!rozmowa.contains("Bcc"));
+
+        // Wersja pokazowa: wiadomości w pliku
+        PocztaPlik plik(m_folder->filePath("poczta.txt"));
+        plik.wyslij("anna@example.com", "Temat", "Treść");
+        QFile zapisane(m_folder->filePath("poczta.txt"));
+        QVERIFY(zapisane.open(QIODevice::ReadOnly) && zapisane.readAll().contains("do: anna@example.com · Temat\n\nTreść"));
+    }
+
+    void mapa()
+    {
+        QVERIFY(Mapa::wPolsce(10, 568, 350));     // Zakopane
+        QVERIFY(!Mapa::wPolsce(10, 301, 385));    // Nowy Jork
+        QVERIFY(!Mapa::wPolsce(3, 4, 2));         // za daleko
+        QCOMPARE(get("/mapa/10/301/385.png").kod, 404);
+        QCOMPARE(get("/mapa/10/568/../../x.png").kod, 404);
     }
 
     void zleZapytania()
     {
-        QVERIFY(get("/../secrets.txt").startsWith("HTTP/1.1 404"));
-        QVERIFY(zapytaj("POST /api/dostepnosc HTTP/1.1\r\nContent-Length: 0\r\n\r\n").startsWith("HTTP/1.1 405"));
-        QVERIFY(zapytaj("bzdura\r\n\r\n").startsWith("HTTP/1.1 400"));
-        QVERIFY(zapytaj("GET / HTTP/1.1\r\nX: " + QByteArray(9000, 'a')).startsWith("HTTP/1.1 431"));
-        const QByteArray head = zapytaj("HEAD / HTTP/1.1\r\n\r\n");
-        QVERIFY(head.startsWith("HTTP/1.1 200") && head.endsWith("\r\n\r\n"));
-        QCOMPARE(m_baza->zapytan, 0);
+        QCOMPARE(get("/../secrets.txt").kod, 404);
+        QCOMPARE(get("/api/nie-ma").kod, 404);
+        QCOMPARE(zapytaj("PUT / HTTP/1.1\r\n\r\n").kod, 405);
+        QCOMPARE(zapytaj("bzdura\r\n\r\n").kod, 400);
+        QCOMPARE(zapytaj("GET / HTTP/1.1\r\nX: " + QByteArray(9000, 'a')).kod, 431);
+        QCOMPARE(zapytaj("POST /api/wycena HTTP/1.1\r\nContent-Type: application/json\r\nContent-Length: 99999\r\n\r\n").kod, 413);
+        const Wynik head = zapytaj("HEAD / HTTP/1.1\r\n\r\n");
+        QVERIFY(head.kod == 200 && head.tresc.isEmpty());
+
+        // Obca strona nie wyśle nic w imieniu zalogowanego klienta
+        const QByteArray obca = zapytaniePost("/api/konto/wyloguj", {}, "").replace("Origin: http://localhost", "Origin: http://zla.example");
+        QCOMPARE(zapytaj(obca).kod, 403);
+        QCOMPARE(zapytaj("POST /api/konto/wyloguj HTTP/1.1\r\nHost: localhost\r\nContent-Type: text/plain\r\n\r\n").kod, 403);
+
+        // Bez https konta działają tylko na komputerze z serwerem – hasło nie idzie siecią otwartym tekstem
+        const QByteArray zSieci = zapytaniePost("/api/konto/zaloz", noweKonto("anna@example.com"), "")
+                                      .replace("Host: localhost", "Host: 192.168.1.5").replace("http://localhost", "http://192.168.1.5");
+        QCOMPARE(zapytaj(zSieci).kod, 403);
+        QVERIFY(m_udawana->zapytania.isEmpty());
+
+        // Strona z adresem https: konta tylko dla zapytań, które przeszły przez program od szyfrowania
+        m_serwer = std::make_unique<SerwerWww>("https://192.168.1.5");
+        m_serwer->dodaj(*m_konta);
+        QVERIFY(m_serwer->uruchom(QHostAddress(QHostAddress::LocalHost), 0));
+        QCOMPARE(zapytaj(zSieci).kod, 403);
+        const Wynik szyfrowane = zapytaj(QByteArray(zSieci).replace("Origin: http:", "X-Forwarded-Proto: https\r\nOrigin: https:"));
+        QCOMPARE(szyfrowane.kod, 200);
+        QVERIFY(szyfrowane.naglowki.contains("Strict-Transport-Security"));
     }
 };
 

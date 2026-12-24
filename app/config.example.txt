@@ -14,3 +14,11 @@ serwer_url=https://TWOJ-PROJEKT.supabase.co
 
 # Plik z kluczem do serwera (wzór: secrets.example.txt)
 plik_klucza=secrets.txt
+
+# --- Tylko strona WWW ---
+# Publiczny adres strony. Bez https konta klientów działają tylko na komputerze, na którym działa serwer.
+adres_strony=
+# Skrzynka, z której idą wiadomości do klientów (SMTP z szyfrowaniem, port 465); hasło: smtp_haslo w secrets.txt.
+# Puste = wiadomości zapisują się w dane/poczta.txt.
+smtp_serwer=
+smtp_login=

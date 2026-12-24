@@ -1,0 +1,22 @@
+# Dane firmy na stronę WWW: stopka, kontakt, regulamin, polityka prywatności.
+# Dopóki brakuje nazwy, adresu, NIP, e-maila albo telefonu, strona ma pasek „wersja pokazowa”,
+# a w dokumentach zamiast danych jest [uzupełnij].
+
+# np. Wypożyczalnia Zimowa Jan Kowalski, Anna Nowak s.c.
+nazwa=
+# siedziba: ulica i numer, kod pocztowy, miejscowość
+adres=
+nip=
+# REGON oraz wpis: CEIDG albo numer KRS i sąd, który prowadzi akta
+regon=
+rejestr=
+# adres i telefon do klientów
+email=
+telefon=
+# od kiedy obowiązuje regulamin i polityka prywatności, np. 15 stycznia 2027 r.
+obowiazuje_od=
+# kto prowadzi serwer strony (hosting) i skrzynkę, z której idą wiadomości
+hosting=
+poczta=
+# region bazy: Supabase -> Project Settings -> General, np. Frankfurt (Niemcy)
+region_bazy=
