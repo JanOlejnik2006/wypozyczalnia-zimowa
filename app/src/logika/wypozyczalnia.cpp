@@ -82,7 +82,18 @@ bool Wypozyczalnia::wczytaj(QString* blad)
     m_klienci = std::move(klienci);
     m_wypozyczenia = std::move(wypozyczenia);
     m_cennik = cennik;   // strategie trzymają referencję do m_cennik, więc widzą nowy cennik
+    m_wczytane = true;
     return true;
+}
+
+// Po nieudanym wczytaniu listy są puste, a zapis to zawsze cały plik – dopisanie jednej osoby
+// skasowałoby wszystkich pozostałych
+bool Wypozyczalnia::moznaDodawac(QString* blad) const
+{
+    if (!m_wczytane && blad) {
+        *blad = "dane nie zostały wczytane – popraw plik i uruchom program ponownie";
+    }
+    return m_wczytane;
 }
 
 void Wypozyczalnia::ustawPracownika(const QString& login)
@@ -166,6 +177,9 @@ bool Wypozyczalnia::dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad)
         if (blad) *blad = "brak sprzętu do dodania";
         return false;
     }
+    if (!moznaDodawac(blad)) {
+        return false;
+    }
     if (znajdzSprzet(nowy->uid())) {
         if (blad) *blad = "sprzęt z UID " + nowy->uid() + " już jest";
         return false;
@@ -178,6 +192,10 @@ bool Wypozyczalnia::dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad)
     }
     if (nowy->lokalizacja().isEmpty()) {
         nowy->ustawLokalizacje(m_oddzial);
+    }
+    if (nowy->oddzial().isEmpty() || nowy->lokalizacja().isEmpty()) {
+        if (blad) *blad = "brak oddziału – wpisz go w config.txt";
+        return false;
     }
 
     const QString uid = nowy->uid();
@@ -256,6 +274,9 @@ std::vector<const Klient*> Wypozyczalnia::szukajKlientow(const QString& fraza) c
 bool Wypozyczalnia::dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
                                  QString* idNowego, QString* blad)
 {
+    if (!moznaDodawac(blad)) {
+        return false;
+    }
     QString i = imie;
     QString n = nazwisko;
     QString t = telefon;

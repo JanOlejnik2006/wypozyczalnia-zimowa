@@ -24,6 +24,9 @@ const QList<Rezerwacja>& Wypozyczalnia::rezerwacje() const
 
 bool Wypozyczalnia::klientZKonta(const Klient& konto, QString* idKlienta, QString* blad)
 {
+    if (!moznaDodawac(blad)) {
+        return false;
+    }
     // Średnik rozdziela pola w pliku, a pusty wpis uszkodziłby plik z klientami
     const auto czyste = [](QString tekst) { return tekst.replace(';', ' ').simplified(); };
     const QString nazwisko = czyste(konto.nazwisko());

@@ -58,6 +58,18 @@ private:
         QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
     }
 
+    // Treść wszystkich plików danych – do sprawdzenia, że nic się nie zmieniło
+    QByteArray trescPlikow() const
+    {
+        QByteArray wynik;
+        const QDir folder(m_folder->path());
+        for (const QString& nazwa : folder.entryList(QDir::Files, QDir::Name)) {
+            QFile plik(folder.filePath(nazwa));
+            if (plik.open(QIODevice::ReadOnly)) wynik += nazwa.toUtf8() + "\n" + plik.readAll();
+        }
+        return wynik;
+    }
+
     QString wypozyczNartyButyKask(int dni)
     {
         QString id;
@@ -602,6 +614,63 @@ private slots:
         QCOMPARE(m_w->doOddania(NARTY), 0.0);
         QVERIFY(m_w->zwroc(NARTY, false));
         QCOMPARE(m_w->doOddania(NARTY), 0.0);
+    }
+
+    // Uszkodzony plik: nic się nie wczytuje, a żadna operacja nie może nadpisać dobrych plików
+    void uszkodzonyPlik()
+    {
+        const QString id = wypozyczNartyButyKask(2);
+        QFile sprzet(m_folder->filePath("sprzet.txt"));
+        QVERIFY(sprzet.open(QIODevice::Append));
+        sprzet.write("AABBCCDD;kij\n");
+        sprzet.close();
+        const QByteArray przed = trescPlikow();
+
+        Wypozyczalnia uszkodzona(*m_repozytorium, *m_zegar, "ZAKOPANE");
+        QString blad;
+        QVERIFY(!uszkodzona.wczytaj(&blad));
+        QVERIFY2(blad.startsWith("sprzet.txt, linia "), qPrintable(blad));
+
+        QVERIFY(!uszkodzona.dodajKlienta("Ewa", "Testowa", "+48 600 000 111", nullptr, &blad));
+        QVERIFY2(blad.contains("nie zostały wczytane"), qPrintable(blad));
+        std::unique_ptr<Sprzet> nowy = Sprzet::utworz("kijki", "AABBCCDD", "Kijki 110");
+        QVERIFY(nowy->ustawCechy("dlugosc=110"));
+        QVERIFY(!uszkodzona.dodajSprzet(std::move(nowy), &blad));
+        QVERIFY2(blad.contains("nie zostały wczytane"), qPrintable(blad));
+        Klient zeStrony(QString(), "Ewa", "Testowa", "600000111");
+        zeStrony.ustawKonto("11111111-2222-3333-4444-555555555555");
+        QVERIFY(!uszkodzona.klientZKonta(zeStrony, nullptr, &blad));
+        QVERIFY2(blad.contains("nie zostały wczytane"), qPrintable(blad));
+        QVERIFY(!uszkodzona.wypozycz(ANNA, {KASK}, 1));
+        QVERIFY(!uszkodzona.przedluz(id, 1));
+        QVERIFY(!uszkodzona.zwroc(NARTY, false));
+        QVERIFY(!uszkodzona.zmienStan(KASK_W_SERWISIE, StanSprzetu::Dostepny));
+        QCOMPARE(trescPlikow(), przed);
+    }
+
+    // Program nie może sam zapisać pliku, którego potem nie wczyta
+    void zapisaneDaneDajaSieWczytac()
+    {
+        QString blad;
+        QVERIFY(!m_w->dodajKlienta("Ewa", ";", "", nullptr, &blad));   // średnik rozdziela pola w pliku
+        QVERIFY2(m_w->dodajKlienta("Ewa", "Nowak;Testowa", "", nullptr, &blad), qPrintable(blad));
+
+        std::unique_ptr<Sprzet> bezNazwy = Sprzet::utworz("kijki", "AABBCCDD", " ; ");
+        QVERIFY(bezNazwy->ustawCechy("dlugosc=110"));
+        QVERIFY(!m_w->dodajSprzet(std::move(bezNazwy), &blad));
+
+        // Bez oddziału w config.txt nie wiadomo, gdzie leży sprzęt
+        Wypozyczalnia bezOddzialu(*m_repozytorium, *m_zegar, "");
+        QVERIFY(bezOddzialu.wczytaj());
+        std::unique_ptr<Sprzet> kijki = Sprzet::utworz("kijki", "AABBCCDD", "Kijki 110");
+        QVERIFY(kijki->ustawCechy("dlugosc=110"));
+        QVERIFY(!bezOddzialu.dodajSprzet(std::move(kijki), &blad));
+        QVERIFY2(blad.contains("config.txt"), qPrintable(blad));
+
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->klienci().size(), std::size_t(6));
+        QCOMPARE(ponownie->klienci().back().nazwisko(), QString("Nowak Testowa"));
+        QCOMPARE(m_w->klienci().back().nazwisko(), QString("Nowak Testowa"));   // w pamięci to samo co w pliku
     }
 };
 
