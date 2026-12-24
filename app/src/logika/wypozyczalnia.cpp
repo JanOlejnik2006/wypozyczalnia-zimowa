@@ -671,6 +671,24 @@ std::vector<const Wypozyczenie*> Wypozyczalnia::otwarte() const
     return wynik;
 }
 
+std::vector<const Wypozyczenie*> Wypozyczalnia::szukajOtwartych(const QString& fraza) const
+{
+    const QString f = fraza.trimmed();
+    QSet<QString> klienci;
+    for (const Klient* klient : szukajKlientow(f)) {
+        klienci.insert(klient->id());
+    }
+    // Bez cyfry to nie numer – inaczej „zak” pasowałoby do każdego ZAKOPANE-…
+    const bool numer = std::any_of(f.begin(), f.end(), [](QChar znak) { return znak.isDigit(); });
+    std::vector<const Wypozyczenie*> wynik;
+    for (const Wypozyczenie* w : otwarte()) {
+        if (klienci.contains(w->idKlienta()) || (numer && w->id().contains(f, Qt::CaseInsensitive))) {
+            wynik.push_back(w);
+        }
+    }
+    return wynik;
+}
+
 // ------------------------------------------------------------------ zapis i synchronizacja
 
 void Wypozyczalnia::ustawKolejke(KolejkaSync* kolejka)

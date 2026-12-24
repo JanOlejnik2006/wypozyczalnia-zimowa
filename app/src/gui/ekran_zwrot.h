@@ -4,6 +4,7 @@
 // Kilka sztuk naraz: każda niezwrócona sztuka ma w tabeli pole „Zwrot” (i „Uszkodzony”).
 // Skan zaznacza swoją sztukę, „Zaznacz wszystkie” – całe wypożyczenie klienta;
 // „Zwróć zaznaczone” / „Zgłoś zgubienie…” działają na wszystkie zaznaczone.
+// Bez skanu (klient dzwoni albo wszystko zgubił) wypożyczenie otwiera się z pola na górze.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
@@ -19,7 +20,9 @@
 #include "logika/wypozyczalnia.h"
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
+class QStandardItemModel;
 class QTableWidget;
 class ObceWypozyczenie;
 class SiecOddzialow;
@@ -49,6 +52,8 @@ private:
     void szukajWInnychOddzialach(const QString& uid, const QString& gdyBrak);
     void zwrocObce(ObceWypozyczenie& obce, const QString& uid);
     void ustawWypozyczenie(const QString& id);   // nowe wypożyczenie – czyści zaznaczenia
+    void szukajBezSkanu(const QString& fraza);   // podpowiedzi pod polem
+    void wybierzBezSkanu(const QString& id);
     QStringList zaznaczone() const;              // zaznaczone i jeszcze niezwrócone, w kolejności tabeli
     void zaznaczWszystkie();
     void zwroc();
@@ -66,6 +71,8 @@ private:
     QSet<QString> m_doZwrotu;   // UID zaznaczone w kolumnie „Zwrot”
     QSet<QString> m_uszkodzone; // UID zaznaczone w kolumnie „Uszkodzony”
 
+    QLineEdit* m_szukaj = nullptr;
+    QStandardItemModel* m_znalezione = nullptr;
     QLabel* m_naglowek = nullptr;
     QLabel* m_szczegoly = nullptr;
     QTableWidget* m_tabela = nullptr;

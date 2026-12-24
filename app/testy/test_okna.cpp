@@ -1,12 +1,17 @@
-// Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko.
+// Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko, i zwrot bez skanu.
 
 #include <QtTest>
 
+#include <QCompleter>
 #include <QInputDialog>
+#include <QLabel>
+#include <QLineEdit>
+#include <QTableWidget>
 #include <QTemporaryDir>
 
 #include "czytnik/czytnik_klawiatura.h"
 #include "dane/repozytorium_plikowe.h"
+#include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
 #include "gui/okno_sprzetu.h"
 #include "logika/wypozyczalnia.h"
@@ -15,6 +20,8 @@
 namespace {
 
 const QString NARTY = "6CB3DC42";
+const QString BUTY = "A214986A";
+const QString KASK = "D0AC75E7";
 
 }  // namespace
 
@@ -68,6 +75,42 @@ private slots:
 
         QVERIFY(czytnik->wprowadz(NARTY));
         QCOMPARE(naEkran.size(), 2);
+    }
+
+    // Klient dzwoni albo wszystko zgubił – wypożyczenie z nazwiska, bez skanowania
+    void zwrotBezSkanu()
+    {
+        QString anny;
+        QString piotra;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY, BUTY}, 2, &anny));
+        QVERIFY(m_w->wypozycz("K000002", {KASK}, 2, &piotra));
+
+        EkranZwrot ekran(*m_w);
+        ekran.show();
+        auto* szukaj = ekran.findChild<QLineEdit*>();
+        auto* tabela = ekran.findChild<QTableWidget*>();
+        QVERIFY(szukaj && tabela);
+
+        // Jedno pasujące – wystarczy Enter
+        QTest::keyClicks(szukaj, "nowak");
+        QCOMPARE(szukaj->completer()->model()->rowCount(), 1);
+        QTest::keyClick(szukaj, Qt::Key_Return);
+        QCOMPARE(tabela->rowCount(), 2);
+        QTRY_VERIFY(szukaj->text().isEmpty());
+
+        // Numer pasuje do obu – wybór z listy strzałką
+        QTest::keyClicks(szukaj, "00000");
+        QCOMPARE(szukaj->completer()->model()->rowCount(), 2);
+        QTest::keyClick(szukaj, Qt::Key_Return);
+        QCOMPARE(tabela->rowCount(), 2);   // sam Enter niczego nie zgaduje
+        QTest::keyClick(szukaj, Qt::Key_Backspace);
+        QWidget* lista = szukaj->completer()->popup();
+        QTRY_VERIFY(lista->isVisible());
+        QTest::keyClick(lista, Qt::Key_Down);
+        QTest::keyClick(lista, Qt::Key_Down);
+        QTest::keyClick(lista, Qt::Key_Return);
+        QCOMPARE(tabela->rowCount(), 1);
+        QTRY_VERIFY(szukaj->text().isEmpty());
     }
 };
 

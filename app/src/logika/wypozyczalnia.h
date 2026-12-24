@@ -177,6 +177,8 @@ public:
     const Wypozyczenie* znajdzWypozyczenie(const QString& id) const;
     std::vector<const Wypozyczenie*> otwarte() const;
     std::vector<const Wypozyczenie*> przeterminowane() const;   // wg zegar().dzis()
+    // Otwarte wypożyczenia bez skanowania: nazwisko, telefon albo numer (np. "12" lub "ZAKOPANE-000012")
+    std::vector<const Wypozyczenie*> szukajOtwartych(const QString& fraza) const;
 
 private:
     const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej

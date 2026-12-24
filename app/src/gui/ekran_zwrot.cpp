@@ -1,12 +1,15 @@
 #include "gui/ekran_zwrot.h"
 
+#include <QCompleter>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
 #include <QLabel>
+#include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QStandardItemModel>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -47,6 +50,17 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     : QWidget(rodzic), m_wypozyczalnia(wypozyczalnia)
 {
     auto* uklad = new QVBoxLayout(this);
+
+    // --- Bez skanu: listę podpowiedzi układa szukajBezSkanu(), QCompleter tylko ją pokazuje ---
+    m_szukaj = new QLineEdit;
+    m_szukaj->setPlaceholderText("Bez skanu: nazwisko, telefon albo numer wypożyczenia");
+    m_szukaj->setClearButtonEnabled(true);
+    m_znalezione = new QStandardItemModel(this);
+    auto* podpowiedzi = new QCompleter(m_znalezione, this);
+    podpowiedzi->setCompletionMode(QCompleter::UnfilteredPopupCompletion);
+    podpowiedzi->setMaxVisibleItems(12);
+    m_szukaj->setCompleter(podpowiedzi);
+    uklad->addWidget(m_szukaj);
 
     // --- Wypożyczenie zeskanowanej sztuki ---
     auto* grupa = new QGroupBox("Wypożyczenie");
@@ -106,6 +120,13 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
         if (pole->column() == KolZwrot && pole->checkState() != Qt::Checked) m_uszkodzone.remove(uid);
         QTimer::singleShot(0, this, &EkranZwrot::odswiez);   // nie przebudowywać tabeli w trakcie jej sygnału
     });
+    connect(m_szukaj, &QLineEdit::textEdited, this, &EkranZwrot::szukajBezSkanu);
+    connect(podpowiedzi, qOverload<const QModelIndex&>(&QCompleter::activated), this, [this](const QModelIndex& wybrane) {
+        wybierzBezSkanu(wybrane.data(Qt::UserRole).toString());
+    });
+    connect(m_szukaj, &QLineEdit::returnPressed, this, [this] {
+        if (m_znalezione->rowCount() == 1) wybierzBezSkanu(m_znalezione->item(0)->data(Qt::UserRole).toString());
+    });
     connect(m_wszystkie, &QPushButton::clicked, this, &EkranZwrot::zaznaczWszystkie);
     connect(m_zwroc, &QPushButton::clicked, this, &EkranZwrot::zwroc);
     connect(m_zgubiony, &QPushButton::clicked, this, &EkranZwrot::zglosZgubienie);
@@ -143,6 +164,35 @@ void EkranZwrot::obsluzTag(const QString& uid)
     emit komunikat(QString("Do zwrotu: %1 (zaznaczone: %2 z %3)")
                        .arg(sztuka->nazwa()).arg(zaznaczone().size()).arg(w->liczbaNiezwroconych()),
                    false);
+}
+
+void EkranZwrot::szukajBezSkanu(const QString& fraza)
+{
+    m_znalezione->clear();
+    if (fraza.trimmed().isEmpty()) return;
+    const QDate dzis = m_wypozyczalnia.zegar().dzis();
+    for (const Wypozyczenie* w : m_wypozyczalnia.szukajOtwartych(fraza)) {
+        const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
+        QString opis = klient->pelneNazwisko();
+        if (!klient->telefon().isEmpty()) opis += "  ·  " + klient->telefon();
+        opis += "  ·  " + w->id() + "  ·  do " + w->opisTerminu();
+        if (w->przeterminowane(dzis)) opis += "  ⚠";
+        auto* pozycja = new QStandardItem(opis);
+        pozycja->setData(w->id(), Qt::UserRole);
+        m_znalezione->appendRow(pozycja);
+    }
+    if (m_znalezione->rowCount() == 0) emit komunikat("Nie ma otwartego wypożyczenia: " + fraza.trimmed(), true);
+}
+
+void EkranZwrot::wybierzBezSkanu(const QString& id)
+{
+    if (id != m_idWypozyczenia) {
+        ustawWypozyczenie(id);
+    }
+    odswiez();
+    m_znalezione->clear();
+    QTimer::singleShot(0, m_szukaj, &QLineEdit::clear);   // QCompleter wpisuje wybrany opis dopiero po tym sygnale
+    emit komunikat("Wypożyczenie " + id, false);
 }
 
 void EkranZwrot::ustawSiec(SiecOddzialow* siec)
@@ -239,7 +289,7 @@ void EkranZwrot::odswiez()
     m_tabela->setRowCount(0);
 
     if (!w) {
-        m_naglowek->setText("<h3>Zeskanuj sprzęt, który klient oddaje</h3>");
+        m_naglowek->setText("<h3>Zeskanuj sprzęt, który klient oddaje, albo znajdź wypożyczenie wyżej</h3>");
         m_szczegoly->clear();
         for (QWidget* p : {static_cast<QWidget*>(m_wszystkie), static_cast<QWidget*>(m_zwroc),
                            static_cast<QWidget*>(m_zgubiony), static_cast<QWidget*>(m_przedluz)}) {

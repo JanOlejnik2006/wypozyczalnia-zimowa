@@ -480,6 +480,25 @@ private slots:
         }
         QCOMPARE(m_w->usunStareDane(&blad), 0);   // drugi raz nie ma już czego
     }
+
+    void wypozyczenieBezSkanu()
+    {
+        const QString anny = wypozyczNartyButyKask(2);
+        QString piotra;
+        QVERIFY(m_w->wypozycz("K000002", {"9265786A"}, 1, &piotra));
+        const auto szukaj = [this](const QString& fraza) {
+            QStringList wynik;
+            for (const Wypozyczenie* w : m_w->szukajOtwartych(fraza)) wynik << w->id();
+            return wynik;
+        };
+        QCOMPARE(szukaj("nowak"), QStringList{anny});
+        QCOMPARE(szukaj("601 200"), QStringList{piotra});            // fragment telefonu
+        QCOMPARE(szukaj(piotra.toLower()), QStringList{piotra});
+        QCOMPARE(szukaj("2"), (QStringList{anny, piotra}));          // telefon Anny i numer wypożyczenia Piotra
+        QVERIFY(szukaj("zak").isEmpty());                            // nazwa oddziału to nie numer
+        QVERIFY(m_w->zwroc("9265786A", false));
+        QVERIFY(szukaj("kowalski").isEmpty());                       // zamknięte
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWypozyczalnia)
