@@ -44,7 +44,7 @@
     <circle cx="640" cy="395" r="5" fill="#bf8700"/><text x="628" y="399" class="pin">GPIO19</text>
     <circle cx="640" cy="435" r="5" fill="#1a7f37"/><text x="628" y="439" class="pin">GPIO18</text>
     <circle cx="640" cy="475" r="5" fill="#8c959f"/><text x="628" y="479" class="nc">GPIO15</text>
-    <circle cx="640" cy="515" r="5" fill="#57606a"/><text x="628" y="519" class="pin">GPIO14</text>
+    <circle cx="640" cy="515" r="5" fill="#8c959f"/><text x="628" y="519" class="nc">GPIO14</text>
     <circle cx="640" cy="555" r="5" fill="#8c959f"/><text x="628" y="559" class="nc">GPIO9</text>
     <circle cx="640" cy="595" r="5" fill="#2da44e"/><text x="628" y="599" class="pin">GPIO8</text>
   </g>
@@ -86,7 +86,7 @@
     <circle cx="1010" cy="570" r="5" fill="#8c959f"/><text x="1010" y="555" class="nc" font-size="11">VCC</text>
     <circle cx="1050" cy="570" r="5" fill="#8c959f"/><text x="1050" y="555" class="nc" font-size="11">GND</text>
     <circle cx="1090" cy="570" r="5" fill="#1a7f37"/><text x="1090" y="555" class="pin" font-size="11">IRQ</text>
-    <circle cx="1125" cy="570" r="5" fill="#57606a"/><text x="1125" y="555" class="pin" font-size="11">RSTO</text>
+    <circle cx="1125" cy="570" r="5" fill="#8c959f"/><text x="1125" y="555" class="nc" font-size="11">RSTO</text>
   </g>
 
   <!-- ESP ↔ PN532 wires -->
@@ -95,13 +95,11 @@
   <path class="w" d="M640 355 H820" stroke="#0969da"/>
   <path class="w" d="M640 395 H820" stroke="#bf8700"/>
   <path class="w" d="M640 435 H760 V700 H1090 V575" stroke="#1a7f37"/>
-  <path class="w" d="M640 515 H730 V730 H1125 V575" stroke="#57606a" stroke-dasharray="8 6"/>
   <g class="note">
     <text x="660" y="309">3.3 V – not 5 V</text>
     <text x="660" y="349">I2C SDA</text>
     <text x="660" y="389">I2C SCL</text>
     <text x="780" y="693">IRQ – tag in the field</text>
-    <text x="780" y="723">RSTO – PN532 output, not used by firmware</text>
   </g>
 
   <path class="w" d="M640 595 H668" stroke="#2da44e"/><text x="672" y="599" class="net" fill="#2da44e" font-size="11">DIN</text>
@@ -109,8 +107,7 @@
 
   <!-- GPIO4: reserved -->
   <path class="w" d="M440 475 H400" stroke="#8c959f" stroke-dasharray="3 5"/>
-  <text x="392" y="472" text-anchor="end" class="note">not connected – PN532 reset pin in firmware;</text>
-  <text x="392" y="488" text-anchor="end" class="note">planned: RSTPDN pad (issue #66)</text>
+  <text x="392" y="479" text-anchor="end" class="note">not connected – PN532 reset pin in firmware</text>
 
   <!-- ===================== active buzzer ===================== -->
   <path class="w" d="M440 515 H330 V600 H300" stroke="#8250df"/>
@@ -143,8 +140,7 @@
   <g transform="translate(60,785)">
     <text x="0" y="0" class="note" font-weight="bold">Legend</text>
     <circle cx="70" cy="-4" r="5" fill="#8c959f"/><text x="82" y="0" class="note">unused pin</text>
-    <path d="M170 -4 H210" class="w" stroke="#57606a" stroke-dasharray="8 6"/><text x="218" y="0" class="note">connected, not used by firmware</text>
-    <text x="430" y="0" class="net" fill="#1f2328">GND</text><text x="465" y="0" class="note">/</text><text x="475" y="0" class="net" fill="#d1242f">5V</text><text x="500" y="0" class="note">net label – connect to the ESP32-C6 pin of the same name</text>
+    <text x="170" y="0" class="net" fill="#1f2328">GND</text><text x="205" y="0" class="note">/</text><text x="215" y="0" class="net" fill="#d1242f">5V</text><text x="240" y="0" class="note">net label – connect to the ESP32-C6 pin of the same name</text>
     <text x="0" y="24" class="note">LED colours: yellow – PN532 starting · dim green – ready · 3 blue blinks + beep – tag read · red + long beep – PN532 not responding</text>
   </g>
 </svg>

@@ -30,10 +30,9 @@ const int PIN_SDA = 20;   // na PN532 opisany jako SDA / TXD
 const int PIN_SCL = 19;   // na PN532 opisany jako SCL / RXD
 const int PIN_IRQ = 18;
 
-// RSTO z PN532 (podłączony do GPIO14) to WYJŚCIE układu, nie wejście resetu,
-// więc go nie używamy. Biblioteka wymaga pinu resetu i ustawia go jako wyjście –
-// dajemy GPIO4. Jeśli połączyć z nim pad RSTPDN płytki PN532, biblioteka
-// będzie resetować PN532 przy każdym starcie (wyjście z każdego zawieszenia).
+// Biblioteka wymaga pinu resetu PN532 i ustawia go jako wyjście – dajemy wolny GPIO4.
+// Jeśli połączyć z nim pad RSTPDN płytki PN532, biblioteka będzie resetować PN532
+// przy każdym starcie (wyjście z każdego zawieszenia).
 const int PIN_RESET_NIEUZYWANY = 4;
 
 // Dioda WS2812B i jasność kolorów (0–255; mała, żeby nie oślepiała i nie brała dużo prądu)

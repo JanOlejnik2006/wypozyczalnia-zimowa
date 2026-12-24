@@ -32,7 +32,6 @@ Cała logika wypożyczeń jest w aplikacji – czytnik tylko czyta, świeci i pi
 | SDA (na spodzie: TXD) | GPIO20 | |
 | SCL (na spodzie: RXD) | GPIO19 | |
 | IRQ | GPIO18 | |
-| RSTO | GPIO14 | wyjście PN532 – program go nie używa, można odłączyć |
 
 ## Dioda (WS2812B)
 
