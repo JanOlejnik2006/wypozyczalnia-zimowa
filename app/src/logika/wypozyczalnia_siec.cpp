@@ -18,14 +18,14 @@
 // ------------------------------------------------------------------ zwrot w innym oddziale
 
 Wypozyczalnia::WynikZwrotu Wypozyczalnia::kosztZwrotuObcego(const ObceWypozyczenie& obce, const QString& uid,
-                                                            bool uszkodzony) const
+                                                            bool uszkodzony, double oplata) const
 {
     const Sprzet* sztuka = obce.sprzet(uid);
     if (!sztuka) {
         return {};
     }
     WynikZwrotu wy = policzKary(obce.wypozyczenie(), *sztuka,
-                                uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny);
+                                uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny, oplata);
     if (obce.wypozyczenie().oddzial() != m_oddzial) {
         wy.doplataOddzial = m_cennik.oplaty().zwrotWInnymOddziale;
         wy.kara += wy.doplataOddzial;
@@ -34,7 +34,7 @@ Wypozyczalnia::WynikZwrotu Wypozyczalnia::kosztZwrotuObcego(const ObceWypozyczen
 }
 
 bool Wypozyczalnia::zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool uszkodzony, WynikZwrotu* wynik,
-                              QString* blad)
+                              QString* blad, double oplata)
 {
     const QString u = uid.trimmed().toUpper();
     const Sprzet* zSerwera = obce.sprzet(u);
@@ -48,7 +48,7 @@ bool Wypozyczalnia::zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool u
         return false;
     }
 
-    WynikZwrotu wy = kosztZwrotuObcego(obce, u, uszkodzony);
+    WynikZwrotu wy = kosztZwrotuObcego(obce, u, uszkodzony, oplata);
 
     // Sztuka zostaje w tym oddziale. Nazwa i cechy z serwera, nawet gdy ją znamy – mógł je poprawić inny oddział.
     std::unique_ptr<Sprzet> sztuka = KolejkaSync::sprzetZWiersza(KolejkaSync::wierszSprzetu(*zSerwera));

@@ -37,6 +37,7 @@ private:
     void zaznacz(const QString& uid);
     QString zaznaczonyUid() const;
     void zmienStan();
+    void oddajRoznice(const QString& uid);   // po naprawie, gdy klient zapłacił za uszkodzenie
     void dodajSprzet(const QString& uid = QString());
     void poprawSprzet();
 

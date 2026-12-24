@@ -566,6 +566,43 @@ private slots:
         QCOMPARE(raport.wiersze(*ponownie).back().komorki()[6], QString("0"));   // RAZEM, zgubione
         QVERIFY(RaportPopularnosci().tekst(*ponownie).contains("(stara naklejka)"));   // ale był wypożyczany
     }
+
+    // Regulamin: kwota z cennika jest najwyższa, a gdy naprawa kosztuje mniej, oddajemy różnicę
+    void tanszaNaprawa()
+    {
+        QString blad;
+        Wypozyczalnia::WynikZwrotu wynik;
+        const QString id = wypozyczNartyButyKask(1);
+        m_zegar->przesun(3);   // 2 dni po terminie
+        QVERIFY(m_w->zwroc(NARTY, true, &wynik, &blad, 250.0));      // cennik: 400
+        QCOMPARE(wynik.karaUszkodzenie, 250.0);
+        QCOMPARE(wynik.kara, 160.0 + 250.0);
+        QVERIFY(m_w->zwroc(BUTY, true, &wynik, &blad, 9999.0));      // więcej niż w cenniku się nie da
+        QCOMPARE(wynik.karaUszkodzenie, 150.0);
+        QVERIFY(m_w->zwroc(KASK, false, &wynik, &blad, 50.0));       // nieuszkodzony – nic
+        QCOMPARE(wynik.karaUszkodzenie, 0.0);
+        QCOMPARE(wynik.rozliczenie, 550.0 - (160.0 + 250.0) - (80.0 + 150.0) - 40.0);
+
+        // Po naprawie: opłata za uszkodzenie do oddania, za spóźnienie nie
+        const Wypozyczenie* w = nullptr;
+        QCOMPARE(m_w->doOddania(NARTY, &w), 250.0);
+        QCOMPARE(w->id(), id);
+        QCOMPARE(m_w->doOddania(KASK), 0.0);
+        QVERIFY(!m_w->oddajRoznice(NARTY, 250.01, &blad));
+        QVERIFY2(blad.contains("250.00"), qPrintable(blad));
+        QVERIFY(!m_w->oddajRoznice(NARTY, 0.0, &blad));
+        QVERIFY2(m_w->oddajRoznice(NARTY, 70.5, &blad), qPrintable(blad));
+        QCOMPARE(wczytajPonownie()->znajdzWypozyczenie(id)->pozycja(NARTY)->kara(), 160.0 + 179.5);
+        QCOMPARE(m_w->doOddania(NARTY), 179.5);
+        QCOMPARE(m_w->znajdzWypozyczenie(id)->pozycja(NARTY)->dataZwrotu(), m_zegar->dzis());
+
+        // Następny klient oddał bez uszkodzeń – z dawnej opłaty nic się już nie oddaje
+        QVERIFY(m_w->zmienStan(NARTY, StanSprzetu::Dostepny));
+        QVERIFY(m_w->wypozycz("K000002", {NARTY}, 1));
+        QCOMPARE(m_w->doOddania(NARTY), 0.0);
+        QVERIFY(m_w->zwroc(NARTY, false));
+        QCOMPARE(m_w->doOddania(NARTY), 0.0);
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWypozyczalnia)

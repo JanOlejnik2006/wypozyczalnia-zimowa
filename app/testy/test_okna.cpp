@@ -1,13 +1,16 @@
-// Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko, i zwrot bez skanu.
+// Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko, zwrot bez skanu, opłata za uszkodzenie.
 
 #include <QtTest>
 
 #include <QCompleter>
+#include <QDoubleSpinBox>
 #include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
+#include <QPushButton>
 #include <QTableWidget>
 #include <QTemporaryDir>
+#include <QTimer>
 
 #include "czytnik/czytnik_klawiatura.h"
 #include "dane/repozytorium_plikowe.h"
@@ -33,6 +36,17 @@ private:
     std::unique_ptr<RepozytoriumPlikowe> m_repozytorium;
     std::unique_ptr<Zegar> m_zegar;
     std::unique_ptr<Wypozyczalnia> m_w;
+
+    // Wpisuje kwotę w okienko, które zaraz się otworzy, i zatwierdza je (albo anuluje)
+    void odpowiedz(double kwota, bool zatwierdz)
+    {
+        QTimer::singleShot(200, this, [kwota, zatwierdz] {
+            auto* pytanie = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            QVERIFY(pytanie);
+            pytanie->setDoubleValue(kwota);
+            zatwierdz ? pytanie->accept() : pytanie->reject();
+        });
+    }
 
 private slots:
     void init()
@@ -127,6 +141,38 @@ private slots:
         QTest::keyClick(lista, Qt::Key_Return);
         QCOMPARE(tabela->rowCount(), 1);
         QTRY_VERIFY(szukaj->text().isEmpty());
+    }
+
+    // Zaznaczenie „Uszkodzony” pyta o kwotę; anulowanie zdejmuje zaznaczenie
+    void oplataZaUszkodzenie()
+    {
+        QString id;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY, BUTY}, 1, &id));
+        EkranZwrot ekran(*m_w);
+        ekran.show();
+        ekran.obsluzTag(NARTY);
+        auto* tabela = ekran.findChild<QTableWidget*>();
+        constexpr int KOL_ZWROT = 0;
+        constexpr int KOL_USZKODZONY = 5;
+
+        odpowiedz(0.0, false);
+        tabela->item(1, KOL_USZKODZONY)->setCheckState(Qt::Checked);
+        QTRY_COMPARE(tabela->item(1, KOL_USZKODZONY)->checkState(), Qt::Unchecked);
+        QCOMPARE(tabela->item(1, KOL_ZWROT)->checkState(), Qt::Unchecked);
+
+        odpowiedz(120.0, true);   // w cenniku 150
+        tabela->item(1, KOL_USZKODZONY)->setCheckState(Qt::Checked);
+        QTRY_COMPARE(tabela->item(1, KOL_USZKODZONY)->text(), QString("120.00 zł"));
+        QCOMPARE(tabela->item(1, KOL_ZWROT)->checkState(), Qt::Checked);
+
+        for (QPushButton* przycisk : ekran.findChildren<QPushButton*>()) {
+            if (przycisk->text().startsWith("Zwróć zaznaczone")) przycisk->click();
+        }
+        const Wypozyczenie* w = m_w->znajdzWypozyczenie(id);
+        QVERIFY(!w->otwarte());
+        QCOMPARE(w->pozycja(NARTY)->kara(), 0.0);
+        QCOMPARE(w->pozycja(BUTY)->kara(), 120.0);
+        QCOMPARE(m_w->znajdzSprzet(BUTY)->stan(), StanSprzetu::Uszkodzony);
     }
 };
 

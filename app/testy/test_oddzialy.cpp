@@ -118,6 +118,7 @@ private slots:
         QVERIFY2(m_szczyrk->w->zwrocObce(*obce, NARTY, false, &wynik, &blad), qPrintable(blad));
         QVERIFY(!wynik.wszystkoZwrocone);
         QVERIFY(!m_szczyrk->w->zwrocObce(*obce, NARTY, false, nullptr, &blad));   // drugi raz się nie da
+        QCOMPARE(m_szczyrk->w->kosztZwrotuObcego(*obce, BUTY, true, 40.0).kara, 80.0 + 40.0 + 30.0);   // tańsza naprawa
         QVERIFY(m_szczyrk->w->zwrocObce(*obce, BUTY, true, &wynik));
         QVERIFY(wynik.wszystkoZwrocone);
         QCOMPARE(wynik.kara, 80.0 + 150.0 + 30.0);

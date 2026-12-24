@@ -79,6 +79,7 @@ public:
 
     static constexpr int MAKS_GODZIN = 24;   // dłużej – na dni
     static constexpr int LATA_DANYCH = 6;    // tyle od końca roku trzymamy dane klientów (polityka prywatności)
+    static constexpr double Z_CENNIKA = -1.0;   // opłata za uszkodzenie taka jak w cenniku
 
     // Wczytuje wszystko z repozytorium
     bool wczytaj(QString* blad = nullptr);
@@ -141,17 +142,23 @@ public:
     // --- Zwrot ---
     // Otwarte wypożyczenie, w którym jest niezwrócona sztuka o tym UID (nullptr = brak)
     const Wypozyczenie* wypozyczenieSprzetu(const QString& uid) const;
+    // oplata – za uszkodzenie, gdy naprawa kosztuje mniej niż w cenniku (wyższej regulamin nie dopuszcza)
     bool zwroc(const QString& uid, bool uszkodzony,
-               WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+               WynikZwrotu* wynik = nullptr, QString* blad = nullptr, double oplata = Z_CENNIKA);
     bool zglosZgubienie(const QString& uid,
                         WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+    // Po naprawie: ile najwyżej można oddać z opłaty za uszkodzenie przy ostatnim zwrocie tej sztuki (0 = nic).
+    // wypozyczenie – to, z którego wróciła uszkodzona
+    double doOddania(const QString& uid, const Wypozyczenie** wypozyczenie = nullptr) const;
+    bool oddajRoznice(const QString& uid, double kwota, QString* blad = nullptr);   // zmniejsza karę tej sztuki
 
     // --- Inne oddziały ---
     // Ile klient zapłaci za zwrot tej sztuki tutaj (kary i dopłata); niczego nie zmienia
-    WynikZwrotu kosztZwrotuObcego(const ObceWypozyczenie& obce, const QString& uid, bool uszkodzony) const;
+    WynikZwrotu kosztZwrotuObcego(const ObceWypozyczenie& obce, const QString& uid, bool uszkodzony,
+                                  double oplata = Z_CENNIKA) const;
     // Zwrot sprzętu wypożyczonego w innym oddziale: sztuka zostaje u nas, operacja idzie na serwer
     bool zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool uszkodzony,
-                   WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+                   WynikZwrotu* wynik = nullptr, QString* blad = nullptr, double oplata = Z_CENNIKA);
     // Zmiany zrobione przez inne oddziały (wiersze tabel sprzet i pozycje_wypozyczenia z serwera);
     // opisy – co się zmieniło, puste = nic. Wołać tylko przy pustej kolejce.
     bool zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray& zwroty,
@@ -209,9 +216,10 @@ private:
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
     // Kary za sztukę oddaną teraz w podanym stanie
-    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan) const;
+    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan, double oplata) const;
     // Wspólne dla zwroc() i zglosZgubienie(): kary, data zwrotu, nowy stan, ewentualne zamknięcie
-    bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad);
+    bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad,
+                       double oplata = Z_CENNIKA);
 
     Repozytorium& m_repozytorium;
     const Zegar& m_zegar;

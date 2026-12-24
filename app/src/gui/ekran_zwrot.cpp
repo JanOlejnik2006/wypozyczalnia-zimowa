@@ -16,6 +16,7 @@
 
 #include "dane/siec_oddzialow.h"
 #include "gui/okno_zwrotu_obcego.h"
+#include "gui/oplata_uszkodzenia.h"
 #include "logika/obce_wypozyczenie.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
@@ -35,7 +36,7 @@ QString zl(double kwota)
 
 enum Kolumna { KolZwrot, KolUid, KolNazwa, KolCena, KolStatus, KolUszkodzony, KolKara, LiczbaKolumn };
 
-// Pole do zaznaczania w tabeli (wyśrodkowane, bez tekstu)
+// Pole do zaznaczania w tabeli
 QTableWidgetItem* poleWyboru(bool zaznaczone)
 {
     auto* pole = new QTableWidgetItem;
@@ -109,16 +110,19 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_tabela, &QTableWidget::itemChanged, this, [this](QTableWidgetItem* pole) {
         if (pole->column() != KolZwrot && pole->column() != KolUszkodzony) return;
         const QString uid = m_tabela->item(pole->row(), KolUid)->text();
-        QSet<QString>& zbior = pole->column() == KolZwrot ? m_doZwrotu : m_uszkodzone;
-        if (pole->checkState() == Qt::Checked) {
-            zbior.insert(uid);
-        } else {
-            zbior.remove(uid);
+        const bool zaznaczone = pole->checkState() == Qt::Checked;
+        // Nie przebudowywać tabeli i nie otwierać okienka w trakcie jej sygnału
+        if (pole->column() == KolUszkodzony && zaznaczone) {
+            QTimer::singleShot(0, this, [this, uid] { oznaczUszkodzony(uid); });
+            return;
         }
-        // Uszkodzony = też do zwrotu
-        if (pole->column() == KolUszkodzony && pole->checkState() == Qt::Checked) m_doZwrotu.insert(uid);
-        if (pole->column() == KolZwrot && pole->checkState() != Qt::Checked) m_uszkodzone.remove(uid);
-        QTimer::singleShot(0, this, &EkranZwrot::odswiez);   // nie przebudowywać tabeli w trakcie jej sygnału
+        if (pole->column() == KolZwrot && zaznaczone) {
+            m_doZwrotu.insert(uid);
+        } else {
+            m_uszkodzone.remove(uid);
+            if (pole->column() == KolZwrot) m_doZwrotu.remove(uid);
+        }
+        QTimer::singleShot(0, this, &EkranZwrot::odswiez);
     });
     connect(m_szukaj, &QLineEdit::textEdited, this, &EkranZwrot::szukajBezSkanu);
     connect(podpowiedzi, qOverload<const QModelIndex&>(&QCompleter::activated), this, [this](const QModelIndex& wybrane) {
@@ -231,7 +235,7 @@ void EkranZwrot::zwrocObce(ObceWypozyczenie& obce, const QString& uid)
         const QString nazwa = obce.sprzet(wybor.uid)->nazwa();
         Wypozyczalnia::WynikZwrotu wynik;
         QString blad;
-        if (!m_wypozyczalnia.zwrocObce(obce, wybor.uid, wybor.uszkodzony, &wynik, &blad)) {
+        if (!m_wypozyczalnia.zwrocObce(obce, wybor.uid, wybor.uszkodzony, &wynik, &blad, wybor.oplata)) {
             QMessageBox::warning(this, "Zwrot", "Nie udało się przyjąć zwrotu: " + nazwa + "\n" + blad);
             emit komunikat(blad, true);
             break;
@@ -278,6 +282,19 @@ void EkranZwrot::zaznaczWszystkie()
         } else {
             m_doZwrotu.insert(p.uid());
         }
+    }
+    odswiez();
+}
+
+void EkranZwrot::oznaczUszkodzony(const QString& uid)
+{
+    const Wypozyczenie* w = m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia);
+    const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(uid);
+    double oplata = 0.0;
+    if (w && sztuka
+        && zapytajOOplate(this, sztuka->nazwa(), m_wypozyczalnia.strategia(w->taryfa()).karaZaUszkodzenie(*sztuka), oplata)) {
+        m_uszkodzone.insert(uid, oplata);
+        m_doZwrotu.insert(uid);   // uszkodzony = też do zwrotu
     }
     odswiez();
 }
@@ -341,7 +358,9 @@ void EkranZwrot::odswiez()
         for (int k = 0; k < LiczbaKolumn; ++k) {
             QTableWidgetItem* komorka = nullptr;
             if ((k == KolZwrot || k == KolUszkodzony) && !p.zwrocona() && w->otwarte()) {
-                komorka = poleWyboru((k == KolZwrot ? m_doZwrotu : m_uszkodzone).contains(p.uid()));
+                const bool uszkodzona = m_uszkodzone.contains(p.uid());
+                komorka = poleWyboru(k == KolZwrot ? m_doZwrotu.contains(p.uid()) : uszkodzona);
+                if (k == KolUszkodzony && uszkodzona) komorka->setText(zl(m_uszkodzone.value(p.uid())));
             } else {
                 komorka = new QTableWidgetItem(komorki[k]);
             }
@@ -381,7 +400,7 @@ void EkranZwrot::zwroc()
 
         Wypozyczalnia::WynikZwrotu wynik;
         QString blad;
-        if (!m_wypozyczalnia.zwroc(uid, uszkodzony, &wynik, &blad)) {
+        if (!m_wypozyczalnia.zwroc(uid, uszkodzony, &wynik, &blad, m_uszkodzone.value(uid))) {
             QMessageBox::warning(this, "Zwrot", "Nie udało się przyjąć zwrotu: " + nazwa + "\n" + blad);
             emit komunikat(blad, true);
             break;   // wcześniejsze sztuki są już przyjęte

@@ -527,9 +527,9 @@ Wypozyczenie* Wypozyczalnia::wypozyczenieDoZmiany(const QString& uid)
     return const_cast<Wypozyczenie*>(wypozyczenieSprzetu(uid));
 }
 
-bool Wypozyczalnia::zwroc(const QString& uid, bool uszkodzony, WynikZwrotu* wynik, QString* blad)
+bool Wypozyczalnia::zwroc(const QString& uid, bool uszkodzony, WynikZwrotu* wynik, QString* blad, double oplata)
 {
-    return zakonczSztuke(uid, uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny, wynik, blad);
+    return zakonczSztuke(uid, uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny, wynik, blad, oplata);
 }
 
 bool Wypozyczalnia::zglosZgubienie(const QString& uid, WynikZwrotu* wynik, QString* blad)
@@ -538,7 +538,7 @@ bool Wypozyczalnia::zglosZgubienie(const QString& uid, WynikZwrotu* wynik, QStri
 }
 
 Wypozyczalnia::WynikZwrotu Wypozyczalnia::policzKary(const Wypozyczenie& w, const Sprzet& sztuka,
-                                                     StanSprzetu nowyStan) const
+                                                     StanSprzetu nowyStan, double oplata) const
 {
     // Kary przez StrategiaCeny& (polimorfizm)
     const StrategiaCeny& taryfa = strategia(w.taryfa());
@@ -552,13 +552,15 @@ Wypozyczalnia::WynikZwrotu Wypozyczalnia::policzKary(const Wypozyczenie& w, cons
     if (nowyStan == StanSprzetu::Zgubiony) {
         wy.karaUszkodzenie = taryfa.karaZaZgubienie(sztuka);
     } else if (nowyStan == StanSprzetu::Uszkodzony) {
-        wy.karaUszkodzenie = taryfa.karaZaUszkodzenie(sztuka);
+        const double zCennika = taryfa.karaZaUszkodzenie(sztuka);
+        wy.karaUszkodzenie = oplata < 0 ? zCennika : std::min(oplata, zCennika);
     }
     wy.kara = wy.karaSpoznienie + wy.karaUszkodzenie;
     return wy;
 }
 
-bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad)
+bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad,
+                                  double oplata)
 {
     const QString u = uid.trimmed().toUpper();
     Sprzet* sztuka = sprzetDoZmiany(u);
@@ -573,7 +575,7 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
     }
 
     const QDate dzis = m_zegar.dzis();
-    WynikZwrotu wy = policzKary(*w, *sztuka, nowyStan);
+    WynikZwrotu wy = policzKary(*w, *sztuka, nowyStan, oplata);
 
     const Wypozyczenie poprzednie = *w;
     const StanSprzetu poprzedniStan = sztuka->stan();
@@ -599,6 +601,48 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
     }
     zglos("zwrot", u, {u}, w);
     if (wynik) *wynik = wy;
+    return true;
+}
+
+double Wypozyczalnia::doOddania(const QString& uid, const Wypozyczenie** wypozyczenie) const
+{
+    const Sprzet* sztuka = znajdzSprzet(uid);
+    if (!sztuka || sztuka->lokalizacja() != m_oddzial || wypozyczenieSprzetu(uid)) {
+        return 0.0;
+    }
+    const Wypozyczenie* ostatnie = nullptr;
+    for (const Wypozyczenie& w : m_wypozyczenia) {
+        const Wypozyczenie::Pozycja* p = w.pozycja(sztuka->uid());
+        if (p && (!ostatnie || p->dataZwrotu() >= ostatnie->pozycja(sztuka->uid())->dataZwrotu())) ostatnie = &w;
+    }
+    if (!ostatnie) {
+        return 0.0;
+    }
+    // Kara w pliku to suma; za spóźnienie nic się nie oddaje
+    const Wypozyczenie::Pozycja& p = *ostatnie->pozycja(sztuka->uid());
+    const StrategiaCeny& taryfa = strategia(ostatnie->taryfa());
+    const double zaSpoznienie = taryfa.karaZaSpoznienie(*sztuka, ostatnie->dniSpoznienia(p.dataZwrotu()));
+    if (wypozyczenie) *wypozyczenie = ostatnie;
+    return std::max(0.0, std::min(p.kara() - zaSpoznienie, taryfa.karaZaUszkodzenie(*sztuka)));
+}
+
+bool Wypozyczalnia::oddajRoznice(const QString& uid, double kwota, QString* blad)
+{
+    const Wypozyczenie* w = nullptr;
+    const double najwyzej = doOddania(uid, &w);
+    if (kwota <= 0 || kwota > najwyzej + 0.005) {   // z dokładnością do grosza
+        if (blad) *blad = QString("oddać można najwyżej %1 zł").arg(najwyzej, 0, 'f', 2);
+        return false;
+    }
+    const QString u = uid.trimmed().toUpper();
+    Wypozyczenie::Pozycja& p = *const_cast<Wypozyczenie*>(w)->pozycja(u);
+    const Wypozyczenie::Pozycja poprzednia = p;
+    p.zwroc(p.dataZwrotu(), std::max(0.0, p.kara() - kwota), p.pracownikZwrotu());
+    if (!m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, blad)) {
+        p = poprzednia;
+        return false;
+    }
+    zglos("zwrot", u, {u}, w);
     return true;
 }
 

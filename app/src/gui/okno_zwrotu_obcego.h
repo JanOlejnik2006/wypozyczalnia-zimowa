@@ -25,6 +25,7 @@ public:
     struct Wybor {
         QString uid;
         bool uszkodzony = false;
+        double oplata = 0.0;   // za uszkodzenie
     };
 
     // zeskanowany – UID zaznaczony na start
@@ -35,6 +36,8 @@ public:
     bool przyjmijSkan(const QString& uid) override;
 
 private:
+    void ustalOplate(int wiersz);   // pyta, ile klient zapłaci za uszkodzoną sztukę
+    double oplata(int wiersz) const;
     void przelicz();
 
     const Wypozyczalnia& m_wypozyczalnia;

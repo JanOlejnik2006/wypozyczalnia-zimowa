@@ -261,6 +261,23 @@ private slots:
         QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["uid"].toString(), NARTY);   // stary numer nie jest już dostępny
         QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["stan"].toString(), QString("zgubiony"));
     }
+
+    // Oddana różnica za naprawę trafia na serwer jako poprawiona kara tej jednej sztuki
+    void oddanaRoznica()
+    {
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 1));
+        QVERIFY(m_w->zwroc(NARTY, true));
+        QVERIFY(m_w->zwroc(BUTY, false));
+        const int przedtem = m_kolejka->rozmiar();
+        QVERIFY(m_w->oddajRoznice(NARTY, 100.0));
+        QCOMPARE(m_kolejka->rozmiar(), przedtem + 1);
+        QCOMPARE(ostatnia().typ, QString("zwrot"));
+        const QJsonArray pozycje = ostatnia().dane["pozycje"].toArray();
+        QCOMPARE(pozycje.size(), 1);
+        QCOMPARE(pozycje.at(0)["uid"].toString(), NARTY);
+        QCOMPARE(pozycje.at(0)["kara"].toDouble(), 300.0);
+        QCOMPARE(ostatnia().dane["wypozyczenie"]["status"].toString(), QString("zamkniete"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSync)
