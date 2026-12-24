@@ -48,6 +48,15 @@ Zanim strona trafi do klientów:
 
 ## Historia wersji
 
+### 1.6.0 (2026-12-24)
+- nowa strona WWW: stany magazynowe, cennik, mapa oddziałów z godzinami otwarcia, konta klientów i rezerwacje, regulamin i polityka prywatności
+- ekran „Rezerwacje”: wydanie sprzętu w cenie z dnia rezerwacji i anulowanie; klient z kontem na stronie trafia na listę klientów
+- klienci: poprawianie danych, usuwanie na prośbę i automatyczne po 6 latach
+- zwrot bez skanowania: wypożyczenie po nazwisku, telefonie albo numerze
+- sprzęt: poprawianie danych, wymiana zniszczonej naklejki, niższa opłata za uszkodzenie i oddanie różnicy po naprawie
+- jedno okno programu na komputerze, długie listy z serwera pobierane w całości, czytelny pasek czytnika w ciemnym motywie
+- symulacja ruchu na prezentację (tryb debugowania): 1000 wymyślonych sztuk, wypożyczenia i zwroty na żywo, bez zapisu w plikach i na serwerze
+
 ### 1.5.1 (2026-12-24) – hotfix
 - uszkodzony plik z danymi: aplikacja pokazuje plik i linię do poprawienia i się zamyka; wcześniej otwierała się z pustymi listami, a dodanie klienta kasowało pozostałych
 - nazwa z samego średnika i brak oddziału w `config.txt` nie psują już plików z danymi
