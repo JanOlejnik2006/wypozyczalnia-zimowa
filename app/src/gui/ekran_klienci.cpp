@@ -1,8 +1,5 @@
 #include "gui/ekran_klienci.h"
 
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -13,6 +10,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "gui/okno_klienta.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -60,7 +58,13 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     m_ostrzezenie = new QLabel;
     m_ostrzezenie->setStyleSheet(QString("color: %1; font-weight: bold;").arg(KOLOR_UWAGA));
     m_wypozyczenia = nowaTabela({"Wypożyczenie", "Od", "Do", "Sprzęt", "Status", "Cena + kary"}, KolWSprzet);
-    ukladGrupy->addWidget(m_wybrany);
+    m_popraw = new QPushButton("Popraw dane…");
+    m_usun = new QPushButton("Usuń…");
+    auto* wybrany = new QHBoxLayout;
+    wybrany->addWidget(m_wybrany, 1);
+    wybrany->addWidget(m_popraw);
+    wybrany->addWidget(m_usun);
+    ukladGrupy->addLayout(wybrany);
     ukladGrupy->addWidget(m_ostrzezenie);
     ukladGrupy->addWidget(m_wypozyczenia, 1);
 
@@ -71,6 +75,8 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
 
     connect(m_szukaj, &QLineEdit::textChanged, this, &EkranKlienci::odswiez);
     connect(nowy, &QPushButton::clicked, this, &EkranKlienci::dodajKlienta);
+    connect(m_popraw, &QPushButton::clicked, this, &EkranKlienci::poprawKlienta);
+    connect(m_usun, &QPushButton::clicked, this, &EkranKlienci::usunKlienta);
     connect(m_klienci, &QTableWidget::itemSelectionChanged, this, &EkranKlienci::pokazWypozyczenia);
     // Zmiana daty (symulacja czasu) zmienia, kto ma przeterminowane wypożyczenia
     connect(&m_wypozyczalnia.zegar(), &Zegar::zmieniono, this, &EkranKlienci::odswiez);
@@ -83,18 +89,10 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
 void EkranKlienci::odswiez()
 {
     const QString poprzedni = zaznaczonyId();
-    const QString fraza = m_szukaj->text().trimmed();
-
-    std::vector<const Klient*> lista;
-    if (fraza.isEmpty()) {
-        for (const Klient& klient : m_wypozyczalnia.klienci()) lista.push_back(&klient);
-    } else {
-        lista = m_wypozyczalnia.szukajKlientow(fraza);
-    }
 
     m_klienci->blockSignals(true);
     m_klienci->setRowCount(0);
-    for (const Klient* klient : lista) {
+    for (const Klient* klient : m_wypozyczalnia.szukajKlientow(m_szukaj->text())) {
         int otwarte = 0;
         for (const Wypozyczenie* w : m_wypozyczalnia.otwarte()) {
             if (w->idKlienta() == klient->id()) ++otwarte;
@@ -133,6 +131,8 @@ void EkranKlienci::pokazWypozyczenia()
 {
     m_wypozyczenia->setRowCount(0);
     const Klient* klient = m_wypozyczalnia.znajdzKlienta(zaznaczonyId());
+    m_popraw->setEnabled(klient);
+    m_usun->setEnabled(klient);
     if (!klient) {
         m_wybrany->setText("Wybierz klienta z listy.");
         m_ostrzezenie->clear();
@@ -178,34 +178,11 @@ void EkranKlienci::pokazWypozyczenia()
     }
 }
 
-// ------------------------------------------------------------------ nowy klient
+// ------------------------------------------------------------------ nowy klient, poprawianie i usuwanie
 
 void EkranKlienci::dodajKlienta()
 {
-    QDialog okno(this);
-    okno.setWindowTitle("Nowy klient");
-    auto* imie = new QLineEdit;
-    auto* nazwisko = new QLineEdit;
-    auto* telefon = new QLineEdit;
-    telefon->setPlaceholderText("np. 600100200");
-    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    auto* uklad = new QFormLayout(&okno);
-    uklad->addRow("Imię:", imie);
-    uklad->addRow("Nazwisko:", nazwisko);
-    uklad->addRow("Telefon:", telefon);
-    uklad->addRow(przyciski);
-    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
-
-    // Okno zostaje otwarte, dopóki dane są błędne
-    QString idNowego;
-    connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        QString blad;
-        if (m_wypozyczalnia.dodajKlienta(imie->text(), nazwisko->text(), telefon->text(), &idNowego, &blad)) {
-            okno.accept();
-        } else {
-            QMessageBox::warning(&okno, "Nowy klient", blad);
-        }
-    });
+    OknoKlienta okno(m_wypozyczalnia, QString(), this);
     if (okno.exec() != QDialog::Accepted) {
         return;
     }
@@ -215,12 +192,45 @@ void EkranKlienci::dodajKlienta()
     m_szukaj->blockSignals(false);
     odswiez();
     for (int wiersz = 0; wiersz < m_klienci->rowCount(); ++wiersz) {
-        if (m_klienci->item(wiersz, KolId)->text() == idNowego) {
+        if (m_klienci->item(wiersz, KolId)->text() == okno.idKlienta()) {
             m_klienci->selectRow(wiersz);
             m_klienci->scrollToItem(m_klienci->item(wiersz, KolId));
         }
     }
-    emit komunikat("Dodano klienta " + idNowego, false);
+    emit komunikat("Dodano klienta " + okno.idKlienta(), false);
+}
+
+void EkranKlienci::poprawKlienta()
+{
+    OknoKlienta okno(m_wypozyczalnia, zaznaczonyId(), this);
+    if (okno.exec() != QDialog::Accepted) {
+        return;
+    }
+    odswiez();
+    emit komunikat("Zapisano dane klienta " + okno.idKlienta(), false);
+}
+
+void EkranKlienci::usunKlienta()
+{
+    const QString tytul = "Usuwanie klienta";
+    QString blad;
+    const QString id = zaznaczonyId();
+    const Klient* klient = m_wypozyczalnia.klientDoUsuniecia(id, &blad);
+    if (!klient) {
+        QMessageBox::information(this, tytul, "Nie można teraz usunąć klienta: " + blad + ".");
+        return;
+    }
+    QString pytanie = "Usunąć z tego oddziału dane: " + klient->pelneNazwisko() + "?\n\nTego nie da się cofnąć.";
+    if (!klient->konto().isEmpty()) pytanie += " Konto na stronie klient usuwa sam, po zalogowaniu.";
+    if (QMessageBox::question(this, tytul, pytanie, QMessageBox::Yes | QMessageBox::No, QMessageBox::No) != QMessageBox::Yes) {
+        return;
+    }
+    if (!m_wypozyczalnia.usunKlienta(id, &blad)) {
+        QMessageBox::warning(this, tytul, "Nie usunięto: " + blad);
+        return;
+    }
+    odswiez();
+    emit komunikat("Usunięto dane klienta " + id, false);
 }
 
 void EkranKlienci::showEvent(QShowEvent* zdarzenie)

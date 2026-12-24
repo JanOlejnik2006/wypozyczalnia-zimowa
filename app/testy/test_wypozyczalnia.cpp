@@ -401,6 +401,85 @@ private slots:
         QCOMPARE(ponownie->sprzet().size(), std::size_t(12));
         QCOMPARE(ponownie->znajdzSprzet(NARTY)->stan(), StanSprzetu::WSerwisie);
     }
+
+    void poprawianieKlienta()
+    {
+        QString blad;
+        QVERIFY2(m_w->zmienKlienta(ANNA, " Anna ", "Nowak;Zielińska", "600 100 201", &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->pelneNazwisko(), QString("Anna Nowak Zielińska"));
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->telefon(), QString("600 100 201"));
+        QCOMPARE(ponownie->klienci().size(), std::size_t(5));
+
+        QVERIFY(!m_w->zmienKlienta(ANNA, "Anna", "", "600100200", &blad));
+        QVERIFY(!m_w->zmienKlienta(ANNA, "Anna", "Nowak", "123", &blad));
+        QVERIFY(blad.contains("telefonu"));
+        QVERIFY(!m_w->zmienKlienta("K999999", "Anna", "Nowak", "600100200", &blad));
+        QCOMPARE(m_w->znajdzKlienta(ANNA)->pelneNazwisko(), QString("Anna Nowak Zielińska"));
+    }
+
+    // RODO: na prośbę od razu, chyba że klient coś jeszcze ma albo trzeba trzymać rozliczenia
+    void usuwanieKlienta()
+    {
+        QString blad;
+        QVERIFY2(m_w->usunKlienta("K000005", &blad), qPrintable(blad));   // nigdy nic nie wypożyczył
+        QVERIFY(!m_w->znajdzKlienta("K000005"));
+        QCOMPARE(wczytajPonownie()->klienci().size(), std::size_t(4));
+
+        wypozyczNartyButyKask(2);
+        QVERIFY(!m_w->usunKlienta(ANNA, &blad));
+        QVERIFY2(blad.contains("niezwrócony"), qPrintable(blad));
+        for (const QString& uid : {NARTY, BUTY, KASK}) QVERIFY(m_w->zwroc(uid, false));
+        QVERIFY(!m_w->usunKlienta(ANNA, &blad));
+        const int rok = m_zegar->dzis().addDays(2).year() + 6;   // termin zwrotu był za dwa dni
+        QVERIFY2(blad.contains(QString("do 31.12.%1").arg(rok)), qPrintable(blad));
+
+        // Po tym czasie można; wypożyczenie zostaje, bez danych osobowych
+        m_zegar->przesun(int(m_zegar->dzis().daysTo(QDate(rok + 1, 1, 1))));
+        QVERIFY2(m_w->usunKlienta(ANNA, &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->wypozyczenia().size(), std::size_t(1));
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->pelneNazwisko(), QString("usunięto"));
+        QVERIFY(ponownie->znajdzKlienta(ANNA)->telefon().isEmpty());
+        QCOMPARE(ponownie->szukajKlientow("").size(), std::size_t(3));    // nie ma go już na listach
+    }
+
+    // Po 6 latach od końca roku dane znikają same
+    void stareDane()
+    {
+        const QDate dzis = m_zegar->dzis();
+        const int rok = dzis.year();
+        const auto zapisz = [this](const QString& nazwa, const QStringList& linie) {
+            QFile plik(m_folder->filePath(nazwa));
+            return plik.open(QIODevice::WriteOnly) && plik.write(linie.join('\n').toUtf8()) > 0;
+        };
+        QStringList wypozyczenia{
+            QString("Z-1;K000001;ZAKOPANE;%1-02-01;%1-02-05;0;zamkniete").arg(rok - 7),
+            QString("Z-2;K000002;ZAKOPANE;%1-12-20;%1-12-30;0;zamkniete").arg(rok - 7),   // oddane po Nowym Roku
+            QString("Z-3;K000003;ZAKOPANE;%1-02-01;%1-02-05;0;zamkniete").arg(rok - 8),
+            QString("Z-4;K000004;ZAKOPANE;%1-02-01;%1-02-05;0;otwarte").arg(rok - 8),     // nigdy nie wróciło
+        };
+        QVERIFY(zapisz("pozycje.txt", {QString("Z-2;%1;0;%2-01-02;0").arg(NARTY).arg(rok - 6),
+                                       QString("Z-4;%1;0;;0").arg(KASK)}));
+        QVERIFY(zapisz("wypozyczenia.txt", wypozyczenia));
+        QString blad;
+        QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
+
+        // Same stare wypożyczenia = pewnie zła data w komputerze, więc nic nie znika
+        QCOMPARE(m_w->usunStareDane(&blad), 0);
+
+        const QString niedawno = dzis.addDays(-10).toString("yyyy-MM-dd");
+        wypozyczenia << QString("Z-5;K000003;ZAKOPANE;%1;%1;0;zamkniete").arg(niedawno);
+        QVERIFY(zapisz("wypozyczenia.txt", wypozyczenia));
+        QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
+        QCOMPARE(m_w->usunStareDane(&blad), 1);
+        const auto ponownie = wczytajPonownie();
+        QVERIFY(ponownie->znajdzKlienta(ANNA)->usuniety());
+        for (const char* id : {"K000002", "K000003", "K000004", "K000005"}) {
+            QVERIFY2(!ponownie->znajdzKlienta(id)->usuniety(), id);
+        }
+        QCOMPARE(m_w->usunStareDane(&blad), 0);   // drugi raz nie ma już czego
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWypozyczalnia)

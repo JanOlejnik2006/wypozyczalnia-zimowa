@@ -113,6 +113,15 @@ QDate Wypozyczenie::dataDo() const
     return m_dataDo;
 }
 
+QDate Wypozyczenie::koniec() const
+{
+    QDate wynik = m_dataDo;
+    for (const Pozycja& p : m_pozycje) {
+        wynik = std::max(wynik, p.dataZwrotu());   // nieważna data (niezwrócona) jest najmniejsza
+    }
+    return wynik;
+}
+
 int Wypozyczenie::liczbaDni() const
 {
     return std::max<int>(1, static_cast<int>(m_dataOd.daysTo(m_dataDo)));

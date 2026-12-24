@@ -44,6 +44,8 @@ int main(int argc, char* argv[])
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
     const bool saDane = repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) && wypozyczalnia.wczytaj(&bladDanych);
+    // RODO: dane klientów sprzed ponad 6 lat znikają same
+    const int usunietych = saDane && !zrzut ? wypozyczalnia.usunStareDane(&bladDanych) : 0;
 
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     std::vector<Pracownik> pracownicy;
@@ -203,7 +205,10 @@ int main(int argc, char* argv[])
         okno.pokazKomunikat(QString("Wczytano: %1 szt. sprzętu, %2 klientów, %3 wypożyczeń")
                                 .arg(wypozyczalnia.sprzet().size())
                                 .arg(wypozyczalnia.klienci().size())
-                                .arg(wypozyczalnia.wypozyczenia().size()));
+                                .arg(wypozyczalnia.wypozyczenia().size())
+                            + (usunietych ? QString(". Usunięto dane %1 klientów sprzed ponad %2 lat")
+                                                .arg(usunietych).arg(Wypozyczalnia::LATA_DANYCH)
+                                          : QString()));
     }
     okno.show();
 

@@ -263,7 +263,7 @@ std::vector<const Klient*> Wypozyczalnia::szukajKlientow(const QString& fraza) c
 {
     std::vector<const Klient*> wynik;
     for (const Klient& klient : m_klienci) {
-        if (klient.pasuje(fraza)) {
+        if (!klient.usuniety() && klient.pasuje(fraza)) {
             wynik.push_back(&klient);
         }
     }
@@ -273,16 +273,10 @@ std::vector<const Klient*> Wypozyczalnia::szukajKlientow(const QString& fraza) c
 bool Wypozyczalnia::dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
                                  QString* idNowego, QString* blad)
 {
-    const QString i = imie.trimmed();
-    const QString n = nazwisko.trimmed();
-    const QString t = telefon.trimmed();
-    if (i.isEmpty() || n.isEmpty()) {
-        if (blad) *blad = "podaj imię i nazwisko";
-        return false;
-    }
-    static const QRegularExpression wzorTelefonu("^\\+?[0-9 -]{9,}$");
-    if (!t.isEmpty() && !wzorTelefonu.match(t).hasMatch()) {
-        if (blad) *blad = "niepoprawny numer telefonu „" + t + "”";
+    QString i = imie;
+    QString n = nazwisko;
+    QString t = telefon;
+    if (!sprawdzKlienta(i, n, t, blad)) {
         return false;
     }
 
@@ -298,7 +292,7 @@ bool Wypozyczalnia::dodajKlienta(const QString& imie, const QString& nazwisko, c
 
 QString Wypozyczalnia::noweIdKlienta() const
 {
-    // Największy numer + 1; ID nie są używane ponownie
+    // Największy numer + 1; usunąć można tylko klienta bez wypożyczeń, więc nic nie wskazuje na jego ID
     static const QRegularExpression wzor("^K(\\d+)$");
     int najwiekszy = 0;
     for (const Klient& klient : m_klienci) {

@@ -3,9 +3,6 @@
 #include <algorithm>
 
 #include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -20,6 +17,7 @@
 #include <QVBoxLayout>
 
 #include "dane/siec_oddzialow.h"
+#include "gui/okno_klienta.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -229,36 +227,12 @@ void EkranWypozyczenie::wybierzKlienta()
 
 void EkranWypozyczenie::dodajKlienta()
 {
-    QDialog okno(this);
-    okno.setWindowTitle("Nowy klient");
-    auto* imie = new QLineEdit;
-    auto* nazwisko = new QLineEdit;
-    auto* telefon = new QLineEdit;
-    telefon->setPlaceholderText("np. 600100200");
-    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    auto* uklad = new QFormLayout(&okno);
-    uklad->addRow("Imię:", imie);
-    uklad->addRow("Nazwisko:", nazwisko);
-    uklad->addRow("Telefon:", telefon);
-    uklad->addRow(przyciski);
-    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
-
-    // Okno zostaje otwarte, dopóki dane są błędne
-    QString idNowego;
-    connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        QString blad;
-        if (m_wypozyczalnia.dodajKlienta(imie->text(), nazwisko->text(), telefon->text(), &idNowego, &blad)) {
-            okno.accept();
-        } else {
-            QMessageBox::warning(&okno, "Nowy klient", blad);
-        }
-    });
+    OknoKlienta okno(m_wypozyczalnia, QString(), this);
     if (okno.exec() != QDialog::Accepted) {
         return;
     }
-
-    pokazKlienta(idNowego);
-    emit komunikat("Dodano klienta " + idNowego, false);
+    pokazKlienta(okno.idKlienta());
+    emit komunikat("Dodano klienta " + okno.idKlienta(), false);
 }
 
 void EkranWypozyczenie::pokazKlienta(const QString& id)

@@ -1,5 +1,5 @@
-// Ekran Klienci: wyszukiwanie (nazwisko/telefon), dodawanie klienta, wypożyczenia wybranego klienta
-// i ostrzeżenie o przeterminowanych.
+// Ekran Klienci: wyszukiwanie (nazwisko/telefon), dodawanie, poprawianie i usuwanie klienta, wypożyczenia
+// wybranego klienta i ostrzeżenie o przeterminowanych.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -10,6 +10,7 @@
 
 class QLabel;
 class QLineEdit;
+class QPushButton;
 class QTableWidget;
 class Wypozyczalnia;
 
@@ -30,12 +31,16 @@ private:
     void pokazWypozyczenia();
     QString zaznaczonyId() const;
     void dodajKlienta();
+    void poprawKlienta();
+    void usunKlienta();
 
     Wypozyczalnia& m_wypozyczalnia;
 
     QLineEdit* m_szukaj = nullptr;
     QTableWidget* m_klienci = nullptr;
     QLabel* m_wybrany = nullptr;
+    QPushButton* m_popraw = nullptr;
+    QPushButton* m_usun = nullptr;
     QLabel* m_ostrzezenie = nullptr;
     QTableWidget* m_wypozyczenia = nullptr;
 };

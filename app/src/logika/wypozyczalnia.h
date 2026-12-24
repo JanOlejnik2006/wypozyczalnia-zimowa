@@ -15,7 +15,7 @@
 //
 // Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej, zamówienia i zmiany z serwera –
 // wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow. Rezerwacje i konta ze strony WWW –
-// wypozyczalnia_rezerwacje.cpp, też przez SiecOddzialow.
+// wypozyczalnia_rezerwacje.cpp, też przez SiecOddzialow. Poprawianie i usuwanie danych – wypozyczalnia_poprawki.cpp.
 //
 // Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
 //
@@ -78,6 +78,7 @@ public:
     Wypozyczalnia& operator=(const Wypozyczalnia&) = delete;
 
     static constexpr int MAKS_GODZIN = 24;   // dłużej – na dni
+    static constexpr int LATA_DANYCH = 6;    // tyle od końca roku trzymamy dane klientów (polityka prywatności)
 
     // Wczytuje wszystko z repozytorium
     bool wczytaj(QString* blad = nullptr);
@@ -109,6 +110,13 @@ public:
     bool dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
                       QString* idNowego = nullptr, QString* blad = nullptr);
     bool maPrzeterminowane(const QString& idKlienta) const;  // do ostrzeżenia przy wypożyczeniu
+    bool zmienKlienta(const QString& id, const QString& imie, const QString& nazwisko, const QString& telefon,
+                      QString* blad = nullptr);
+    // Na prośbę klienta; nullptr + blad, gdy ma niezwrócony sprzęt albo rozliczenia trzeba jeszcze trzymać
+    const Klient* klientDoUsuniecia(const QString& id, QString* blad = nullptr) const;
+    bool usunKlienta(const QString& id, QString* blad = nullptr);
+    // Kasuje dane osobowe klientów, których ostatnie wypożyczenie skończyło się za dawno; wynik – ilu osób
+    int usunStareDane(QString* blad = nullptr);
 
     // --- Wypożyczenie ---
     // Sprawdzenie zeskanowanej sztuki: nullptr + blad, gdy nieznany tag albo sprzęt niedostępny
@@ -182,6 +190,11 @@ private:
     void zglosDane(const QString& typ, const QString& uid, QJsonObject dane);
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
+    // Czyści pola i sprawdza je; wspólne dla nowego i poprawianego klienta
+    static bool sprawdzKlienta(QString& imie, QString& nazwisko, QString& telefon, QString* blad);
+    // Zapisuje m_klienci, a gdy się nie uda, przywraca listę sprzed zmiany
+    bool zapiszKlientow(std::vector<Klient> poprzedni, QString* blad);
+    QMap<QString, QDate> terminyDanych() const;   // ID klienta → do kiedy trzymać dane; bez wypożyczeń nie ma go na liście
     bool przeniesSprzet(const QString& uid, StanSprzetu stan, const QString& lokalizacja, QString* blad);
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
