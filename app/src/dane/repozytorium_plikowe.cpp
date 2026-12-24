@@ -1,4 +1,4 @@
-// RepozytoriumPlikowe – część Jana: przygotowanie folderu danych, odczyt/zapis rekordów, sprzęt, cennik.
+// RepozytoriumPlikowe – część Jana: przygotowanie folderu danych, odczyt/zapis rekordów, sprzęt, cennik, oddziały.
 // Klienci, wypożyczenia i pozycje: repozytorium_plikowe_wypozyczenia.cpp (Mateusz).
 
 #include "dane/repozytorium_plikowe.h"
@@ -23,6 +23,7 @@ const char* PLIK_POZYCJI = "pozycje.txt";
 const char* PLIK_CENNIKA = "cennik.txt";
 const char* PLIK_KOMPLETOW = "komplety.txt";
 const char* PLIK_OPLAT = "oplaty.txt";
+const char* PLIK_ODDZIALOW = "oddzialy.txt";
 
 }  // namespace
 
@@ -44,7 +45,7 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad, const QString& oddzial)
         noweDane = noweDane && !QFile::exists(sciezka(nazwa));
     }
     // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
-    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, "pracownicy.txt", PLIK_KLIENTOW};
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ODDZIALOW, "pracownicy.txt", PLIK_KLIENTOW};
     if (przykladDlaOddzialu(oddzial)) {
         pliki << PLIK_SPRZETU;
         if (noweDane) pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
@@ -215,6 +216,47 @@ bool RepozytoriumPlikowe::wczytajKomplety(Cennik& cennik, QString* blad) const
         }
         cennik.dodajKomplet(komplet);
     }
+    return true;
+}
+
+// ------------------------------------------------------------------ oddziały
+
+bool RepozytoriumPlikowe::wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad)
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_ODDZIALOW, {5}, rekordy, blad)) {
+        return false;
+    }
+
+    std::vector<Oddzial> oddzialy;
+    QSet<QString> identyfikatory;
+    for (const Rekord& rekord : rekordy) {
+        const QString id = rekord.pola[0].toUpper();
+        Oddzial oddzial(id, rekord.pola[1]);
+        const bool maPolozenie = !rekord.pola[2].isEmpty() || !rekord.pola[3].isEmpty();
+        double szerokosc = 0.0;
+        double dlugosc = 0.0;
+
+        QString problem;
+        if (id.isEmpty())                       problem = "brak identyfikatora oddziału";
+        else if (identyfikatory.contains(id))   problem = "oddział „" + id + "” występuje drugi raz";
+        else if (maPolozenie && (!liczba(rekord.pola[2], szerokosc) || !liczba(rekord.pola[3], dlugosc)
+                                 || qAbs(szerokosc) > 90 || qAbs(dlugosc) > 180))
+                                                problem = "niepoprawne położenie „" + rekord.pola[2] + ";" + rekord.pola[3] + "”";
+        else if (!oddzial.ustawGodziny(rekord.pola[4]))
+                                                problem = "niepoprawne godziny „" + rekord.pola[4]
+                                                          + "” (wzór: pn-pt 8:00-18:00, sb 9:00-14:00)";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_ODDZIALOW, rekord, problem);
+            return false;
+        }
+        if (maPolozenie) {
+            oddzial.ustawPolozenie(szerokosc, dlugosc);
+        }
+        identyfikatory.insert(id);
+        oddzialy.push_back(oddzial);
+    }
+    wynik = std::move(oddzialy);
     return true;
 }
 

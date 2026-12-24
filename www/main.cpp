@@ -1,5 +1,6 @@
 // Strona WWW z dostępnością sprzętu – program serwera.
-// Uruchamiać z folderu app/ (tam leżą config.txt i secrets.txt): ./build/www/strona_www
+// Uruchamiać z folderu app/ (tam leżą config.txt, secrets.txt i dane/): ./build/www/strona_www
+// Godziny otwarcia, telefony i miejsca oddziałów na mapie: dane/oddzialy.txt
 //
 // Opcje: --port 8080, --siec (dostęp z innych komputerów w sieci; bez tego tylko ten komputer)
 
@@ -8,6 +9,7 @@
 #include <QFile>
 #include <QTextStream>
 
+#include "dane/repozytorium_plikowe.h"
 #include "konfiguracja.h"
 #include "serwer_www.h"
 
@@ -48,8 +50,14 @@ int main(int argc, char* argv[])
         return 1;
     }
 
-    SerwerWww serwer(konfiguracja.serwerUrl(), klucz, strona.readAll());
+    // Te same pliki, z których korzysta aplikacja; brakujące skopiują się z danych przykładowych
+    RepozytoriumPlikowe pliki;
+    SerwerWww serwer(konfiguracja.serwerUrl(), klucz, strona.readAll(), pliki);
     QString blad;
+    if (!pliki.przygotuj(&blad, konfiguracja.oddzial()) || !serwer.wczytajPliki(&blad)) {
+        bledy << "Błąd w danych: " << blad << Qt::endl;
+        return 1;
+    }
     if (!serwer.uruchom(parser.isSet(opcjaSiec) ? QHostAddress(QHostAddress::Any) : QHostAddress(QHostAddress::LocalHost),
                         port, &blad)) {
         bledy << "Nie można uruchomić serwera na porcie " << port << ": " << blad << Qt::endl;

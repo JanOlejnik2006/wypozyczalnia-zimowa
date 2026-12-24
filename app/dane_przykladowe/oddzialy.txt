@@ -1,0 +1,5 @@
+# id;telefon;szerokosc;dlugosc;godziny
+# informacje o oddziałach na stronę WWW; dzień bez godzin = zamknięte (telefony i godziny są przykładowe)
+ZAKOPANE;18 000 00 01;49.2968;19.9488;pn-pt 8:00-18:00, sb-nd 8:00-20:00
+SZCZYRK;33 000 00 02;49.7156;19.0250;pn-pt 9:00-17:00, sb-nd 8:00-19:00
+KARPACZ;75 000 00 03;50.7815;15.7636;wt-pt 9:00-17:00, sb-nd 8:00-18:00

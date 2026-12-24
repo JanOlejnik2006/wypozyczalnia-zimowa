@@ -15,9 +15,10 @@
 //   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
 //   oplaty.txt        nazwa;kwota
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
+//   oddzialy.txt      id;telefon;szerokosc;dlugosc;godziny        informacje na stronę WWW (model/oddzial.h)
 // Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
-// Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik)
+// Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik, oddziały)
 // i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
 //
 // Dane robocze leżą w app/dane/ (poza repo). Przy pierwszym uruchomieniu przygotuj() kopiuje tam
@@ -48,6 +49,7 @@ public:
     bool wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad = nullptr) override;
     bool wczytajCennik(Cennik& wynik, QString* blad = nullptr) override;
     bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
+    bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;
