@@ -641,6 +641,15 @@ private slots:
         QVERIFY(post("/api/wycena", koszyk(narty, sobota, 2)).json()["przeszkoda"].toString().contains("W dniu odbioru"));
         QVERIFY(post("/api/wycena", koszyk(narty, sobota + 6, 1)).json()["przeszkoda"].toString().contains("W dniu zwrotu"));
         QCOMPARE(post("/api/wycena", koszyk(narty, sobota + 2, 1)).json()["przeszkoda"].toString(), QString());
+
+        // Święto w poniedziałek: ani odbioru, ani zwrotu
+        const int swieto = sobota + 9;
+        const QDate dzien = Stany::dzis().addDays(swieto);
+        zapisz("oddzialy.txt", "ZAKOPANE;;;;pn-pt 8:00-18:00, " + dzien.toString("d.MM").toUtf8() + " zamkniete\n");
+        QVERIFY(post("/api/wycena", koszyk(narty, swieto, 1)).json()["przeszkoda"].toString().contains("W dniu odbioru"));
+        QVERIFY(post("/api/wycena", koszyk(narty, swieto - 3, 3)).json()["przeszkoda"].toString().contains("W dniu zwrotu"));
+        const QJsonValue zakopane = get("/api/stany").json()["oddzialy"][1];
+        QVERIFY(zakopane["swieta"].toObject().contains(dzien.toString("MM-dd")) && zakopane["godziny"][0].isArray());
     }
 
     // ------------------------------------------------------------------ poczta, mapa, bezpieczeństwo

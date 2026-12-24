@@ -35,17 +35,11 @@ QJsonArray opisKompletow(const Cennik& cennik)
     return wynik;
 }
 
-// Siedem dni od poniedziałku: ["8:00","18:00"] albo null = zamknięte
-QJsonArray opisGodzin(const Oddzial& oddzial)
+// Godziny jednego dnia: ["8:00","18:00"] albo null = zamknięte
+QJsonValue opisDnia(const Oddzial::Godziny& godziny)
 {
-    QJsonArray tydzien;
-    for (int dzien = 1; dzien <= 7; ++dzien) {
-        const Oddzial::Godziny godziny = oddzial.godziny(dzien);
-        tydzien.append(godziny.otwarte() ? QJsonValue(QJsonArray{godziny.otwarcie.toString("H:mm"),
-                                                                 godziny.zamkniecie.toString("H:mm")})
-                                         : QJsonValue());
-    }
-    return tydzien;
+    if (!godziny.otwarte()) return {};
+    return QJsonArray{godziny.otwarcie.toString("H:mm"), godziny.zamkniecie.toString("H:mm")};
 }
 
 QDateTime terazWPolsce()
@@ -247,12 +241,12 @@ QString Stany::przeszkoda(const Koszyk& koszyk) const
     }
     const Oddzial* oddzial = informacje(koszyk.oddzial);
     if (oddzial && oddzial->maGodziny()) {
-        const Oddzial::Godziny odbior = oddzial->godziny(koszyk.od.dayOfWeek());
+        const Oddzial::Godziny odbior = oddzial->godziny(koszyk.od);
         if (!odbior.otwarte()) return "W dniu odbioru ten oddział jest zamknięty. Wybierz inny dzień.";
         if (koszyk.od == dzis() && terazWPolsce().time() >= odbior.zamkniecie) {
             return "Dziś ten oddział już nie wydaje sprzętu. Wybierz inny dzień.";
         }
-        if (!oddzial->godziny(koszyk.zwrot().dayOfWeek()).otwarte()) {
+        if (!oddzial->godziny(koszyk.zwrot()).otwarte()) {
             return "W dniu zwrotu ten oddział jest zamknięty. Zmień liczbę dni.";
         }
     }
@@ -311,7 +305,14 @@ QJsonObject Stany::opisOddzialu(const QString& id) const
         if (const Oddzial* oddzial = informacje(id)) {
             opis["telefon"] = oddzial->telefon();
             if (oddzial->maPolozenie()) opis["polozenie"] = QJsonArray{oddzial->szerokosc(), oddzial->dlugosc()};
-            if (oddzial->maGodziny()) opis["godziny"] = opisGodzin(*oddzial);
+            if (oddzial->maGodziny()) {
+                QJsonArray tydzien;   // od poniedziałku
+                for (int dzien = 1; dzien <= 7; ++dzien) tydzien.append(opisDnia(oddzial->godziny(dzien)));
+                QJsonObject swieta;   // "12-25" (co rok) albo "2027-03-28"
+                for (auto s = oddzial->swieta().cbegin(); s != oddzial->swieta().cend(); ++s) swieta[s.key()] = opisDnia(*s);
+                opis["godziny"] = tydzien;
+                opis["swieta"] = swieta;
+            }
         }
         return opis;
     }

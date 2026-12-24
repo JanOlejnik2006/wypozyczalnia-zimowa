@@ -247,7 +247,8 @@ private slots:
         QCOMPARE(oddzialy.size(), std::size_t(3));
         for (const Oddzial& o : oddzialy) QVERIFY2(o.maPolozenie() && o.maGodziny(), qPrintable(o.id()));
 
-        zapisz("oddzialy.txt", "zakopane;18 000 00 01;49.2968;19.9488;pn-śr 8:00-18:00,  sb 09:30-14:00\nSZCZYRK;;;;\n");
+        zapisz("oddzialy.txt", "zakopane;18 000 00 01;49.2968;19.9488;pn-śr 8:00-18:00,  sb 09:30-14:00, 24.12 8:00-14:00, 25.12 zamknięte, 27.03.2027 8:00-12:00\n"
+                                "SZCZYRK;;;;\n");
         QVERIFY2(przyklad.wczytajOddzialy(oddzialy, &blad), qPrintable(blad));
         QCOMPARE(oddzialy.size(), std::size_t(2));
         QCOMPARE(oddzialy[0].id(), QString("ZAKOPANE"));
@@ -258,6 +259,12 @@ private slots:
         QVERIFY(!oddzialy[0].godziny(4).otwarte());
         QCOMPARE(oddzialy[0].godziny(6).otwarcie, QTime(9, 30));
         QVERIFY(!oddzialy[0].godziny(7).otwarte());
+        // Święta: co rok albo tylko w podanym roku, w pozostałe dni godziny z tygodnia
+        QCOMPARE(oddzialy[0].godziny(QDate(2026, 12, 23)).zamkniecie, QTime(18, 0));   // środa
+        QCOMPARE(oddzialy[0].godziny(QDate(2026, 12, 24)).zamkniecie, QTime(14, 0));
+        QVERIFY(!oddzialy[0].godziny(QDate(2028, 12, 25)).otwarte());                  // poniedziałek
+        QCOMPARE(oddzialy[0].godziny(QDate(2027, 3, 27)).zamkniecie, QTime(12, 0));
+        QCOMPARE(oddzialy[0].godziny(QDate(2028, 3, 27)).zamkniecie, QTime(18, 0));
         QVERIFY(!oddzialy[1].maPolozenie() && !oddzialy[1].maGodziny());   // sama nazwa też wystarczy
     }
 
@@ -320,6 +327,10 @@ private slots:
                                                               << "niepoprawne godziny";
         QTest::newRow("oddziały: nieznany dzień") << "oddzialy.txt" << "ZAKOPANE;;;;pn-xx 8:00-18:00\n"
                                                   << "niepoprawne godziny";
+        QTest::newRow("oddziały: nie ma takiego dnia") << "oddzialy.txt" << "ZAKOPANE;;;;pn 8:00-18:00, 31.11 zamkniete\n"
+                                                       << "niepoprawne godziny";
+        QTest::newRow("oddziały: święto bez godzin") << "oddzialy.txt" << "ZAKOPANE;;;;pn 8:00-18:00, 25.12\n"
+                                                     << "niepoprawne godziny";
         QTest::newRow("oddziały: złe położenie") << "oddzialy.txt" << "ZAKOPANE;;49,29;19.94;\n"
                                                  << "oddzialy.txt, linia 1: niepoprawne położenie „49,29;19.94”";
         QTest::newRow("oddziały: drugi raz") << "oddzialy.txt" << "ZAKOPANE;;;;\nzakopane;;;;\n"

@@ -42,13 +42,15 @@ export function rysunek(id) {
 }
 export const zl = kwota => kwota.toLocaleString('pl-PL', { minimumFractionDigits: kwota % 1 ? 2 : 0, maximumFractionDigits: 2 }) + '\u00a0zł';
 const data = dzien => new Date(dzien + 'T12:00');
+const dzienMiesiaca = dzien => data(dzien).toLocaleDateString('pl-PL', { day: 'numeric', month: 'long' });
 export const dzienSlownie = dzien => data(dzien).toLocaleDateString('pl-PL', { weekday: 'long', day: 'numeric', month: 'long' });
 export const ileDni = dni => dni === 1 ? '1 dzień' : `${dni} dni`;
 export const ileRzeczy = ile => ile === 1 ? '1 rzecz' : `${ile} rzeczy`;
+const iso = d => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 function dodajDni(dzien, ile) {
   const d = data(dzien);
   d.setDate(d.getDate() + ile);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  return iso(d);
 }
 export function zapisz() {
   try { sessionStorage.wybor = JSON.stringify(stan); } catch { /* pamięć wyłączona w przeglądarce */ }
@@ -106,34 +108,42 @@ const miasto = o => o.nazwa.split(' – ')[0];
 // „Zakopane”, a gdy w jednym mieście są dwa oddziały – pełna nazwa
 export const krotko = o => dane.oddzialy.filter(x => miasto(x) === miasto(o)).length > 1 ? o.nazwa : miasto(o);
 
-// Czas w Polsce, także gdy telefon klienta ma ustawioną inną strefę; dzień: 0 = poniedziałek
+// Czas w Polsce, także gdy telefon klienta ma ustawioną inną strefę
 function teraz() {
   const t = new Date(new Date().toLocaleString('en-US', { timeZone: 'Europe/Warsaw', hourCycle: 'h23' }));
-  return { dzien: (t.getDay() + 6) % 7, minuta: t.getHours() * 60 + t.getMinutes() };
+  return { dzis: iso(t), minuta: t.getHours() * 60 + t.getMinutes() };
 }
 const minuty = godzina => { const [h, m] = godzina.split(':'); return h * 60 + Number(m); };
+const dzienTygodnia = dzien => (data(dzien).getDay() + 6) % 7;   // 0 = poniedziałek
+const swieto = (o, dzien) => [dzien, dzien.slice(5)].find(klucz => klucz in o.swieta);
+const godziny = (o, dzien) => swieto(o, dzien) ? o.swieta[swieto(o, dzien)] : o.godziny[dzienTygodnia(dzien)];   // null = zamknięte
 
 // „otwarte do 18:00” albo „zamknięte, otwieramy jutro o 8:00”
 function czyOtwarte(o) {
-  const t = teraz(), dzis = o.godziny[t.dzien];
-  if (dzis && t.minuta >= minuty(dzis[0]) && t.minuta < minuty(dzis[1])) return { otwarte: true, tekst: `otwarte do ${dzis[1]}` };
-  let za = dzis && t.minuta < minuty(dzis[0]) ? 0 : 1;   // za ile dni otwieramy
-  while (!o.godziny[(t.dzien + za) % 7]) za++;
-  const dzien = (t.dzien + za) % 7;
-  return { otwarte: false, tekst: `zamknięte, otwieramy ${['dziś', 'jutro'][za] || W_DNIU[dzien]} o ${o.godziny[dzien][0]}` };
+  const { dzis, minuta } = teraz(), teGodziny = godziny(o, dzis);
+  if (teGodziny && minuta >= minuty(teGodziny[0]) && minuta < minuty(teGodziny[1])) return { otwarte: true, tekst: `otwarte do ${teGodziny[1]}` };
+  let za = teGodziny && minuta < minuty(teGodziny[0]) ? 0 : 1;   // za ile dni otwieramy
+  while (!godziny(o, dodajDni(dzis, za))) za++;
+  const dzien = dodajDni(dzis, za), kiedy = ['dziś', 'jutro'][za] || (za < 7 ? W_DNIU[dzienTygodnia(dzien)] : dzienMiesiaca(dzien));
+  return { otwarte: false, tekst: `zamknięte, otwieramy ${kiedy} o ${godziny(o, dzien)[0]}` };
 }
 
-// Kolejne dni z tymi samymi godzinami w jednym wierszu: „pn–pt 8:00–18:00”
+// Kolejne dni z tymi samymi godzinami w jednym wierszu: „pn–pt 8:00–18:00”, pod nimi święta z najbliższych tygodni
 function tydzien(o) {
-  const grupy = [];
+  const { dzis } = teraz(), slownie = g => g ? g.join('–') : 'zamknięte', wiersze = [];
+  let grupa = null;
   o.godziny.forEach((g, dzien) => {
-    const tekst = g ? g.join('–') : 'zamknięte', ostatnia = grupy.at(-1);
-    if (ostatnia?.tekst === tekst) ostatnia.ostatni = dzien;
-    else grupy.push({ pierwszy: dzien, ostatni: dzien, tekst });
+    if (grupa?.tekst !== slownie(g)) wiersze.push(grupa = { pierwszy: dzien, tekst: slownie(g) });
+    grupa.nazwa = DNI[grupa.pierwszy] + (dzien > grupa.pierwszy ? '–' + DNI[dzien] : '');
+    grupa.dzis ||= dzien === dzienTygodnia(dzis) && !swieto(o, dzis);
   });
-  return el('dl', { className: 'pary' }, ...grupy.flatMap(g => {
-    const className = teraz().dzien >= g.pierwszy && teraz().dzien <= g.ostatni ? 'dzis' : '';
-    return [el('dt', { className }, DNI[g.pierwszy] + (g.ostatni > g.pierwszy ? '–' + DNI[g.ostatni] : '')), el('dd', { className }, g.tekst)];
+  for (let za = 0; za <= dane.limity.naprzod; za++) {
+    const dzien = dodajDni(dzis, za);
+    if (swieto(o, dzien)) wiersze.push({ nazwa: dzienMiesiaca(dzien), tekst: slownie(godziny(o, dzien)), dzis: !za });
+  }
+  return el('dl', { className: 'pary' }, ...wiersze.flatMap(w => {
+    const className = w.dzis ? 'dzis' : '';
+    return [el('dt', { className }, w.nazwa), el('dd', { className }, w.tekst)];
   }));
 }
 

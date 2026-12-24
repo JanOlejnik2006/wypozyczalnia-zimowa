@@ -42,7 +42,7 @@ Testy (z folderu `app/`, po zbudowaniu): `ctest --test-dir build --output-on-fai
 Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem http://localhost:8080
 
 Zanim strona trafi do klientów:
-- `dane/firma.txt` – dane firmy do stopki i dokumentów, `dane/oddzialy.txt` – telefony, położenie i godziny otwarcia (wzory w `dane_przykladowe/`)
+- `dane/firma.txt` – dane firmy do stopki i dokumentów, `dane/oddzialy.txt` – telefony, położenie i godziny otwarcia, także w święta (wzory w `dane_przykladowe/`)
 - `config.txt` – adres strony (https, np. przez Caddy) i skrzynka, z której idą wiadomości; `secrets.txt` – hasło do skrzynki i klucz tajny Supabase (`sb_secret_…`)
 - Supabase, SQL Editor: `db/aktualizacja-1.6.0.sql` włącza konta i rezerwacje; `db/zamkniecie-dostepu.sql` zamyka bazę dla klucza publicznego, gdy wszystkie komputery mają już wersję 1.6.0 i klucz tajny
 
