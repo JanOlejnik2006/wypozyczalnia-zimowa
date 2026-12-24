@@ -27,7 +27,7 @@ namespace {
 const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_UWAGA = "#bc4c00";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 
 QString zl(double kwota)
 {
@@ -369,7 +369,7 @@ void EkranZwrot::odswiez()
             m_tabela->setItem(wiersz, k, komorka);
         }
         if (!p.zwrocona() && m_doZwrotu.contains(p.uid())) {
-            for (int k = 0; k < LiczbaKolumn; ++k) m_tabela->item(wiersz, k)->setBackground(QColor("#ddf4ff"));
+            for (int k = 0; k < LiczbaKolumn; ++k) m_tabela->item(wiersz, k)->setBackground(QColor(9, 105, 218, 45));
         }
     }
     m_tabela->blockSignals(false);

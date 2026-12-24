@@ -20,7 +20,7 @@
 namespace {
 
 const char* KOLOR_BLAD = "#cf222e";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 const char* KOLOR_UWAGA = "#bc4c00";
 
 QString zl(double kwota)

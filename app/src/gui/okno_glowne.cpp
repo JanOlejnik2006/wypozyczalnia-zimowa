@@ -26,7 +26,7 @@ namespace {
 const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_UWAGA = "#bc4c00";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 
 QString tytulEkranu(OknoGlowne::Ekran ekran)
 {
@@ -344,7 +344,7 @@ void OknoGlowne::odswiezStanCzytnika(Czytnik::Stan stan, const QString& opis)
     case Czytnik::Stan::Brak:
     case Czytnik::Stan::Problem:
         kolor = KOLOR_BLAD;
-        tlo = "background: #ffebe9;";
+        tlo = "background: rgba(207, 34, 46, 30);";   // półprzezroczyste – czytelne też w ciemnym motywie
         break;
     case Czytnik::Stan::Zatrzymany:
         break;

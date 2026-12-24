@@ -26,7 +26,7 @@ namespace {
 
 const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_UWAGA = "#bc4c00";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 constexpr int MAKS_DNI = 60;
 constexpr int MAKS_KLIENTOW = 100;   // na liście wyników; resztę znajduje wyszukiwanie
 
