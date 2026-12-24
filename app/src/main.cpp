@@ -5,6 +5,7 @@
 // – bez logowania; po podanym czasie (domyślnie 5 s) zapisuje zrzut okna i kończy (np. do sprawozdania).
 
 #include <QApplication>
+#include <QDir>
 #include <QMessageBox>
 #include <QTimer>
 #include <memory>
@@ -42,7 +43,18 @@ int main(int argc, char* argv[])
     RepozytoriumPlikowe repozytorium;
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
-    const bool saDane = repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) && wypozyczalnia.wczytaj(&bladDanych);
+    if (!repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) || !wypozyczalnia.wczytaj(&bladDanych)) {
+        // Z pustymi listami nie ma jak pracować – najpierw trzeba poprawić plik
+        const QString opis = "Nie można wczytać danych:\n" + bladDanych + "\n\nPopraw dane w folderze "
+                             + QDir::toNativeSeparators(QDir("dane").absolutePath())
+                             + " i uruchom program ponownie.";
+        if (zrzut) {
+            qCritical("%s", qPrintable(opis));   // bez okienka, które czekałoby na kliknięcie
+        } else {
+            QMessageBox::critical(nullptr, "Błąd danych", opis);
+        }
+        return 1;
+    }
 
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     std::vector<Pracownik> pracownicy;
@@ -162,8 +174,8 @@ int main(int argc, char* argv[])
     okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
     QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
-    // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji, tylko gdy dane się wczytały
-    if (siec && saDane) {
+    // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji
+    if (siec) {
         ekranZwrot->ustawSiec(siec.get());
         ekranOddzialy->ustawSiec(siec.get());
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranOddzialy, &EkranOddzialy::pobierz);
@@ -182,8 +194,6 @@ int main(int argc, char* argv[])
 
     if (!jestKonfiguracja) {
         okno.pokazKomunikat(bladKonfiguracji, true);
-    } else if (!saDane) {
-        okno.pokazKomunikat("Błąd danych: " + bladDanych, true);
     } else {
         okno.pokazKomunikat(QString("Wczytano: %1 szt. sprzętu, %2 klientów, %3 wypożyczeń")
                                 .arg(wypozyczalnia.sprzet().size())
