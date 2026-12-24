@@ -105,12 +105,20 @@ void OknoGlowne::zbudujMenu()
     m_akcjaDebug = ustawienia->addAction("Tryb debugowania…", this, &OknoGlowne::przelaczTrybDebug);
     m_akcjaDebug->setCheckable(true);
 
-    m_menuCzasu = menuBar()->addMenu("&Symulacja czasu");
-    m_menuCzasu->addAction("Przesuń o 1 dzień", QKeySequence("Ctrl+]"), this, [this] { m_zegar.przesun(1); });
-    m_menuCzasu->addAction("Przesuń o 7 dni", this, [this] { m_zegar.przesun(7); });
-    m_menuCzasu->addAction("Przesuń o…", this, &OknoGlowne::przesunZegarOWybrane);
-    m_menuCzasu->addSeparator();
-    m_menuCzasu->addAction("Przywróć dzisiejszą datę", QKeySequence("Ctrl+0"), this, [this] { m_zegar.resetuj(); });
+    auto* czas = new QMenu("&Symulacja czasu", this);
+    czas->addAction("Przesuń o 1 dzień", QKeySequence("Ctrl+]"), this, [this] { m_zegar.przesun(1); });
+    czas->addAction("Przesuń o 7 dni", this, [this] { m_zegar.przesun(7); });
+    czas->addAction("Przesuń o…", this, &OknoGlowne::przesunZegarOWybrane);
+    czas->addSeparator();
+    czas->addAction("Przywróć dzisiejszą datę", QKeySequence("Ctrl+0"), this, [this] { m_zegar.resetuj(); });
+    dodajMenuDebug(czas);
+}
+
+void OknoGlowne::dodajMenuDebug(QMenu* menu)
+{
+    menuBar()->addMenu(menu);
+    menu->menuAction()->setVisible(m_debug);
+    m_menuDebug.append(menu);
 }
 
 void OknoGlowne::zbudujZakladki()
@@ -146,6 +154,7 @@ QWidget* OknoGlowne::zbudujPanelCzytnika()
 
     m_stanCzytnika = new QLabel;
     m_stanCzytnika->setTextFormat(Qt::RichText);
+    m_stanCzytnika->setWordWrap(true);
     uklad->addWidget(m_stanCzytnika, 1);
 
     m_polaczPonownie = new QPushButton("Połącz ponownie");
@@ -158,6 +167,7 @@ QWidget* OknoGlowne::zbudujPanelCzytnika()
     ukladUid->addWidget(new QLabel("Wpisz UID (debug):"));
     m_poleUid = new QLineEdit;
     m_poleUid->setPlaceholderText("np. 6CB3DC42");
+    m_poleUid->setMinimumWidth(110);
     m_poleUid->setMaximumWidth(180);
     ukladUid->addWidget(m_poleUid);
     auto* skanuj = new QPushButton("Skanuj");
@@ -262,7 +272,7 @@ void OknoGlowne::ustawTrybDebug(bool wlaczony)
     m_debug = wlaczony;
 
     m_akcjaDebug->setChecked(wlaczony);
-    m_menuCzasu->menuAction()->setVisible(wlaczony);
+    for (QMenu* menu : std::as_const(m_menuDebug)) menu->menuAction()->setVisible(wlaczony);
     m_debugUid->setVisible(wlaczony);
     m_znacznikDebug->setVisible(wlaczony);
 

@@ -42,6 +42,7 @@ public:
     void ustawSiec(SiecOddzialow* siec);
 
     void odswiez();
+    void wyczysc();
 
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna

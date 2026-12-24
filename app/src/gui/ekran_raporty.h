@@ -28,6 +28,7 @@ public:
     explicit EkranRaporty(Wypozyczalnia& wypozyczalnia, QWidget* rodzic = nullptr);
 
     void dodajRaport(std::unique_ptr<Raport> raport);
+    void pokazPodglad();
 
     static constexpr const char* FOLDER = "raporty";   // względem app/
 
@@ -39,7 +40,6 @@ protected:
 
 private:
     const Raport* wybrany() const;
-    void pokazPodglad();
     void zapisz();
 
     Wypozyczalnia& m_wypozyczalnia;

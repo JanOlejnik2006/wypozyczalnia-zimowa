@@ -29,6 +29,8 @@
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 #include "raporty/raporty.h"
+#include "symulacja/pokaz.h"
+#include "symulacja/repozytorium_pokazu.h"
 
 int main(int argc, char* argv[])
 {
@@ -58,10 +60,11 @@ int main(int argc, char* argv[])
 
     // Dane w plikach (app/dane/); Wypozyczalnia zna tylko Repozytorium& – polimorfizm
     Zegar zegar;
-    RepozytoriumPlikowe repozytorium;
+    RepozytoriumPlikowe pliki;
+    RepozytoriumPokazu repozytorium(pliki);   // poza pokazem (symulacja/pokaz.h) przekazuje wszystko do plików
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
-    const bool saDane = repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) && wypozyczalnia.wczytaj(&bladDanych);
+    const bool saDane = pliki.przygotuj(&bladDanych, konfiguracja.oddzial()) && wypozyczalnia.wczytaj(&bladDanych);
     // RODO: dane klientów sprzed ponad 6 lat znikają same
     const int usunietych = saDane && !zrzut ? wypozyczalnia.usunStareDane(&bladDanych) : 0;
 
@@ -114,7 +117,12 @@ int main(int argc, char* argv[])
         serwer = std::make_unique<SerwerSupabase>(konfiguracja.serwerUrl(), kluczSerwera, kolejka);
         siec = std::make_unique<SiecOddzialow>(konfiguracja.serwerUrl(), kluczSerwera, wypozyczalnia, kolejka);
     }
-    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, jestKolejka, &bladKolejki] {
+    std::unique_ptr<Pokaz> pokaz;   // tylko gdy dane się wczytały
+    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, &pokaz, jestKolejka, &bladKolejki] {
+        if (pokaz && pokaz->trwa()) {
+            okno.ustawStanSerwera("Serwer: odłączony na czas pokazu", false, "Dane pokazu nie idą na serwer");
+            return;
+        }
         if (!jestKolejka) {
             okno.ustawStanSerwera("Serwer: błąd kolejki", true, bladKolejki);
             return;
@@ -194,15 +202,36 @@ int main(int argc, char* argv[])
     okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
     QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
+    // Symulacja ruchu na prezentację (menu w trybie debugowania). Dane są wtedy na niby, więc bez serwera.
+    const auto podlaczSiec = [=](SiecOddzialow* zrodlo) {
+        ekranWypozyczenie->ustawSiec(zrodlo);
+        ekranRezerwacje->ustawSiec(zrodlo);
+        ekranZwrot->ustawSiec(zrodlo);
+        ekranOddzialy->ustawSiec(zrodlo);
+    };
+    if (saDane) {
+        pokaz = std::make_unique<Pokaz>(okno, wypozyczalnia, repozytorium, jestKolejka ? &kolejka : nullptr);
+        pokaz->dodajEkran(ekranZwrot, [=] { ekranZwrot->odswiez(); });
+        pokaz->dodajEkran(ekranSprzet, [=] { ekranSprzet->odswiez(); });
+        pokaz->dodajEkran(ekranKlienci, [=] { ekranKlienci->odswiez(); });
+        pokaz->dodajEkran(ekranPrzeterminowane, [=] { ekranPrzeterminowane->odswiez(); });
+        pokaz->dodajEkran(ekranRaporty, [=] { ekranRaporty->pokazPodglad(); });
+        QObject::connect(pokaz.get(), &Pokaz::zmieniono, &okno, [=, &siec](bool trwa) {
+            podlaczSiec(trwa ? nullptr : siec.get());
+            ekranWypozyczenie->wyczysc();   // zaczęte formularze dotyczą poprzednich danych
+            ekranZwrot->wyczysc();
+            odswiezStanSerwera();
+        });
+    }
+
     // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji, tylko gdy dane się wczytały
     if (siec && saDane) {
-        ekranWypozyczenie->ustawSiec(siec.get());
-        ekranRezerwacje->ustawSiec(siec.get());
-        ekranZwrot->ustawSiec(siec.get());
-        ekranOddzialy->ustawSiec(siec.get());
+        podlaczSiec(siec.get());
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranRezerwacje, &EkranRezerwacje::pobierz);
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranOddzialy, &EkranOddzialy::pobierz);
-        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), &SiecOddzialow::pobierzZmiany);
+        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), [&siec, &pokaz] {
+            if (!pokaz->trwa()) siec->pobierzZmiany();
+        });
         QObject::connect(siec.get(), &SiecOddzialow::zmieniono, &okno, [=, &okno](const QStringList& opisy) {
             ekranZwrot->odswiez();
             ekranSprzet->odswiez();
