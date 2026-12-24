@@ -7,9 +7,9 @@
 //
 // Tryby:
 //   - produkcyjny (domyślny przy każdym starcie) – tak, jak aplikacja działa w wypożyczalni;
-//   - debugowania – Ustawienia → Tryb debugowania, kod 1234. Dochodzą: symulacja czasu
-//     i wpisywanie UID ręcznie (udawany skan, działa równolegle z czytnikiem NFC).
-//     Wyłączenie przywraca prawdziwą datę. Tryb się nie zapamiętuje.
+//   - debugowania – Ustawienia → Tryb debugowania, kod 1234. Dochodzą: symulacja czasu, symulacja ruchu
+//     (symulacja/pokaz.h) i wpisywanie UID ręcznie (udawany skan, działa równolegle z czytnikiem NFC).
+//     Wyłączenie przywraca prawdziwą datę i prawdziwe dane. Tryb się nie zapamiętuje.
 //
 // Ekrany (Wypożyczenie, Zwrot, Inne oddziały – Jan; reszta – Mati) to osobne
 // klasy widoków. Na start są zaślepki; gotowy ekran wstawia się przez ustawEkran().
@@ -70,6 +70,7 @@ public:
 
     bool trybDebug() const;
     void ustawTrybDebug(bool wlaczony);
+    void dodajMenuDebug(QMenu* menu);          // menu widoczne tylko w trybie debugowania
 
     static constexpr const char* KOD_DEBUG = "1234";
 
@@ -101,7 +102,7 @@ private:
 
     QTabWidget* m_zakladki = nullptr;
     QAction* m_akcjaDebug = nullptr;
-    QMenu* m_menuCzasu = nullptr;
+    QList<QMenu*> m_menuDebug;
 
     QFrame* m_panelCzytnika = nullptr;
     QLabel* m_stanCzytnika = nullptr;

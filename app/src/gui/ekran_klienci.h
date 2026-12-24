@@ -20,6 +20,8 @@ class EkranKlienci : public QWidget {
 public:
     explicit EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic = nullptr);
 
+    void odswiez();
+
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna
 
@@ -27,7 +29,6 @@ protected:
     void showEvent(QShowEvent* zdarzenie) override;
 
 private:
-    void odswiez();
     void pokazWypozyczenia();
     QString zaznaczonyId() const;
     void dodajKlienta();

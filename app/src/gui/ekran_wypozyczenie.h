@@ -38,6 +38,8 @@ public:
     // Wydanie rezerwacji: klient, taryfa i liczba dni z rezerwacji, sprzęt dochodzi ze skanów
     void zacznijRezerwacje(const Rezerwacja& rezerwacja);
 
+    void wyczysc();
+
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna
 
@@ -62,7 +64,6 @@ private:
     void zmienTaryfe();          // dni albo godziny w polu okresu
     QString taryfa() const;
     void zatwierdz();
-    void wyczysc();
 
     Wypozyczalnia& m_wypozyczalnia;
     SiecOddzialow* m_siec = nullptr;

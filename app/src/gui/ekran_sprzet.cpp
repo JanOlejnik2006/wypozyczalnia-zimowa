@@ -65,8 +65,6 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     // --- Tabela ---
     m_tabela = new QTableWidget(0, LiczbaKolumn);
     m_tabela->setHorizontalHeaderLabels({"UID", "Typ", "Nazwa", "Cechy", "Stan", "Lokalizacja"});
-    m_tabela->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_tabela->horizontalHeader()->setSectionResizeMode(KolNazwa, QHeaderView::Stretch);
     m_tabela->verticalHeader()->hide();
     m_tabela->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tabela->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -113,6 +111,8 @@ void EkranSprzet::odswiez()
     const QString fraza = m_szukaj->text().trimmed();
     const QVariant filtr = m_filtrStanu->currentData();
 
+    // Szerokości kolumn liczą się raz, na końcu – przy tysiącu sztuk to większość czasu
+    m_tabela->horizontalHeader()->setSectionResizeMode(QHeaderView::Fixed);
     m_tabela->setSortingEnabled(false);
     m_tabela->setRowCount(0);
     int wszystkich = 0;
@@ -141,6 +141,8 @@ void EkranSprzet::odswiez()
         m_tabela->setItem(wiersz, KolLokalizacja, new QTableWidgetItem(sztuka->lokalizacja()));
     }
     m_tabela->setSortingEnabled(true);
+    m_tabela->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
+    m_tabela->horizontalHeader()->setSectionResizeMode(KolNazwa, QHeaderView::Stretch);
 
     m_podsumowanie->setText(QString("Sprzęt: %1 szt., dostępne: %2, pokazano: %3")
                                 .arg(wszystkich)

@@ -137,8 +137,7 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_przedluz, &QPushButton::clicked, this, &EkranZwrot::przedluz);
     connect(&m_wypozyczalnia.zegar(), &Zegar::zmieniono, this, &EkranZwrot::odswiez);
 
-    m_wynik->setText(QString("<span style='color:%1'>Tu pojawi się rozliczenie po zwrocie.</span>").arg(KOLOR_SZARY));
-    odswiez();
+    wyczysc();
 }
 
 // ------------------------------------------------------------------ skan i widok
@@ -247,6 +246,15 @@ void EkranZwrot::zwrocObce(ObceWypozyczenie& obce, const QString& uid)
     ustawWypozyczenie(QString());   // u góry nie zostaje poprzednie, własne wypożyczenie
     pokazWynik(linie, ostatni, &obce.wypozyczenie());
     emit komunikat(QString("Przyjęto zwrot z oddziału %1: %2 szt.").arg(obce.wypozyczenie().oddzial()).arg(linie.size()), false);
+    odswiez();
+}
+
+void EkranZwrot::wyczysc()
+{
+    ustawWypozyczenie(QString());
+    m_szukaj->clear();
+    m_znalezione->clear();
+    m_wynik->setText(QString("<span style='color:%1'>Tu pojawi się rozliczenie po zwrocie.</span>").arg(KOLOR_SZARY));
     odswiez();
 }
 
