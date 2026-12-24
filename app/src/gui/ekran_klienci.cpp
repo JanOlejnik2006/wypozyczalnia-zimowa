@@ -107,9 +107,9 @@ void EkranKlienci::odswiez()
         m_klienci->setItem(wiersz, KolNazwisko, new QTableWidgetItem(klient->nazwisko()));
         m_klienci->setItem(wiersz, KolTelefon, new QTableWidgetItem(klient->telefon()));
         m_klienci->setItem(wiersz, KolOtwarte, new QTableWidgetItem(otwarte ? QString::number(otwarte) : QString()));
-        auto* uwagi = new QTableWidgetItem;
+        auto* uwagi = new QTableWidgetItem(klient->konto().isEmpty() ? QString() : "konto na stronie");
         if (m_wypozyczalnia.maPrzeterminowane(klient->id())) {
-            uwagi->setText("⚠ przeterminowane wypożyczenie");
+            uwagi->setText("⚠ przeterminowane wypożyczenie" + (uwagi->text().isEmpty() ? QString() : ", " + uwagi->text()));
             uwagi->setForeground(QColor(KOLOR_UWAGA));
         }
         m_klienci->setItem(wiersz, KolUwagi, uwagi);

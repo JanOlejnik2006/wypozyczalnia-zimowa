@@ -17,6 +17,7 @@
 #include "gui/ekran_oddzialy.h"
 #include "gui/ekran_przeterminowane.h"
 #include "gui/ekran_raporty.h"
+#include "gui/ekran_rezerwacje.h"
 #include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
@@ -124,6 +125,17 @@ int main(int argc, char* argv[])
         if (okno.aktualnyEkran() == OknoGlowne::Ekran::Wypozyczenie) ekranWypozyczenie->obsluzTag(uid);
     });
 
+    auto* ekranRezerwacje = new EkranRezerwacje(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Rezerwacje, ekranRezerwacje);
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::naDzis, &okno, [&okno](int ile) {
+        okno.ustawLicznik(OknoGlowne::Ekran::Rezerwacje, ile);
+    });
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::wydaj, ekranWypozyczenie, [&okno, ekranWypozyczenie](const Rezerwacja& r) {
+        okno.przejdzDo(OknoGlowne::Ekran::Wypozyczenie);
+        ekranWypozyczenie->zacznijRezerwacje(r);
+    });
+
     auto* ekranZwrot = new EkranZwrot(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Zwrot, ekranZwrot);
     QObject::connect(ekranZwrot, &EkranZwrot::komunikat, &okno, &OknoGlowne::pokazKomunikat);
@@ -164,8 +176,11 @@ int main(int argc, char* argv[])
 
     // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji, tylko gdy dane się wczytały
     if (siec && saDane) {
+        ekranWypozyczenie->ustawSiec(siec.get());
+        ekranRezerwacje->ustawSiec(siec.get());
         ekranZwrot->ustawSiec(siec.get());
         ekranOddzialy->ustawSiec(siec.get());
+        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranRezerwacje, &EkranRezerwacje::pobierz);
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranOddzialy, &EkranOddzialy::pobierz);
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), &SiecOddzialow::pobierzZmiany);
         QObject::connect(siec.get(), &SiecOddzialow::zmieniono, &okno, [=, &okno](const QStringList& opisy) {

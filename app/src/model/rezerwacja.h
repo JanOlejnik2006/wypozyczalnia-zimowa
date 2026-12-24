@@ -14,6 +14,9 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <vector>
+
+#include "model/klient.h"
 
 class Sprzet;
 
@@ -61,11 +64,10 @@ public:
     double kaucja() const { return m_kaucja; }
     StatusRezerwacji status() const { return m_status; }
     QString opisSprzetu() const;                            // "Narty 170 cm, Kask M"
+    QList<Pozycja> brakujace(const std::vector<const Sprzet*>& sztuki) const;   // czego z rezerwacji nie ma wśród tych sztuk
 
-    QString idKonta() const { return m_konto; }
-    QString imie() const { return m_imie; }
-    QString nazwisko() const { return m_nazwisko; }
-    QString telefon() const { return m_telefon; }
+    QString idKonta() const { return m_klient.konto(); }
+    const Klient& klient() const { return m_klient; }       // dane z konta na stronie, bez ID z bazy klientów oddziału
 
 private:
     QString m_id;
@@ -77,8 +79,5 @@ private:
     double m_cena = 0.0;
     double m_kaucja = 0.0;
     StatusRezerwacji m_status = StatusRezerwacji::Nowa;
-    QString m_konto;
-    QString m_imie;
-    QString m_nazwisko;
-    QString m_telefon;
+    Klient m_klient;
 };

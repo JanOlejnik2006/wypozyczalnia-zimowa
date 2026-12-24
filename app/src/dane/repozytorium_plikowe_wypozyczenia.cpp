@@ -44,7 +44,7 @@ QDate dataZTekstu(const QString& tekst)
 bool RepozytoriumPlikowe::wczytajKlientow(std::vector<Klient>& wynik, QString* blad)
 {
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_KLIENTOW, {4}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_KLIENTOW, {4, 5}, rekordy, blad)) {
         return false;
     }
 
@@ -66,6 +66,7 @@ bool RepozytoriumPlikowe::wczytajKlientow(std::vector<Klient>& wynik, QString* b
         }
         identyfikatory.insert(id);
         klienci.emplace_back(id, rekord.pola[1], rekord.pola[2], rekord.pola[3]);
+        klienci.back().ustawKonto(rekord.pola.value(4));
     }
 
     wynik = std::move(klienci);
@@ -76,9 +77,9 @@ bool RepozytoriumPlikowe::zapiszKlientow(const std::vector<Klient>& klienci, QSt
 {
     std::vector<QStringList> rekordy;
     for (const Klient& klient : klienci) {
-        rekordy.push_back({klient.id(), klient.imie(), klient.nazwisko(), klient.telefon()});
+        rekordy.push_back({klient.id(), klient.imie(), klient.nazwisko(), klient.telefon(), klient.konto()});
     }
-    return zapiszRekordy(PLIK_KLIENTOW, "id;imie;nazwisko;telefon", rekordy, blad);
+    return zapiszRekordy(PLIK_KLIENTOW, "id;imie;nazwisko;telefon;konto", rekordy, blad);
 }
 
 // ------------------------------------------------------------------ pracownicy

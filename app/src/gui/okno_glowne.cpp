@@ -30,6 +30,7 @@ QString tytulEkranu(OknoGlowne::Ekran ekran)
 {
     switch (ekran) {
     case OknoGlowne::Ekran::Wypozyczenie: return "Wypożyczenie";
+    case OknoGlowne::Ekran::Rezerwacje: return "Rezerwacje";
     case OknoGlowne::Ekran::Zwrot: return "Zwrot";
     case OknoGlowne::Ekran::Sprzet: return "Sprzęt";
     case OknoGlowne::Ekran::Klienci: return "Klienci";
@@ -117,6 +118,7 @@ void OknoGlowne::zbudujZakladki()
 
     const std::pair<Ekran, const char*> ekrany[] = {
         {Ekran::Wypozyczenie, "Jan"},
+        {Ekran::Rezerwacje, "Mati"},
         {Ekran::Zwrot, "Jan"},
         {Ekran::Sprzet, "Mati"},
         {Ekran::Klienci, "Mati"},
@@ -213,6 +215,16 @@ void OknoGlowne::ustawEkran(Ekran ekran, QWidget* widok)
 OknoGlowne::Ekran OknoGlowne::aktualnyEkran() const
 {
     return static_cast<Ekran>(m_zakladki->currentIndex());
+}
+
+void OknoGlowne::przejdzDo(Ekran ekran)
+{
+    m_zakladki->setCurrentIndex(static_cast<int>(ekran));
+}
+
+void OknoGlowne::ustawLicznik(Ekran ekran, int ile)
+{
+    m_zakladki->setTabText(static_cast<int>(ekran), tytulEkranu(ekran) + (ile > 0 ? QString(" (%1)").arg(ile) : QString()));
 }
 
 void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)

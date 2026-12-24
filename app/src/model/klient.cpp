@@ -51,6 +51,11 @@ QString Klient::pelneNazwisko() const
     return (m_imie + ' ' + m_nazwisko).trimmed();
 }
 
+QString Klient::konto() const
+{
+    return m_konto;
+}
+
 void Klient::ustawImie(const QString& imie)
 {
     m_imie = imie;
@@ -64,6 +69,18 @@ void Klient::ustawNazwisko(const QString& nazwisko)
 void Klient::ustawTelefon(const QString& telefon)
 {
     m_telefon = telefon;
+}
+
+void Klient::ustawKonto(const QString& konto)
+{
+    m_konto = konto;
+}
+
+bool Klient::taSamaOsoba(const Klient& inny) const
+{
+    const QString numer = tylkoCyfry(m_telefon).right(9);
+    return numer.size() == 9 && numer == tylkoCyfry(inny.m_telefon).right(9)
+        && m_nazwisko.compare(inny.m_nazwisko, Qt::CaseInsensitive) == 0;
 }
 
 bool Klient::pasuje(const QString& fraza) const

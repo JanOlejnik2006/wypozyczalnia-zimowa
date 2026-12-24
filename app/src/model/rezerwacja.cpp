@@ -111,17 +111,22 @@ bool Rezerwacja::zJson(const QJsonObject& wiersz, Rezerwacja& wynik)
     r.m_taryfa = wiersz["taryfa"].toString();
     r.m_cena = wiersz["cena"].toDouble();
     r.m_kaucja = wiersz["kaucja"].toDouble();
-    r.m_konto = wiersz["konto"].toString();
-    const QJsonObject klient = wiersz["konta"].toObject();
-    r.m_imie = klient["imie"].toString();
-    r.m_nazwisko = klient["nazwisko"].toString();
-    r.m_telefon = klient["telefon"].toString();
+    const QJsonObject konto = wiersz["konta"].toObject();
+    r.m_klient = Klient(QString(), konto["imie"].toString(), konto["nazwisko"].toString(), konto["telefon"].toString());
+    r.m_klient.ustawKonto(wiersz["konto"].toString());
     if (r.m_id.isEmpty() || !r.m_od.isValid() || r.m_do <= r.m_od || !pozycjeZJson(wiersz["pozycje"], r.m_pozycje)
         || !statusRezerwacjiZTekstu(wiersz["status"].toString(), r.m_status)) {
         return false;
     }
     wynik = r;
     return true;
+}
+
+QList<Rezerwacja::Pozycja> Rezerwacja::brakujace(const std::vector<const Sprzet*>& sztuki) const
+{
+    QList<Pozycja> braki = m_pozycje;
+    for (const Sprzet* sztuka : sztuki) braki.removeOne(pozycjaSprzetu(*sztuka));
+    return braki;
 }
 
 QString Rezerwacja::opisSprzetu() const
