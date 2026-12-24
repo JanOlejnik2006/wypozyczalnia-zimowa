@@ -11,6 +11,9 @@ namespace {
 constexpr int CO_ILE_MS = 30000;          // ponowna próba / sprawdzenie połączenia
 constexpr int LIMIT_ZAPYTANIA_MS = 10000;
 
+// Domyślny podpis Qt („Mozilla/5.0”) wygląda jak przeglądarka, a jej Supabase nie wpuszcza z kluczem tajnym
+const char* PODPIS = "wypozyczalnia";
+
 }  // namespace
 
 SerwerSupabase::SerwerSupabase(const QString& adres, const QString& klucz, KolejkaSync& kolejka, QObject* rodzic)
@@ -182,6 +185,7 @@ void SerwerSupabase::wyslijZapytanie()
     const Zapytanie z = m_doWyslania.front();
     QNetworkRequest zapytanie(QUrl(m_adres + "/rest/v1/" + z.tabela));
     zapytanie.setRawHeader("apikey", m_klucz.toUtf8());
+    zapytanie.setHeader(QNetworkRequest::UserAgentHeader, PODPIS);
     zapytanie.setRawHeader("Content-Type", "application/json");
     zapytanie.setRawHeader("Prefer", z.nadpisz ? "resolution=merge-duplicates,return=minimal"
                                                : "resolution=ignore-duplicates,return=minimal");
@@ -204,6 +208,7 @@ void SerwerSupabase::sprawdzPolaczenie()
 {
     QNetworkRequest zapytanie(QUrl(m_adres + "/rest/v1/oddzialy?select=id&limit=1"));
     zapytanie.setRawHeader("apikey", m_klucz.toUtf8());
+    zapytanie.setHeader(QNetworkRequest::UserAgentHeader, PODPIS);
     zapytanie.setTransferTimeout(LIMIT_ZAPYTANIA_MS);
     m_zajety = true;
     QNetworkReply* odpowiedz = m_siec->get(zapytanie);

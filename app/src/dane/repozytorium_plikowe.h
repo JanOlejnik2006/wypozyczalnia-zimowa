@@ -8,16 +8,18 @@
 //
 // Format: jeden rekord w linii, pola rozdzielone ';', UTF-8. Puste linie i linie od '#' są pomijane.
 //   sprzet.txt        uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
-//   klienci.txt       id;imie;nazwisko;telefon
+//   klienci.txt       id;imie;nazwisko;telefon;konto            konto na stronie WWW, puste = bez konta
 //   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik    pracownik = kto przyjął zwrot
 //   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
 //   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
 //   oplaty.txt        nazwa;kwota
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
-// Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
+//   oddzialy.txt      id;telefon;szerokosc;dlugosc;godziny        informacje na stronę WWW (model/oddzial.h)
+//   firma.txt         klucz=wartość                               dane firmy na stronę WWW (czyta je www/strony.h)
+// Starsze pliki bez ostatnich kolumn (klienci.txt: 1, wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
-// Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik)
+// Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik, oddziały)
 // i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
 //
 // Dane robocze leżą w app/dane/ (poza repo). Przy pierwszym uruchomieniu przygotuj() kopiuje tam
@@ -48,6 +50,7 @@ public:
     bool wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, QString* blad = nullptr) override;
     bool wczytajCennik(Cennik& wynik, QString* blad = nullptr) override;
     bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
+    bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;

@@ -62,7 +62,9 @@ public:
 
     // Wiersze tabel serwera (nazwy kolumn jak w db/schema.sql)
     static QJsonObject wierszSprzetu(const Sprzet& sprzet);
-    static QJsonObject wierszWypozyczenia(const Wypozyczenie& wypozyczenie, const Klient* klient);
+    // idRezerwacji – z której rezerwacji ze strony WWW; serwer oznaczy ją jako odebraną
+    static QJsonObject wierszWypozyczenia(const Wypozyczenie& wypozyczenie, const Klient* klient,
+                                          const QString& idRezerwacji = {});
     static QJsonObject wierszPozycji(const Wypozyczenie& wypozyczenie, const QString& uid, const QString& oddzialZwrotu);
     // Odwrotnie: wiersz tabeli sprzet → obiekt właściwej klasy; nullptr = zły typ, cechy albo stan
     static std::unique_ptr<Sprzet> sprzetZWiersza(const QJsonObject& wiersz);

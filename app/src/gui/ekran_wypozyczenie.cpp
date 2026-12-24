@@ -3,12 +3,10 @@
 #include <algorithm>
 
 #include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
@@ -18,6 +16,8 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "dane/siec_oddzialow.h"
+#include "gui/okno_klienta.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -26,8 +26,9 @@ namespace {
 
 const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_UWAGA = "#bc4c00";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 constexpr int MAKS_DNI = 60;
+constexpr int MAKS_KLIENTOW = 100;   // na liście wyników; resztę znajduje wyszukiwanie
 
 QString zl(double kwota)
 {
@@ -74,7 +75,13 @@ QWidget* EkranWypozyczenie::zbudujKlienta()
     uklad->addWidget(m_wynikiKlientow, 1);
 
     auto* nowy = new QPushButton("Nowy klient…");
-    uklad->addWidget(nowy);
+    m_konto = new QPushButton("Konto ze strony…");
+    m_konto->setToolTip("Klient, który założył konto na stronie WWW – bez przepisywania danych");
+    m_konto->setEnabled(false);
+    auto* przyciski = new QHBoxLayout;
+    przyciski->addWidget(nowy);
+    przyciski->addWidget(m_konto);
+    uklad->addLayout(przyciski);
 
     m_wybranyKlient = new QLabel;
     m_wybranyKlient->setWordWrap(true);
@@ -92,6 +99,7 @@ QWidget* EkranWypozyczenie::zbudujKlienta()
         wybierzKlienta();
     });
     connect(nowy, &QPushButton::clicked, this, &EkranWypozyczenie::dodajKlienta);
+    connect(m_konto, &QPushButton::clicked, this, &EkranWypozyczenie::znajdzKonto);
     return grupa;
 }
 
@@ -99,6 +107,11 @@ QWidget* EkranWypozyczenie::zbudujSprzet()
 {
     auto* grupa = new QGroupBox("2. Sprzęt – zeskanuj naklejki czytnikiem");
     auto* uklad = new QVBoxLayout(grupa);
+
+    m_opisRezerwacji = new QLabel;
+    m_opisRezerwacji->setWordWrap(true);
+    m_opisRezerwacji->hide();
+    uklad->addWidget(m_opisRezerwacji);
 
     m_tabelaSprzetu = new QTableWidget(0, 5);
     m_tabelaSprzetu->setHorizontalHeaderLabels({"UID", "Nazwa", "Typ", "Cechy", "Cena"});
@@ -108,6 +121,12 @@ QWidget* EkranWypozyczenie::zbudujSprzet()
     m_tabelaSprzetu->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tabelaSprzetu->setSelectionBehavior(QAbstractItemView::SelectRows);
     uklad->addWidget(m_tabelaSprzetu, 1);
+
+    m_odlozone = new QLabel;
+    m_odlozone->setWordWrap(true);
+    m_odlozone->setStyleSheet(QString("color: %1; font-weight: bold;").arg(KOLOR_UWAGA));
+    m_odlozone->hide();
+    uklad->addWidget(m_odlozone);
 
     m_usun = new QPushButton("Usuń zaznaczone z listy");
     auto* przyciski = new QHBoxLayout;
@@ -177,12 +196,21 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
 
 void EkranWypozyczenie::szukajKlientow()
 {
+    const QSet<QString> spoznieni = m_wypozyczalnia.spoznieni();
+    const std::vector<const Klient*> znalezieni = m_wypozyczalnia.szukajKlientow(m_szukaj->text());
+
     m_wynikiKlientow->blockSignals(true);
     m_wynikiKlientow->clear();
-    for (const Klient* klient : m_wypozyczalnia.szukajKlientow(m_szukaj->text())) {
+    for (const Klient* klient : znalezieni) {
+        if (m_wynikiKlientow->count() == MAKS_KLIENTOW) {
+            auto* reszta = new QListWidgetItem(QString("… i %1 innych, wpisz więcej liter").arg(znalezieni.size() - MAKS_KLIENTOW),
+                                               m_wynikiKlientow);
+            reszta->setFlags(Qt::NoItemFlags);   // nie do wybrania
+            break;
+        }
         QString opis = klient->pelneNazwisko();
         if (!klient->telefon().isEmpty()) opis += "  ·  " + klient->telefon();
-        if (m_wypozyczalnia.maPrzeterminowane(klient->id())) opis += "  ⚠";
+        if (spoznieni.contains(klient->id())) opis += "  ⚠";
         auto* pozycja = new QListWidgetItem(opis, m_wynikiKlientow);
         pozycja->setData(Qt::UserRole, klient->id());
         if (klient->id() == m_idKlienta) m_wynikiKlientow->setCurrentItem(pozycja);
@@ -209,41 +237,103 @@ void EkranWypozyczenie::wybierzKlienta()
 
 void EkranWypozyczenie::dodajKlienta()
 {
-    QDialog okno(this);
-    okno.setWindowTitle("Nowy klient");
-    auto* imie = new QLineEdit;
-    auto* nazwisko = new QLineEdit;
-    auto* telefon = new QLineEdit;
-    telefon->setPlaceholderText("np. 600100200");
-    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    auto* uklad = new QFormLayout(&okno);
-    uklad->addRow("Imię:", imie);
-    uklad->addRow("Nazwisko:", nazwisko);
-    uklad->addRow("Telefon:", telefon);
-    uklad->addRow(przyciski);
-    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
-
-    // Okno zostaje otwarte, dopóki dane są błędne
-    QString idNowego;
-    connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        QString blad;
-        if (m_wypozyczalnia.dodajKlienta(imie->text(), nazwisko->text(), telefon->text(), &idNowego, &blad)) {
-            okno.accept();
-        } else {
-            QMessageBox::warning(&okno, "Nowy klient", blad);
-        }
-    });
+    OknoKlienta okno(m_wypozyczalnia, QString(), this);
     if (okno.exec() != QDialog::Accepted) {
         return;
     }
+    pokazKlienta(okno.idKlienta());
+    emit komunikat("Dodano klienta " + okno.idKlienta(), false);
+}
 
-    m_idKlienta = idNowego;
+void EkranWypozyczenie::pokazKlienta(const QString& id)
+{
+    m_idKlienta = id;
     m_szukaj->blockSignals(true);
-    m_szukaj->clear();
+    m_szukaj->setText(m_wypozyczalnia.znajdzKlienta(id)->pelneNazwisko());   // żeby był widoczny na liście
     m_szukaj->blockSignals(false);
     szukajKlientow();
     wybierzKlienta();
-    emit komunikat("Dodano klienta " + idNowego, false);
+}
+
+// ------------------------------------------------------------------ konta i rezerwacje ze strony WWW
+
+void EkranWypozyczenie::ustawSiec(SiecOddzialow* siec)
+{
+    m_siec = siec;
+    m_konto->setEnabled(siec);
+}
+
+void EkranWypozyczenie::znajdzKonto()
+{
+    const QString tytul = "Konto ze strony";
+    bool ok = false;
+    const QString nazwisko = QInputDialog::getText(this, tytul, "Nazwisko klienta (co najmniej 2 litery):", QLineEdit::Normal,
+                                                   m_szukaj->text(), &ok).trimmed();
+    if (!ok || nazwisko.size() < 2 || !m_siec) {
+        return;
+    }
+    m_siec->szukajKont(nazwisko, this, [this, tytul, nazwisko](const std::vector<Klient>& konta, const QString& bladSieci) {
+        if (!bladSieci.isEmpty() || konta.empty()) {
+            QMessageBox::information(this, tytul, bladSieci.isEmpty() ? "Nikt o nazwisku „" + nazwisko + "” nie ma konta na stronie."
+                                                                      : "Nie udało się sprawdzić: " + bladSieci);
+            return;
+        }
+        QStringList opisy;
+        for (const Klient& konto : konta) opisy << konto.pelneNazwisko() + "  ·  " + konto.telefon();
+        bool wybrano = false;
+        const QString wybrany = QInputDialog::getItem(this, tytul, "Klient:", opisy, 0, false, &wybrano);
+        if (!wybrano) {
+            return;
+        }
+        QString id;
+        QString blad;
+        if (!m_wypozyczalnia.klientZKonta(konta[std::size_t(opisy.indexOf(wybrany))], &id, &blad)) {
+            QMessageBox::warning(this, tytul, "Nie udało się zapisać klienta:\n" + blad);
+            return;
+        }
+        pokazKlienta(id);
+        emit komunikat("Klient z kontem na stronie: " + m_wypozyczalnia.znajdzKlienta(id)->pelneNazwisko(), false);
+    });
+}
+
+void EkranWypozyczenie::zacznijRezerwacje(const Rezerwacja& rezerwacja)
+{
+    QString id;
+    QString blad;
+    if (!m_wypozyczalnia.klientZKonta(rezerwacja.klient(), &id, &blad)) {
+        QMessageBox::warning(this, "Rezerwacja " + rezerwacja.id(), "Nie udało się zapisać klienta:\n" + blad);
+        return;
+    }
+    wyczysc();
+    m_rezerwacja = rezerwacja;
+    m_taryfa->setCurrentIndex(std::max(0, m_taryfa->findData(rezerwacja.taryfa())));
+    m_okres->setValue(int(m_wypozyczalnia.zegar().dzis().daysTo(rezerwacja.dataDo())));
+    pokazKlienta(id);
+    emit komunikat("Zeskanuj sprzęt z rezerwacji " + rezerwacja.id(), false);
+}
+
+void EkranWypozyczenie::odswiezRezerwacje(const QDate& zwrot)
+{
+    m_opisRezerwacji->setVisible(m_rezerwacja.has_value());
+    if (m_rezerwacja) {
+        std::vector<const Sprzet*> sztuki;
+        for (const QString& uid : std::as_const(m_uidy)) {
+            if (const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(uid)) sztuki.push_back(sztuka);
+        }
+        QList<Rezerwacja::Pozycja> braki = m_rezerwacja->brakujace(sztuki);
+        QStringList rzeczy;
+        for (const Rezerwacja::Pozycja& p : m_rezerwacja->pozycje()) rzeczy << (braki.removeOne(p) ? "☐ " : "☑ ") + p.opis();
+        m_opisRezerwacji->setText("Rezerwacja " + m_rezerwacja->id() + ":  " + rzeczy.join("   "));
+    }
+
+    QStringList odlozone;
+    const QStringList zagrozone = m_uidy.isEmpty() ? QStringList()
+        : m_wypozyczalnia.zagrozoneRezerwacje(m_uidy, zwrot, m_rezerwacja ? m_rezerwacja->id() : QString());
+    for (const Rezerwacja& r : m_wypozyczalnia.rezerwacje()) {
+        if (zagrozone.contains(r.id())) odlozone << r.id() + " (odbiór " + r.dataOd().toString("d.MM") + ")";
+    }
+    m_odlozone->setText("Uwaga: ten sprzęt jest odłożony dla rezerwacji " + odlozone.join(", "));
+    m_odlozone->setVisible(!odlozone.isEmpty());   // tylko ostrzeżenie, wypożyczyć można
 }
 
 // ------------------------------------------------------------------ sprzęt
@@ -335,7 +425,8 @@ void EkranWypozyczenie::zmienTaryfe()
 void EkranWypozyczenie::odswiezWycene()
 {
     const int okres = m_okres->value();
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa());
+    const Rezerwacja* rezerwacja = m_rezerwacja ? &*m_rezerwacja : nullptr;
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa(), rezerwacja);
 
     // Ceny w tabeli zależą od taryfy, okresu i kompletów
     for (int wiersz = 0; wiersz < m_tabelaSprzetu->rowCount(); ++wiersz) {
@@ -343,9 +434,10 @@ void EkranWypozyczenie::odswiezWycene()
     }
 
     const QDateTime teraz = m_wypozyczalnia.zegar().teraz();
-    m_termin->setText("zwrot do " + (m_wypozyczalnia.strategia(taryfa()).godzinowa()
-                                         ? teraz.addSecs(okres * 3600).toString("dd.MM.yyyy HH:mm")
-                                         : teraz.addDays(okres).toString("dd.MM.yyyy")));
+    const bool godziny = m_wypozyczalnia.strategia(taryfa()).godzinowa();
+    const QDateTime zwrot = godziny ? teraz.addSecs(okres * 3600) : teraz.addDays(okres);
+    m_termin->setText("zwrot do " + zwrot.toString(godziny ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"));
+    odswiezRezerwacje(zwrot.date());
     m_komplet->setText(wycena.komplety.isEmpty()
                            ? QString()
                            : wycena.komplety.join(", ") + ": taniej o " + zl(wycena.rabat));
@@ -362,11 +454,12 @@ void EkranWypozyczenie::zatwierdz()
         return;
     }
     const int okres = m_okres->value();
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa());
+    const Rezerwacja* rezerwacja = m_rezerwacja ? &*m_rezerwacja : nullptr;
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa(), rezerwacja);
 
     QString idNowego;
     QString blad;
-    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, taryfa())) {
+    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, taryfa(), rezerwacja)) {
         QMessageBox::warning(this, "Wypożyczenie", "Nie udało się wypożyczyć:\n" + blad);
         emit komunikat(blad, true);
         return;
@@ -389,6 +482,7 @@ void EkranWypozyczenie::wyczysc()
 {
     m_uidy.clear();
     m_idKlienta.clear();
+    m_rezerwacja.reset();
     m_taryfa->setCurrentIndex(0);
     m_okres->setValue(1);
     m_szukaj->clear();   // odświeża też listę klientów

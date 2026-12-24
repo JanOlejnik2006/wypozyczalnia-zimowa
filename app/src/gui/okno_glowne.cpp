@@ -1,6 +1,7 @@
 #include "gui/okno_glowne.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -17,6 +18,7 @@
 
 #include "czytnik/czytnik_klawiatura.h"
 #include "czytnik/czytnik_serial.h"
+#include "gui/odbiorca_skanu.h"
 #include "logika/zegar.h"
 
 namespace {
@@ -24,12 +26,13 @@ namespace {
 const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_UWAGA = "#bc4c00";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 
 QString tytulEkranu(OknoGlowne::Ekran ekran)
 {
     switch (ekran) {
     case OknoGlowne::Ekran::Wypozyczenie: return "Wypożyczenie";
+    case OknoGlowne::Ekran::Rezerwacje: return "Rezerwacje";
     case OknoGlowne::Ekran::Zwrot: return "Zwrot";
     case OknoGlowne::Ekran::Sprzet: return "Sprzęt";
     case OknoGlowne::Ekran::Klienci: return "Klienci";
@@ -102,12 +105,20 @@ void OknoGlowne::zbudujMenu()
     m_akcjaDebug = ustawienia->addAction("Tryb debugowania…", this, &OknoGlowne::przelaczTrybDebug);
     m_akcjaDebug->setCheckable(true);
 
-    m_menuCzasu = menuBar()->addMenu("&Symulacja czasu");
-    m_menuCzasu->addAction("Przesuń o 1 dzień", QKeySequence("Ctrl+]"), this, [this] { m_zegar.przesun(1); });
-    m_menuCzasu->addAction("Przesuń o 7 dni", this, [this] { m_zegar.przesun(7); });
-    m_menuCzasu->addAction("Przesuń o…", this, &OknoGlowne::przesunZegarOWybrane);
-    m_menuCzasu->addSeparator();
-    m_menuCzasu->addAction("Przywróć dzisiejszą datę", QKeySequence("Ctrl+0"), this, [this] { m_zegar.resetuj(); });
+    auto* czas = new QMenu("&Symulacja czasu", this);
+    czas->addAction("Przesuń o 1 dzień", QKeySequence("Ctrl+]"), this, [this] { m_zegar.przesun(1); });
+    czas->addAction("Przesuń o 7 dni", this, [this] { m_zegar.przesun(7); });
+    czas->addAction("Przesuń o…", this, &OknoGlowne::przesunZegarOWybrane);
+    czas->addSeparator();
+    czas->addAction("Przywróć dzisiejszą datę", QKeySequence("Ctrl+0"), this, [this] { m_zegar.resetuj(); });
+    dodajMenuDebug(czas);
+}
+
+void OknoGlowne::dodajMenuDebug(QMenu* menu)
+{
+    menuBar()->addMenu(menu);
+    menu->menuAction()->setVisible(m_debug);
+    m_menuDebug.append(menu);
 }
 
 void OknoGlowne::zbudujZakladki()
@@ -117,6 +128,7 @@ void OknoGlowne::zbudujZakladki()
 
     const std::pair<Ekran, const char*> ekrany[] = {
         {Ekran::Wypozyczenie, "Jan"},
+        {Ekran::Rezerwacje, "Mati"},
         {Ekran::Zwrot, "Jan"},
         {Ekran::Sprzet, "Mati"},
         {Ekran::Klienci, "Mati"},
@@ -142,6 +154,7 @@ QWidget* OknoGlowne::zbudujPanelCzytnika()
 
     m_stanCzytnika = new QLabel;
     m_stanCzytnika->setTextFormat(Qt::RichText);
+    m_stanCzytnika->setWordWrap(true);
     uklad->addWidget(m_stanCzytnika, 1);
 
     m_polaczPonownie = new QPushButton("Połącz ponownie");
@@ -154,6 +167,7 @@ QWidget* OknoGlowne::zbudujPanelCzytnika()
     ukladUid->addWidget(new QLabel("Wpisz UID (debug):"));
     m_poleUid = new QLineEdit;
     m_poleUid->setPlaceholderText("np. 6CB3DC42");
+    m_poleUid->setMinimumWidth(110);
     m_poleUid->setMaximumWidth(180);
     ukladUid->addWidget(m_poleUid);
     auto* skanuj = new QPushButton("Skanuj");
@@ -215,6 +229,16 @@ OknoGlowne::Ekran OknoGlowne::aktualnyEkran() const
     return static_cast<Ekran>(m_zakladki->currentIndex());
 }
 
+void OknoGlowne::przejdzDo(Ekran ekran)
+{
+    m_zakladki->setCurrentIndex(static_cast<int>(ekran));
+}
+
+void OknoGlowne::ustawLicznik(Ekran ekran, int ile)
+{
+    m_zakladki->setTabText(static_cast<int>(ekran), tytulEkranu(ekran) + (ile > 0 ? QString(" (%1)").arg(ile) : QString()));
+}
+
 void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)
 {
     m_komunikat->setText(QTime::currentTime().toString("HH:mm:ss") + "  " + tekst);
@@ -248,7 +272,7 @@ void OknoGlowne::ustawTrybDebug(bool wlaczony)
     m_debug = wlaczony;
 
     m_akcjaDebug->setChecked(wlaczony);
-    m_menuCzasu->menuAction()->setVisible(wlaczony);
+    for (QMenu* menu : std::as_const(m_menuDebug)) menu->menuAction()->setVisible(wlaczony);
     m_debugUid->setVisible(wlaczony);
     m_znacznikDebug->setVisible(wlaczony);
 
@@ -302,6 +326,16 @@ void OknoGlowne::wprowadzUidRecznie()
 void OknoGlowne::obsluzTag(const QString& uid)
 {
     m_ostatniTag->setText(uid);
+    if (QWidget* okienko = QApplication::activeModalWidget()) {
+        auto* odbiorca = dynamic_cast<OdbiorcaSkanu*>(okienko);
+        if (odbiorca && odbiorca->przyjmijSkan(uid)) {
+            pokazKomunikat("Zeskanowano " + uid);
+        } else {
+            QApplication::beep();
+            pokazKomunikat("Skan pominięty: " + uid + ". Najpierw zamknij otwarte okienko", true);
+        }
+        return;
+    }
     pokazKomunikat("Zeskanowano " + uid);
     emit tagZeskanowany(uid);
 }
@@ -320,7 +354,7 @@ void OknoGlowne::odswiezStanCzytnika(Czytnik::Stan stan, const QString& opis)
     case Czytnik::Stan::Brak:
     case Czytnik::Stan::Problem:
         kolor = KOLOR_BLAD;
-        tlo = "background: #ffebe9;";
+        tlo = "background: rgba(207, 34, 46, 30);";   // półprzezroczyste – czytelne też w ciemnym motywie
         break;
     case Czytnik::Stan::Zatrzymany:
         break;

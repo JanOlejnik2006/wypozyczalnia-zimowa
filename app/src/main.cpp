@@ -6,6 +6,7 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QTimer>
 #include <memory>
@@ -18,6 +19,7 @@
 #include "gui/ekran_oddzialy.h"
 #include "gui/ekran_przeterminowane.h"
 #include "gui/ekran_raporty.h"
+#include "gui/ekran_rezerwacje.h"
 #include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
@@ -27,6 +29,8 @@
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 #include "raporty/raporty.h"
+#include "symulacja/pokaz.h"
+#include "symulacja/repozytorium_pokazu.h"
 
 int main(int argc, char* argv[])
 {
@@ -38,12 +42,29 @@ int main(int argc, char* argv[])
 
     const bool zrzut = argc >= 3 && QString(argv[1]) == "--zrzut";
 
+    // Każda zmiana zapisuje cały plik, więc drugie okno kasowałoby to, co wpisano w pierwszym.
+    // Blokada po programie, który już nie działa (awaria, brak prądu), daje się usunąć.
+    QDir().mkpath("dane");
+    QLockFile blokada("dane/program.lock");
+    blokada.setStaleLockTime(0);
+    if (!blokada.tryLock() && blokada.error() == QLockFile::LockFailedError
+        && !(blokada.removeStaleLockFile() && blokada.tryLock())) {
+        const QString opis = "Program jest już otwarty na tym komputerze. Przejdź do tamtego okna.";
+        if (zrzut) {
+            qCritical("%s", qPrintable(opis));   // bez okienka, które czekałoby na kliknięcie
+        } else {
+            QMessageBox::information(nullptr, "Wypożyczalnia", opis);
+        }
+        return 1;
+    }
+
     // Dane w plikach (app/dane/); Wypozyczalnia zna tylko Repozytorium& – polimorfizm
     Zegar zegar;
-    RepozytoriumPlikowe repozytorium;
+    RepozytoriumPlikowe pliki;
+    RepozytoriumPokazu repozytorium(pliki);   // poza pokazem (symulacja/pokaz.h) przekazuje wszystko do plików
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
-    if (!repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) || !wypozyczalnia.wczytaj(&bladDanych)) {
+    if (!pliki.przygotuj(&bladDanych, konfiguracja.oddzial()) || !wypozyczalnia.wczytaj(&bladDanych)) {
         // Z pustymi listami nie ma jak pracować – najpierw trzeba poprawić plik
         const QString opis = "Nie można wczytać danych:\n" + bladDanych + "\n\nPopraw dane w folderze "
                              + QDir::toNativeSeparators(QDir("dane").absolutePath())
@@ -55,6 +76,8 @@ int main(int argc, char* argv[])
         }
         return 1;
     }
+    // RODO: dane klientów sprzed ponad 6 lat znikają same
+    const int usunietych = zrzut ? 0 : wypozyczalnia.usunStareDane(&bladDanych);
 
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     std::vector<Pracownik> pracownicy;
@@ -105,7 +128,12 @@ int main(int argc, char* argv[])
         serwer = std::make_unique<SerwerSupabase>(konfiguracja.serwerUrl(), kluczSerwera, kolejka);
         siec = std::make_unique<SiecOddzialow>(konfiguracja.serwerUrl(), kluczSerwera, wypozyczalnia, kolejka);
     }
-    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, jestKolejka, &bladKolejki] {
+    std::unique_ptr<Pokaz> pokaz;
+    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, &pokaz, jestKolejka, &bladKolejki] {
+        if (pokaz && pokaz->trwa()) {
+            okno.ustawStanSerwera("Serwer: odłączony na czas pokazu", false, "Dane pokazu nie idą na serwer");
+            return;
+        }
         if (!jestKolejka) {
             okno.ustawStanSerwera("Serwer: błąd kolejki", true, bladKolejki);
             return;
@@ -134,6 +162,17 @@ int main(int argc, char* argv[])
     QObject::connect(ekranWypozyczenie, &EkranWypozyczenie::komunikat, &okno, &OknoGlowne::pokazKomunikat);
     QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranWypozyczenie, [&okno, ekranWypozyczenie](const QString& uid) {
         if (okno.aktualnyEkran() == OknoGlowne::Ekran::Wypozyczenie) ekranWypozyczenie->obsluzTag(uid);
+    });
+
+    auto* ekranRezerwacje = new EkranRezerwacje(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Rezerwacje, ekranRezerwacje);
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::komunikat, &okno, &OknoGlowne::pokazKomunikat);
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::naDzis, &okno, [&okno](int ile) {
+        okno.ustawLicznik(OknoGlowne::Ekran::Rezerwacje, ile);
+    });
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::wydaj, ekranWypozyczenie, [&okno, ekranWypozyczenie](const Rezerwacja& r) {
+        okno.przejdzDo(OknoGlowne::Ekran::Wypozyczenie);
+        ekranWypozyczenie->zacznijRezerwacje(r);
     });
 
     auto* ekranZwrot = new EkranZwrot(wypozyczalnia);
@@ -174,12 +213,34 @@ int main(int argc, char* argv[])
     okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
     QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
+    // Symulacja ruchu na prezentację (menu w trybie debugowania). Dane są wtedy na niby, więc bez serwera.
+    const auto podlaczSiec = [=](SiecOddzialow* zrodlo) {
+        ekranWypozyczenie->ustawSiec(zrodlo);
+        ekranRezerwacje->ustawSiec(zrodlo);
+        ekranZwrot->ustawSiec(zrodlo);
+        ekranOddzialy->ustawSiec(zrodlo);
+    };
+    pokaz = std::make_unique<Pokaz>(okno, wypozyczalnia, repozytorium, jestKolejka ? &kolejka : nullptr);
+    pokaz->dodajEkran(ekranZwrot, [=] { ekranZwrot->odswiez(); });
+    pokaz->dodajEkran(ekranSprzet, [=] { ekranSprzet->odswiez(); });
+    pokaz->dodajEkran(ekranKlienci, [=] { ekranKlienci->odswiez(); });
+    pokaz->dodajEkran(ekranPrzeterminowane, [=] { ekranPrzeterminowane->odswiez(); });
+    pokaz->dodajEkran(ekranRaporty, [=] { ekranRaporty->pokazPodglad(); });
+    QObject::connect(pokaz.get(), &Pokaz::zmieniono, &okno, [=, &siec](bool trwa) {
+        podlaczSiec(trwa ? nullptr : siec.get());
+        ekranWypozyczenie->wyczysc();   // zaczęte formularze dotyczą poprzednich danych
+        ekranZwrot->wyczysc();
+        odswiezStanSerwera();
+    });
+
     // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji
     if (siec) {
-        ekranZwrot->ustawSiec(siec.get());
-        ekranOddzialy->ustawSiec(siec.get());
+        podlaczSiec(siec.get());
+        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranRezerwacje, &EkranRezerwacje::pobierz);
         QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, ekranOddzialy, &EkranOddzialy::pobierz);
-        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), &SiecOddzialow::pobierzZmiany);
+        QObject::connect(serwer.get(), &SerwerSupabase::zsynchronizowano, siec.get(), [&siec, &pokaz] {
+            if (!pokaz->trwa()) siec->pobierzZmiany();
+        });
         QObject::connect(siec.get(), &SiecOddzialow::zmieniono, &okno, [=, &okno](const QStringList& opisy) {
             ekranZwrot->odswiez();
             ekranSprzet->odswiez();
@@ -198,7 +259,10 @@ int main(int argc, char* argv[])
         okno.pokazKomunikat(QString("Wczytano: %1 szt. sprzętu, %2 klientów, %3 wypożyczeń")
                                 .arg(wypozyczalnia.sprzet().size())
                                 .arg(wypozyczalnia.klienci().size())
-                                .arg(wypozyczalnia.wypozyczenia().size()));
+                                .arg(wypozyczalnia.wypozyczenia().size())
+                            + (usunietych ? QString(". Usunięto dane klientów sprzed ponad %1 lat: %2")
+                                                .arg(Wypozyczalnia::LATA_DANYCH).arg(usunietych)
+                                          : QString()));
     }
     okno.show();
 

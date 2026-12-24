@@ -7,13 +7,14 @@
 //
 // Tryby:
 //   - produkcyjny (domyślny przy każdym starcie) – tak, jak aplikacja działa w wypożyczalni;
-//   - debugowania – Ustawienia → Tryb debugowania, kod 1234. Dochodzą: symulacja czasu
-//     i wpisywanie UID ręcznie (udawany skan, działa równolegle z czytnikiem NFC).
-//     Wyłączenie przywraca prawdziwą datę. Tryb się nie zapamiętuje.
+//   - debugowania – Ustawienia → Tryb debugowania, kod 1234. Dochodzą: symulacja czasu, symulacja ruchu
+//     (symulacja/pokaz.h) i wpisywanie UID ręcznie (udawany skan, działa równolegle z czytnikiem NFC).
+//     Wyłączenie przywraca prawdziwą datę i prawdziwe dane. Tryb się nie zapamiętuje.
 //
-// Ekrany (Wypożyczenie, Zwrot – Jan; Sprzęt, Klienci, Przeterminowane, Raporty – Mati) to osobne
+// Ekrany (Wypożyczenie, Zwrot, Inne oddziały – Jan; reszta – Mati) to osobne
 // klasy widoków. Na start są zaślepki; gotowy ekran wstawia się przez ustawEkran().
-// Ekrany, które obsługują skanowanie, łączą się z sygnałem tagZeskanowany.
+// Ekrany, które obsługują skanowanie, łączą się z sygnałem tagZeskanowany. Przy otwartym okienku skan dostaje tylko ono
+// (OdbiorcaSkanu), a gdy go nie przyjmuje, zostaje pominięty z komunikatem.
 
 #pragma once
 
@@ -38,6 +39,7 @@ class OknoGlowne : public QMainWindow {
 public:
     enum class Ekran {
         Wypozyczenie,
+        Rezerwacje,
         Zwrot,
         Sprzet,
         Klienci,
@@ -53,6 +55,8 @@ public:
     // Podmienia zaślepkę ekranu na gotowy widok (okno przejmuje go na własność)
     void ustawEkran(Ekran ekran, QWidget* widok);
     Ekran aktualnyEkran() const;
+    void przejdzDo(Ekran ekran);
+    void ustawLicznik(Ekran ekran, int ile);   // liczba na zakładce, np. „Rezerwacje (2)”; 0 = bez liczby
 
     // Komunikat w pasku stanu (na dole po lewej); blad = na czerwono
     void pokazKomunikat(const QString& tekst, bool blad = false);
@@ -66,6 +70,7 @@ public:
 
     bool trybDebug() const;
     void ustawTrybDebug(bool wlaczony);
+    void dodajMenuDebug(QMenu* menu);          // menu widoczne tylko w trybie debugowania
 
     static constexpr const char* KOD_DEBUG = "1234";
 
@@ -97,7 +102,7 @@ private:
 
     QTabWidget* m_zakladki = nullptr;
     QAction* m_akcjaDebug = nullptr;
-    QMenu* m_menuCzasu = nullptr;
+    QList<QMenu*> m_menuDebug;
 
     QFrame* m_panelCzytnika = nullptr;
     QLabel* m_stanCzytnika = nullptr;

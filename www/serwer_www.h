@@ -1,28 +1,24 @@
-// Serwer strony WWW z dostępnością sprzętu – mały serwer HTTP na QTcpServer.
+// Serwer strony WWW – mały serwer HTTP na QTcpServer. Sam nie wie, co jest na stronie:
+// zapytanie dostają po kolei jej części (Obsluga), aż któraś odpowie.
 //
 // Wymagania prowadzącego:
-//   - KLASA WEWNĘTRZNA – SerwerWww::Odpowiedz.
+//   - KLASA WEWNĘTRZNA – SerwerWww::Polaczenie;
+//   - POLIMORFIZM      – części strony woła przez Obsluga*.
 //
-// Adresy (tylko GET i HEAD):
-//   /                  strona (HTML)
-//   /api/dostepnosc    {"pobrano":"…","aktualne":true,"oddzialy":[…],"dostepnosc":[…]}
-//
-// Dane pochodzą z Supabase (tabela oddzialy i widok dostepnosc – bez klientów i wypożyczeń) i są
-// pamiętane przez chwilę, więc odświeżanie strony nie obciąża bazy. Klucz do bazy zna tylko ten program.
+// Szyfrowania (https) pilnuje program stojący przed serwerem, np. Caddy; jego adres jest w config.txt
+// (adres_strony=https://…), a przy każdym zapytaniu dopisuje X-Forwarded-Proto. Bez niego konta działają
+// tylko na komputerze, na którym działa serwer.
 
 #pragma once
 
 #include <QByteArray>
-#include <QDateTime>
 #include <QHash>
 #include <QHostAddress>
-#include <QJsonArray>
-#include <QList>
 #include <QObject>
-#include <QPointer>
-#include <functional>
+#include <vector>
 
-class QNetworkAccessManager;
+#include "zapytanie.h"
+
 class QTcpServer;
 class QTcpSocket;
 
@@ -30,47 +26,27 @@ class SerwerWww : public QObject {
     Q_OBJECT
 
 public:
-    struct Odpowiedz {
-        int kod = 200;
-        QByteArray typ = "application/json; charset=utf-8";
-        QByteArray tresc;
-    };
+    explicit SerwerWww(const QString& adresStrony = {}, QObject* rodzic = nullptr);
 
-    SerwerWww(const QString& adresBazy, const QString& klucz, const QByteArray& strona, QObject* rodzic = nullptr);
-
+    void dodaj(Obsluga& czesc);   // w tej kolejności dostają zapytania; musi istnieć dłużej niż serwer
     bool uruchom(const QHostAddress& adres, quint16 port, QString* blad = nullptr);
     quint16 port() const;
-    void ustawWaznosc(int ms);   // jak długo pamiętać dane z bazy (domyślnie 15 s)
 
 private:
-    void odbierz(QTcpSocket* polaczenie);
-    void obsluz(QTcpSocket* polaczenie, const QByteArray& metoda, const QByteArray& sciezka);
-    static void wyslij(QTcpSocket* polaczenie, const Odpowiedz& odpowiedz, bool zTrescia = true);
-
-    void podajDostepnosc(QTcpSocket* polaczenie, bool zTrescia);
-    void pobierzZBazy();
-    void zakonczPobieranie(bool ok);
-    Odpowiedz dostepnosc() const;
-    using WynikPobrania = std::function<void(bool ok, const QJsonArray& wiersze)>;
-    void pobierz(const QString& zapytanie, const WynikPobrania& wynik);
-
-    struct Czekajacy {
-        QPointer<QTcpSocket> polaczenie;
-        bool zTrescia = true;
+    // Klasa wewnętrzna: to, co już przyszło od jednej przeglądarki
+    struct Polaczenie {
+        QByteArray dane;
+        qsizetype poczatekTresci = -1;   // -1 = nagłówek jeszcze niecały
+        qsizetype dlugoscTresci = 0;
     };
 
-    QString m_adresBazy;
-    QString m_klucz;
-    QByteArray m_strona;
-    QTcpServer* m_serwer = nullptr;
-    QNetworkAccessManager* m_siec = nullptr;
-    QHash<QTcpSocket*, QByteArray> m_naglowki;   // to, co już przyszło od przeglądarki
+    void odbierz(QTcpSocket* gniazdo);
+    void obsluz(QTcpSocket* gniazdo, const Polaczenie& polaczenie);
+    bool bezpieczne(const QTcpSocket* gniazdo, const Zapytanie& zapytanie) const;
+    void wyslij(QTcpSocket* gniazdo, const Odpowiedz& odpowiedz, bool zTrescia = true) const;
 
-    QJsonArray m_oddzialy;
-    QJsonArray m_dostepnosc;
-    QDateTime m_pobrano;          // nieustawione = jeszcze nic nie pobrano
-    bool m_aktualne = false;      // false = ostatnie pobranie się nie udało, dane są starsze
-    bool m_pobieranie = false;
-    int m_waznoscMs = 15000;
-    QList<Czekajacy> m_czekajacy;
+    bool m_https = false;
+    QTcpServer* m_serwer = nullptr;
+    std::vector<Obsluga*> m_czesci;
+    QHash<QTcpSocket*, Polaczenie> m_polaczenia;   // tylko te, które czekają na odpowiedź
 };

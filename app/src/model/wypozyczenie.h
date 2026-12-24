@@ -64,6 +64,7 @@ public:
     QString oddzial() const;
     QDate dataOd() const;
     QDate dataDo() const;             // planowany termin zwrotu
+    QDate koniec() const;             // dzień ostatniego zwrotu, ale nie wcześniej niż termin
     int liczbaDni() const;
     QString pracownik() const;        // login osoby, która wydała sprzęt (pusty w starszych danych)
     QString taryfa() const;           // StrategiaCeny::klucz(), domyślnie "dzienna"

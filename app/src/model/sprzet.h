@@ -62,6 +62,11 @@ public:
 
     bool dostepny() const;         // stan == Dostepny
 
+    // Po wymianie zniszczonej naklejki sztuka ma nowy UID, a stary numer zostaje tylko dla dawnych wypożyczeń –
+    // jako zgubiony, z dopiskiem w nazwie. Listy sprzętu i raporty go pomijają.
+    void oznaczStaraNaklejke();
+    bool staraNaklejka() const;
+
     // Fabryka: nowy obiekt właściwej klasy pochodnej wg typu ("narty" → Narty).
     // nullptr dla nieznanego typu. Cechy ustawia się potem przez ustawCechy().
     static std::unique_ptr<Sprzet> utworz(const QString& typ, const QString& uid, const QString& nazwa);

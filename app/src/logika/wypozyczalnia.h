@@ -14,7 +14,8 @@
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
 //
 // Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej, zamówienia i zmiany z serwera –
-// wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow.
+// wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow. Rezerwacje i konta ze strony WWW –
+// wypozyczalnia_rezerwacje.cpp, też przez SiecOddzialow. Poprawianie i usuwanie danych – wypozyczalnia_poprawki.cpp.
 //
 // Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
 //
@@ -24,6 +25,7 @@
 
 #include <QDate>
 #include <QMap>
+#include <QSet>
 #include <QString>
 #include <QStringList>
 #include <memory>
@@ -31,6 +33,7 @@
 
 #include "model/cennik.h"
 #include "model/klient.h"
+#include "model/rezerwacja.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
 #include "model/zamowienie.h"
@@ -76,6 +79,8 @@ public:
     Wypozyczalnia& operator=(const Wypozyczalnia&) = delete;
 
     static constexpr int MAKS_GODZIN = 24;   // dłużej – na dni
+    static constexpr int LATA_DANYCH = 6;    // tyle od końca roku trzymamy dane klientów (polityka prywatności)
+    static constexpr double Z_CENNIKA = -1.0;   // opłata za uszkodzenie taka jak w cenniku
 
     // Wczytuje wszystko z repozytorium; dopóki się nie uda, niczego nie da się dodać ani zapisać
     bool wczytaj(QString* blad = nullptr);
@@ -99,6 +104,10 @@ public:
     const Sprzet* znajdzSprzet(const QString& uid) const;      // nullptr = nieznany tag
     bool dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad = nullptr);   // UID unikalny i poprawny
     bool zmienStan(const QString& uid, StanSprzetu stan, QString* blad = nullptr);
+    // Poprawić można sztukę, która jest u nas; nullptr + blad, gdy nieznana, gdzie indziej albo wypożyczona
+    const Sprzet* sprzetDoPoprawy(const QString& uid, QString* blad = nullptr) const;
+    // Typ, nazwa i cechy z podanej sztuki. Inny UID = nowa naklejka zamiast zniszczonej (Sprzet::staraNaklejka)
+    bool zmienSprzet(const QString& uid, std::unique_ptr<Sprzet> poprawiony, QString* blad = nullptr);
 
     // --- Klienci ---
     const std::vector<Klient>& klienci() const;
@@ -107,14 +116,27 @@ public:
     bool dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
                       QString* idNowego = nullptr, QString* blad = nullptr);
     bool maPrzeterminowane(const QString& idKlienta) const;  // do ostrzeżenia przy wypożyczeniu
+    QSet<QString> spoznieni() const;   // to samo dla całej listy klientów naraz: ID z przeterminowanym wypożyczeniem
+    bool zmienKlienta(const QString& id, const QString& imie, const QString& nazwisko, const QString& telefon,
+                      QString* blad = nullptr);
+    // Na prośbę klienta; nullptr + blad, gdy ma niezwrócony sprzęt albo rozliczenia trzeba jeszcze trzymać
+    const Klient* klientDoUsuniecia(const QString& id, QString* blad = nullptr) const;
+    bool usunKlienta(const QString& id, QString* blad = nullptr);
+    // Kasuje dane osobowe klientów, których ostatnie wypożyczenie skończyło się za dawno; wynik – ilu osób
+    int usunStareDane(QString* blad = nullptr);
 
     // --- Wypożyczenie ---
     // Sprawdzenie zeskanowanej sztuki: nullptr + blad, gdy nieznany tag albo sprzęt niedostępny
     const Sprzet* sprzetDoWypozyczenia(const QString& uid, QString* blad = nullptr) const;
-    // ile – liczba dni, a w taryfie godzinowej godzin
-    Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna") const;
+    // ile – liczba dni, a w taryfie godzinowej godzin; rezerwacja – wydawana rezerwacja ze strony WWW, jej cena obowiązuje
+    Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna",
+                 const Rezerwacja* rezerwacja = nullptr) const;
+    // To samo dla dowolnych sztuk i dnia odbioru – tak liczy też strona WWW (rezerwacje)
+    static Wycena wycenZestaw(const std::vector<const Sprzet*>& sztuki, const Cennik& cennik,
+                              const StrategiaCeny& strategia, const QDate& od, int ile);
     bool wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
-                  QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna");
+                  QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna",
+                  const Rezerwacja* rezerwacja = nullptr);
     // W tej samej taryfie: dodatkowe dni albo (godzinowa) godziny
     bool przedluz(const QString& idWypozyczenia, int dodatkowe,
                   double* doplata = nullptr, QString* blad = nullptr);
@@ -122,17 +144,23 @@ public:
     // --- Zwrot ---
     // Otwarte wypożyczenie, w którym jest niezwrócona sztuka o tym UID (nullptr = brak)
     const Wypozyczenie* wypozyczenieSprzetu(const QString& uid) const;
+    // oplata – za uszkodzenie, gdy naprawa kosztuje mniej niż w cenniku (wyższej regulamin nie dopuszcza)
     bool zwroc(const QString& uid, bool uszkodzony,
-               WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+               WynikZwrotu* wynik = nullptr, QString* blad = nullptr, double oplata = Z_CENNIKA);
     bool zglosZgubienie(const QString& uid,
                         WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+    // Po naprawie: ile najwyżej można oddać z opłaty za uszkodzenie przy ostatnim zwrocie tej sztuki (0 = nic).
+    // wypozyczenie – to, z którego wróciła uszkodzona
+    double doOddania(const QString& uid, const Wypozyczenie** wypozyczenie = nullptr) const;
+    bool oddajRoznice(const QString& uid, double kwota, QString* blad = nullptr);   // zmniejsza karę tej sztuki
 
     // --- Inne oddziały ---
     // Ile klient zapłaci za zwrot tej sztuki tutaj (kary i dopłata); niczego nie zmienia
-    WynikZwrotu kosztZwrotuObcego(const ObceWypozyczenie& obce, const QString& uid, bool uszkodzony) const;
+    WynikZwrotu kosztZwrotuObcego(const ObceWypozyczenie& obce, const QString& uid, bool uszkodzony,
+                                  double oplata = Z_CENNIKA) const;
     // Zwrot sprzętu wypożyczonego w innym oddziale: sztuka zostaje u nas, operacja idzie na serwer
     bool zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool uszkodzony,
-                   WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+                   WynikZwrotu* wynik = nullptr, QString* blad = nullptr, double oplata = Z_CENNIKA);
     // Zmiany zrobione przez inne oddziały (wiersze tabel sprzet i pozycje_wypozyczenia z serwera);
     // opisy – co się zmieniło, puste = nic. Wołać tylko przy pustej kolejce.
     bool zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray& zwroty,
@@ -145,31 +173,56 @@ public:
     // Najwyższy numer wypożyczenia tego oddziału na serwerze – nowe dostaną wyższy
     void ustawNumerZSerwera(int najwyzszy);
 
+    // --- Rezerwacje i konta ze strony WWW ---
+    void ustawRezerwacje(const QList<Rezerwacja>& rezerwacje);   // czekające w tym oddziale, prosto z serwera
+    const QList<Rezerwacja>& rezerwacje() const;
+    // Klient z konta na stronie: ten, który ma już to konto, albo ta sama osoba bez konta, albo nowy.
+    // Imię, nazwisko i telefon bierze z konta – klient sam je tam poprawia.
+    bool klientZKonta(const Klient& konto, QString* idKlienta = nullptr, QString* blad = nullptr);
+    // ID rezerwacji, dla których zabraknie sprzętu, np. coś się zepsuło albo nie wróciło na czas.
+    // wydawane – sztuki, które mają teraz wyjść do dnia doDnia (sprawdza wtedy tylko te rodzaje i rozmiary);
+    // pomin – rezerwacja, którą właśnie wydajemy
+    QStringList zagrozoneRezerwacje(const QStringList& wydawane = {}, const QDate& doDnia = {},
+                                    const QString& pomin = {}) const;
+
     // --- Listy (także dla raportów) ---
     const std::vector<Wypozyczenie>& wypozyczenia() const;
     const Wypozyczenie* znajdzWypozyczenie(const QString& id) const;
     std::vector<const Wypozyczenie*> otwarte() const;
     std::vector<const Wypozyczenie*> przeterminowane() const;   // wg zegar().dzis()
+    // Otwarte wypożyczenia bez skanowania: nazwisko, telefon albo numer (np. "12" lub "ZAKOPANE-000012")
+    std::vector<const Wypozyczenie*> szukajOtwartych(const QString& fraza) const;
 
 private:
     const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej
     // Ceny sztuk za okres liczony od podanego dnia, z rabatami za komplety
     Wycena policz(const QStringList& uidy, const QDate& od, int ile, const StrategiaCeny& strategia) const;
+    void zastosujRezerwacje(Wycena& wycena, const QStringList& uidy, int ile, const Rezerwacja& rezerwacja) const;
     bool moznaDodawac(QString* blad) const;   // false, gdy dane nie zostały wczytane
     bool zapiszWszystko(QString* blad);
     // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
     void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
-               const Wypozyczenie* wypozyczenie = nullptr);
+               const Wypozyczenie* wypozyczenie = nullptr, const QString& idRezerwacji = {});
     void zglosDane(const QString& typ, const QString& uid, QJsonObject dane);
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
+    // Czyści pola i sprawdza je; wspólne dla nowego i poprawianego klienta
+    static bool sprawdzKlienta(QString& imie, QString& nazwisko, QString& telefon, QString* blad);
+    // Zapisuje m_klienci, a gdy się nie uda, przywraca listę sprzed zmiany
+    bool zapiszKlientow(std::vector<Klient> poprzedni, QString* blad);
+    QMap<QString, QDate> terminyDanych() const;   // ID klienta → do kiedy trzymać dane; bez wypożyczeń nie ma go na liście
+    bool sprawdzSprzet(const Sprzet& sztuka, QString* blad) const;   // dane dadzą się zapisać i odczytać
+    // Wstawia sztukę w miejsce tej o podanym UID, nieznaną dopisuje, nullptr usuwa. Zwraca poprzednią,
+    // więc drugie wywołanie z nią cofa zmianę.
+    std::unique_ptr<Sprzet> podmienSprzet(const QString& uid, std::unique_ptr<Sprzet> sztuka);
     bool przeniesSprzet(const QString& uid, StanSprzetu stan, const QString& lokalizacja, QString* blad);
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
     // Kary za sztukę oddaną teraz w podanym stanie
-    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan) const;
+    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan, double oplata) const;
     // Wspólne dla zwroc() i zglosZgubienie(): kary, data zwrotu, nowy stan, ewentualne zamknięcie
-    bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad);
+    bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad,
+                       double oplata = Z_CENNIKA);
 
     Repozytorium& m_repozytorium;
     const Zegar& m_zegar;
@@ -184,4 +237,5 @@ private:
     std::vector<std::unique_ptr<StrategiaCeny>> m_strategie;   // pierwsza = dzienna
     KolejkaSync* m_kolejka = nullptr;
     int m_numerZSerwera = 0;
+    QList<Rezerwacja> m_rezerwacje;
 };

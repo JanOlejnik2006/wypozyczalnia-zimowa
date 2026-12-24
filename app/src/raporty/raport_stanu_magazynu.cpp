@@ -62,7 +62,7 @@ std::vector<Raport::Wiersz> RaportStanuMagazynu::wiersze(const Wypozyczalnia& wy
     }
     QMap<StanSprzetu, int> lacznie;
     for (const std::unique_ptr<Sprzet>& sztuka : wypozyczalnia.sprzet()) {
-        if (sztuka->lokalizacja() != wypozyczalnia.oddzial()) continue;
+        if (sztuka->lokalizacja() != wypozyczalnia.oddzial() || sztuka->staraNaklejka()) continue;
         wgTypu[sztuka->typ()][sztuka->stan()] += 1;
         lacznie[sztuka->stan()] += 1;
     }
@@ -81,6 +81,7 @@ QStringList RaportStanuMagazynu::podsumowanie(const Wypozyczalnia& wypozyczalnia
     int dostepnych = 0;
     QStringList gdzieIndziej;
     for (const std::unique_ptr<Sprzet>& sztuka : wypozyczalnia.sprzet()) {
+        if (sztuka->staraNaklejka()) continue;
         if (sztuka->lokalizacja() == wypozyczalnia.oddzial()) {
             ++naMiejscu;
             if (sztuka->dostepny()) ++dostepnych;

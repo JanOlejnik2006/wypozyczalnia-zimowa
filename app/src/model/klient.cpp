@@ -4,6 +4,8 @@
 
 namespace {
 
+const char* USUNIETO = "usunięto";   // zamiast nazwiska, tak samo na serwerze (funkcja porzadki() w db/schema.sql)
+
 // Same cyfry, np. "+48 600-100-200" → "48600100200"
 QString tylkoCyfry(const QString& tekst)
 {
@@ -51,6 +53,11 @@ QString Klient::pelneNazwisko() const
     return (m_imie + ' ' + m_nazwisko).trimmed();
 }
 
+QString Klient::konto() const
+{
+    return m_konto;
+}
+
 void Klient::ustawImie(const QString& imie)
 {
     m_imie = imie;
@@ -64,6 +71,31 @@ void Klient::ustawNazwisko(const QString& nazwisko)
 void Klient::ustawTelefon(const QString& telefon)
 {
     m_telefon = telefon;
+}
+
+void Klient::ustawKonto(const QString& konto)
+{
+    m_konto = konto;
+}
+
+void Klient::usunDane()
+{
+    m_imie.clear();
+    m_nazwisko = USUNIETO;
+    m_telefon.clear();
+    m_konto.clear();
+}
+
+bool Klient::usuniety() const
+{
+    return m_imie.isEmpty() && m_nazwisko == USUNIETO;
+}
+
+bool Klient::taSamaOsoba(const Klient& inny) const
+{
+    const QString numer = tylkoCyfry(m_telefon).right(9);
+    return numer.size() == 9 && numer == tylkoCyfry(inny.m_telefon).right(9)
+        && m_nazwisko.compare(inny.m_nazwisko, Qt::CaseInsensitive) == 0;
 }
 
 bool Klient::pasuje(const QString& fraza) const

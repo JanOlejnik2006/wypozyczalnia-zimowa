@@ -238,6 +238,36 @@ private slots:
         QCOMPARE(klienci[0].telefon(), QString("600100200"));
     }
 
+    void oddzialy()
+    {
+        RepozytoriumPlikowe przyklad(m_folder->path(), DANE_PRZYKLADOWE);
+        std::vector<Oddzial> oddzialy;
+        QString blad;
+        QVERIFY2(przyklad.przygotuj(&blad) && przyklad.wczytajOddzialy(oddzialy, &blad), qPrintable(blad));
+        QCOMPARE(oddzialy.size(), std::size_t(3));
+        for (const Oddzial& o : oddzialy) QVERIFY2(o.maPolozenie() && o.maGodziny(), qPrintable(o.id()));
+
+        zapisz("oddzialy.txt", "zakopane;18 000 00 01;49.2968;19.9488;pn-śr 8:00-18:00,  sb 09:30-14:00, 24.12 8:00-14:00, 25.12 zamknięte, 27.03.2027 8:00-12:00\n"
+                                "SZCZYRK;;;;\n");
+        QVERIFY2(przyklad.wczytajOddzialy(oddzialy, &blad), qPrintable(blad));
+        QCOMPARE(oddzialy.size(), std::size_t(2));
+        QCOMPARE(oddzialy[0].id(), QString("ZAKOPANE"));
+        QCOMPARE(oddzialy[0].szerokosc(), 49.2968);
+        QCOMPARE(oddzialy[0].dlugosc(), 19.9488);
+        QCOMPARE(oddzialy[0].godziny(3).otwarcie, QTime(8, 0));
+        QCOMPARE(oddzialy[0].godziny(3).zamkniecie, QTime(18, 0));
+        QVERIFY(!oddzialy[0].godziny(4).otwarte());
+        QCOMPARE(oddzialy[0].godziny(6).otwarcie, QTime(9, 30));
+        QVERIFY(!oddzialy[0].godziny(7).otwarte());
+        // Święta: co rok albo tylko w podanym roku, w pozostałe dni godziny z tygodnia
+        QCOMPARE(oddzialy[0].godziny(QDate(2026, 12, 23)).zamkniecie, QTime(18, 0));   // środa
+        QCOMPARE(oddzialy[0].godziny(QDate(2026, 12, 24)).zamkniecie, QTime(14, 0));
+        QVERIFY(!oddzialy[0].godziny(QDate(2028, 12, 25)).otwarte());                  // poniedziałek
+        QCOMPARE(oddzialy[0].godziny(QDate(2027, 3, 27)).zamkniecie, QTime(12, 0));
+        QCOMPARE(oddzialy[0].godziny(QDate(2028, 3, 27)).zamkniecie, QTime(18, 0));
+        QVERIFY(!oddzialy[1].maPolozenie() && !oddzialy[1].maGodziny());   // sama nazwa też wystarczy
+    }
+
     void bledyKompletow()
     {
         const std::pair<QString, QString> przypadki[] = {
@@ -291,6 +321,21 @@ private slots:
                                            << "6CB3DC42;narty;Narty;dostepny;ZAKOPANE;ZAKOPANE;dlugosc=170\n"
                                            << "sprzet.txt, linia 1:";
 
+        QTest::newRow("oddziały: zła godzina") << "oddzialy.txt" << "ZAKOPANE;;;;pn-pt 8:00-25:00\n"
+                                               << "oddzialy.txt, linia 1: niepoprawne godziny „pn-pt 8:00-25:00”";
+        QTest::newRow("oddziały: zamknięcie przed otwarciem") << "oddzialy.txt" << "ZAKOPANE;;;;pn 18:00-8:00\n"
+                                                              << "niepoprawne godziny";
+        QTest::newRow("oddziały: nieznany dzień") << "oddzialy.txt" << "ZAKOPANE;;;;pn-xx 8:00-18:00\n"
+                                                  << "niepoprawne godziny";
+        QTest::newRow("oddziały: nie ma takiego dnia") << "oddzialy.txt" << "ZAKOPANE;;;;pn 8:00-18:00, 31.11 zamkniete\n"
+                                                       << "niepoprawne godziny";
+        QTest::newRow("oddziały: święto bez godzin") << "oddzialy.txt" << "ZAKOPANE;;;;pn 8:00-18:00, 25.12\n"
+                                                     << "niepoprawne godziny";
+        QTest::newRow("oddziały: złe położenie") << "oddzialy.txt" << "ZAKOPANE;;49,29;19.94;\n"
+                                                 << "oddzialy.txt, linia 1: niepoprawne położenie „49,29;19.94”";
+        QTest::newRow("oddziały: drugi raz") << "oddzialy.txt" << "ZAKOPANE;;;;\nzakopane;;;;\n"
+                                             << "oddzialy.txt, linia 2: oddział „ZAKOPANE” występuje drugi raz";
+
         QTest::newRow("klienci: id drugi raz") << "klienci.txt" << "K000001;Anna;Nowak;\nK000001;Jan;Nowak;\n"
                                                << "klienci.txt, linia 2: klient „K000001” występuje drugi raz";
         QTest::newRow("klienci: brak nazwiska") << "klienci.txt" << "K000001;Anna;;\n" << "brak nazwiska";
@@ -327,6 +372,9 @@ private slots:
         } else if (plik == "sprzet.txt") {
             std::vector<std::unique_ptr<Sprzet>> sprzet;
             ok = repozytorium.wczytajSprzet(sprzet, &blad);
+        } else if (plik == "oddzialy.txt") {
+            std::vector<Oddzial> oddzialy;
+            ok = repozytorium.wczytajOddzialy(oddzialy, &blad);
         } else if (plik == "klienci.txt") {
             std::vector<Klient> klienci;
             ok = repozytorium.wczytajKlientow(klienci, &blad);
