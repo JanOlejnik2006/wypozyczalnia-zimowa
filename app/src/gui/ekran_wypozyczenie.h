@@ -1,5 +1,5 @@
 // Ekran Wypożyczenie: wybór klienta, skanowanie sprzętu na listę, taryfa i okres,
-// wycena na żywo (z rabatem za komplet), zatwierdzenie.
+// wycena na żywo (z rabatem za komplet), zatwierdzenie. Także wydanie rezerwacji ze strony WWW.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
@@ -11,6 +11,9 @@
 
 #include <QStringList>
 #include <QWidget>
+#include <optional>
+
+#include "model/rezerwacja.h"
 
 class QComboBox;
 class QLabel;
@@ -19,6 +22,7 @@ class QListWidget;
 class QPushButton;
 class QSpinBox;
 class QTableWidget;
+class SiecOddzialow;
 class Wypozyczalnia;
 
 class EkranWypozyczenie : public QWidget {
@@ -29,6 +33,10 @@ public:
 
     // Zeskanowany tag: dodaje sztukę do listy albo pokazuje, dlaczego się nie da
     void obsluzTag(const QString& uid);
+
+    void ustawSiec(SiecOddzialow* siec);   // nullptr = serwer wyłączony (bez szukania kont ze strony)
+    // Wydanie rezerwacji: klient, taryfa i liczba dni z rezerwacji, sprzęt dochodzi ze skanów
+    void zacznijRezerwacje(const Rezerwacja& rezerwacja);
 
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna
@@ -44,9 +52,12 @@ private:
     void szukajKlientow();
     void wybierzKlienta();
     void dodajKlienta();
+    void znajdzKonto();          // klient, który założył konto na stronie
+    void pokazKlienta(const QString& id);
     void usunZaznaczone();
     void odswiezSprzet();
     void odswiezWycene();
+    void odswiezRezerwacje(const QDate& zwrot);   // co już zeskanowano i czy sprzęt nie jest komuś odłożony
     void odswiezTaryfy();        // lista z cennika; wybrana zostaje, jeśli nadal jest
     void zmienTaryfe();          // dni albo godziny w polu okresu
     QString taryfa() const;
@@ -54,14 +65,19 @@ private:
     void wyczysc();
 
     Wypozyczalnia& m_wypozyczalnia;
+    SiecOddzialow* m_siec = nullptr;
     QString m_idKlienta;
     QStringList m_uidy;   // zeskanowane sztuki, w kolejności skanowania
+    std::optional<Rezerwacja> m_rezerwacja;   // wydawana teraz
 
     QLineEdit* m_szukaj = nullptr;
     QListWidget* m_wynikiKlientow = nullptr;
     QLabel* m_wybranyKlient = nullptr;
     QLabel* m_ostrzezenie = nullptr;
+    QPushButton* m_konto = nullptr;
 
+    QLabel* m_opisRezerwacji = nullptr;
+    QLabel* m_odlozone = nullptr;     // ostrzeżenie: sprzęt potrzebny do rezerwacji
     QTableWidget* m_tabelaSprzetu = nullptr;
     QPushButton* m_usun = nullptr;
 

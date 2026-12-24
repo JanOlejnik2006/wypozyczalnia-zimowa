@@ -1,7 +1,6 @@
 #include "dane/siec_oddzialow.h"
 
 #include <QJsonDocument>
-#include <QJsonObject>
 #include <QNetworkAccessManager>
 #include <QNetworkReply>
 #include <QNetworkRequest>
@@ -11,6 +10,7 @@
 #include "dane/kolejka_sync.h"
 #include "logika/obce_wypozyczenie.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zegar.h"
 
 namespace {
 
@@ -37,11 +37,26 @@ SiecOddzialow::SiecOddzialow(const QString& adres, const QString& klucz, Wypozyc
 
 void SiecOddzialow::pobierz(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik)
 {
+    wyslij("GET", sciezka, {}, kontekst, wynik);
+}
+
+void SiecOddzialow::zmien(const QString& sciezka, const QJsonObject& zmiany, QObject* kontekst, const WynikPobrania& wynik)
+{
+    wyslij("PATCH", sciezka, QJsonDocument(zmiany).toJson(QJsonDocument::Compact), kontekst, wynik);
+}
+
+void SiecOddzialow::wyslij(const QByteArray& metoda, const QString& sciezka, const QByteArray& tresc, QObject* kontekst,
+                           const WynikPobrania& wynik)
+{
     QNetworkRequest zapytanie(QUrl(m_adres + "/rest/v1/" + sciezka));
     zapytanie.setRawHeader("apikey", m_klucz.toUtf8());
     zapytanie.setHeader(QNetworkRequest::UserAgentHeader, "wypozyczalnia");   // jak w serwer_supabase.cpp
     zapytanie.setTransferTimeout(LIMIT_ZAPYTANIA_MS);
-    QNetworkReply* odpowiedz = m_siec->get(zapytanie);
+    if (!tresc.isEmpty()) {
+        zapytanie.setHeader(QNetworkRequest::ContentTypeHeader, "application/json");
+        zapytanie.setRawHeader("Prefer", "return=representation");
+    }
+    QNetworkReply* odpowiedz = m_siec->sendCustomRequest(zapytanie, metoda, tresc);
     connect(odpowiedz, &QNetworkReply::finished, odpowiedz, &QObject::deleteLater);
     connect(odpowiedz, &QNetworkReply::finished, kontekst, [odpowiedz, wynik] {
         const int kod = odpowiedz->attribute(QNetworkRequest::HttpStatusCodeAttribute).toInt();
@@ -50,6 +65,14 @@ void SiecOddzialow::pobierz(const QString& sciezka, QObject* kontekst, const Wyn
             return;
         }
         const QJsonDocument tresc = QJsonDocument::fromJson(odpowiedz->readAll());
+        if (kod == 401 || kod == 403) {
+            wynik(false, {}, "klucz w secrets.txt nie ma dostępu do tych danych – potrzebny klucz tajny sb_secret_…");
+            return;
+        }
+        if (kod == 404) {
+            wynik(false, {}, "baza na serwerze nie ma jeszcze tych danych – trzeba uruchomić db/aktualizacja-1.6.0.sql");
+            return;
+        }
         if (kod >= 400 || !tresc.isArray()) {
             wynik(false, {}, QString("błąd serwera HTTP %1: %2").arg(kod).arg(tresc["message"].toString()));
             return;
@@ -169,5 +192,46 @@ void SiecOddzialow::pobierzZamowienia(QObject* kontekst, const WynikZamowien& wy
             if (Zamowienie::zJson(wiersz.toObject(), zamowienie)) zamowienia.push_back(zamowienie);
         }
         wynik(std::move(zamowienia), ok ? QString() : blad);
+    });
+}
+
+// ------------------------------------------------------------------ rezerwacje i konta ze strony WWW
+
+void SiecOddzialow::pobierzRezerwacje(QObject* kontekst, const WynikRezerwacji& wynik)
+{
+    // Rezerwacja z wczoraj już wygasła, nawet jeśli serwer strony jeszcze jej nie oznaczył
+    const QString sciezka = QString("rezerwacje?select=*,konta(imie,nazwisko,telefon)&oddzial=eq.%1&status=eq.nowa"
+                                    "&data_od=gte.%2&order=data_od,id")
+                                .arg(zakodowany(m_wypozyczalnia.oddzial()), m_wypozyczalnia.zegar().dzis().toString(Qt::ISODate));
+    pobierz(sciezka, kontekst, [wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
+        QList<Rezerwacja> rezerwacje;
+        for (const QJsonValue& wiersz : wiersze) {
+            Rezerwacja rezerwacja;
+            if (Rezerwacja::zJson(wiersz.toObject(), rezerwacja)) rezerwacje.append(rezerwacja);
+        }
+        wynik(rezerwacje, ok ? QString() : blad);
+    });
+}
+
+void SiecOddzialow::anulujRezerwacje(const QString& id, QObject* kontekst, const WynikAnulowania& wynik)
+{
+    // Warunek na status: klient mógł ją przed chwilą sam anulować
+    zmien("rezerwacje?select=id&status=eq.nowa&id=eq." + zakodowany(id), {{"status", "anulowana"}}, kontekst,
+          [wynik](bool ok, const QJsonArray& zmienione, const QString& blad) {
+        wynik(!ok ? blad : zmienione.isEmpty() ? "ta rezerwacja już nie czeka na odbiór" : QString());
+    });
+}
+
+void SiecOddzialow::szukajKont(const QString& nazwisko, QObject* kontekst, const WynikKont& wynik)
+{
+    const QString sciezka = QString("konta?select=id,imie,nazwisko,telefon&potwierdzone=is.true&nazwisko=ilike.%1*"
+                                    "&order=nazwisko,imie&limit=20").arg(zakodowany(nazwisko.trimmed()));
+    pobierz(sciezka, kontekst, [wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
+        std::vector<Klient> konta;
+        for (const QJsonValue& w : wiersze) {
+            konta.emplace_back(QString(), w["imie"].toString(), w["nazwisko"].toString(), w["telefon"].toString());
+            konta.back().ustawKonto(w["id"].toString());
+        }
+        wynik(konta, ok ? QString() : blad);
     });
 }

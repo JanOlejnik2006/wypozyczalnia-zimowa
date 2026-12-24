@@ -198,14 +198,15 @@ std::unique_ptr<Sprzet> KolejkaSync::sprzetZWiersza(const QJsonObject& wiersz)
     return sztuka;
 }
 
-QJsonObject KolejkaSync::wierszWypozyczenia(const Wypozyczenie& wypozyczenie, const Klient* klient)
+QJsonObject KolejkaSync::wierszWypozyczenia(const Wypozyczenie& wypozyczenie, const Klient* klient,
+                                            const QString& idRezerwacji)
 {
     // Na godziny z godziną i strefą czasową – serwer wymaga data_do późniejszej niż data_od
     auto chwila = [&wypozyczenie](const QDateTime& czas) {
         return wypozyczenie.godziny() > 0 ? czas.toOffsetFromUtc(czas.offsetFromUtc()).toString(Qt::ISODate)
                                           : czas.date().toString(Qt::ISODate);
     };
-    return {
+    QJsonObject wiersz{
         {"id", wypozyczenie.id()},
         {"oddzial", wypozyczenie.oddzial()},
         {"klient_imie", klient ? klient->imie() : QString("?")},
@@ -216,6 +217,10 @@ QJsonObject KolejkaSync::wierszWypozyczenia(const Wypozyczenie& wypozyczenie, co
         {"kaucja", wypozyczenie.kaucja()},
         {"status", statusNaTekst(wypozyczenie.status())},
     };
+    // Tylko gdy są – bez tego wypożyczenia działają też z bazą, która nie ma jeszcze kont
+    if (klient && !klient->konto().isEmpty()) wiersz["konto"] = klient->konto();
+    if (!idRezerwacji.isEmpty()) wiersz["rezerwacja"] = idRezerwacji;
+    return wiersz;
 }
 
 QJsonObject KolejkaSync::wierszPozycji(const Wypozyczenie& wypozyczenie, const QString& uid,

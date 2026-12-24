@@ -1,4 +1,4 @@
-// Dane innych oddziałów z serwera Supabase – tylko odczyt i tylko online.
+// Dane innych oddziałów i strony WWW z serwera Supabase – tylko online.
 //
 // Wymagania prowadzącego: – (dodatek po MVP)
 //
@@ -6,18 +6,23 @@
 //   - pobierzZmiany(): sprzęt oddziału i zwroty przyjęte gdzie indziej → Wypozyczalnia::zastosujZSerwera();
 //     woła ją sygnał SerwerSupabase::zsynchronizowano (kolejka pusta, serwer odpowiada);
 //   - znajdzWypozyczenie(): otwarte wypożyczenie zeskanowanej sztuki, zrobione w innym oddziale;
-//   - pobierzDostepne(), pobierzZamowienia(): ekran Inne oddziały.
-// Zmiany zapisuje Wypozyczalnia, a na serwer wysyła je KolejkaSync + SerwerSupabase.
+//   - pobierzDostepne(), pobierzZamowienia(): ekran Inne oddziały;
+//   - pobierzRezerwacje(), szukajKont(): rezerwacje i konta klientów ze strony WWW.
+// Zmiany zapisuje Wypozyczalnia, a na serwer wysyła je KolejkaSync + SerwerSupabase. Wyjątek: anulujRezerwacje()
+// idzie od razu, bo klient może w tej samej chwili zmieniać tę rezerwację na stronie.
 
 #pragma once
 
 #include <QJsonArray>
+#include <QJsonObject>
 #include <QObject>
 #include <QStringList>
 #include <functional>
 #include <memory>
 #include <vector>
 
+#include "model/klient.h"
+#include "model/rezerwacja.h"
 #include "model/sprzet.h"
 #include "model/zamowienie.h"
 
@@ -47,6 +52,15 @@ public:
     using WynikZamowien = std::function<void(std::vector<Zamowienie> zamowienia, const QString& blad)>;
     void pobierzZamowienia(QObject* kontekst, const WynikZamowien& wynik);
 
+    // Rezerwacje ze strony WWW, które czekają w tym oddziale na odbiór – od najbliższej
+    using WynikRezerwacji = std::function<void(const QList<Rezerwacja>& rezerwacje, const QString& blad)>;
+    void pobierzRezerwacje(QObject* kontekst, const WynikRezerwacji& wynik);
+    using WynikAnulowania = std::function<void(const QString& blad)>;   // pusty = anulowana
+    void anulujRezerwacje(const QString& id, QObject* kontekst, const WynikAnulowania& wynik);
+    // Potwierdzone konta ze strony po początku nazwiska; Klient bez ID, z kontem
+    using WynikKont = std::function<void(const std::vector<Klient>& konta, const QString& blad)>;
+    void szukajKont(const QString& nazwisko, QObject* kontekst, const WynikKont& wynik);
+
 signals:
     void zmieniono(const QStringList& opisy);   // inny oddział zmienił coś, co nas dotyczy
 
@@ -54,6 +68,10 @@ private:
     // GET adres/rest/v1/<sciezka>; wynik(false, {}, blad) przy braku sieci albo odmowie serwera
     using WynikPobrania = std::function<void(bool ok, const QJsonArray& wiersze, const QString& blad)>;
     void pobierz(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik);
+    // PATCH – zmienia wskazane wiersze i oddaje je po zmianie
+    void zmien(const QString& sciezka, const QJsonObject& zmiany, QObject* kontekst, const WynikPobrania& wynik);
+    void wyslij(const QByteArray& metoda, const QString& sciezka, const QByteArray& tresc, QObject* kontekst,
+                const WynikPobrania& wynik);
 
     QString m_adres;
     QString m_klucz;

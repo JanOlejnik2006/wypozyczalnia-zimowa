@@ -11,7 +11,7 @@
 //     i wpisywanie UID ręcznie (udawany skan, działa równolegle z czytnikiem NFC).
 //     Wyłączenie przywraca prawdziwą datę. Tryb się nie zapamiętuje.
 //
-// Ekrany (Wypożyczenie, Zwrot – Jan; Sprzęt, Klienci, Przeterminowane, Raporty – Mati) to osobne
+// Ekrany (Wypożyczenie, Zwrot, Inne oddziały – Jan; reszta – Mati) to osobne
 // klasy widoków. Na start są zaślepki; gotowy ekran wstawia się przez ustawEkran().
 // Ekrany, które obsługują skanowanie, łączą się z sygnałem tagZeskanowany.
 
@@ -38,6 +38,7 @@ class OknoGlowne : public QMainWindow {
 public:
     enum class Ekran {
         Wypozyczenie,
+        Rezerwacje,
         Zwrot,
         Sprzet,
         Klienci,
@@ -53,6 +54,8 @@ public:
     // Podmienia zaślepkę ekranu na gotowy widok (okno przejmuje go na własność)
     void ustawEkran(Ekran ekran, QWidget* widok);
     Ekran aktualnyEkran() const;
+    void przejdzDo(Ekran ekran);
+    void ustawLicznik(Ekran ekran, int ile);   // liczba na zakładce, np. „Rezerwacje (2)”; 0 = bez liczby
 
     // Komunikat w pasku stanu (na dole po lewej); blad = na czerwono
     void pokazKomunikat(const QString& tekst, bool blad = false);

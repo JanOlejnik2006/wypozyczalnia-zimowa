@@ -14,7 +14,8 @@
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
 //
 // Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej, zamówienia i zmiany z serwera –
-// wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow.
+// wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow. Rezerwacje i konta ze strony WWW –
+// wypozyczalnia_rezerwacje.cpp, też przez SiecOddzialow.
 //
 // Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
 //
@@ -31,6 +32,7 @@
 
 #include "model/cennik.h"
 #include "model/klient.h"
+#include "model/rezerwacja.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
 #include "model/zamowienie.h"
@@ -111,13 +113,15 @@ public:
     // --- Wypożyczenie ---
     // Sprawdzenie zeskanowanej sztuki: nullptr + blad, gdy nieznany tag albo sprzęt niedostępny
     const Sprzet* sprzetDoWypozyczenia(const QString& uid, QString* blad = nullptr) const;
-    // ile – liczba dni, a w taryfie godzinowej godzin
-    Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna") const;
+    // ile – liczba dni, a w taryfie godzinowej godzin; rezerwacja – wydawana rezerwacja ze strony WWW, jej cena obowiązuje
+    Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna",
+                 const Rezerwacja* rezerwacja = nullptr) const;
     // To samo dla dowolnych sztuk i dnia odbioru – tak liczy też strona WWW (rezerwacje)
     static Wycena wycenZestaw(const std::vector<const Sprzet*>& sztuki, const Cennik& cennik,
                               const StrategiaCeny& strategia, const QDate& od, int ile);
     bool wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
-                  QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna");
+                  QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna",
+                  const Rezerwacja* rezerwacja = nullptr);
     // W tej samej taryfie: dodatkowe dni albo (godzinowa) godziny
     bool przedluz(const QString& idWypozyczenia, int dodatkowe,
                   double* doplata = nullptr, QString* blad = nullptr);
@@ -148,6 +152,18 @@ public:
     // Najwyższy numer wypożyczenia tego oddziału na serwerze – nowe dostaną wyższy
     void ustawNumerZSerwera(int najwyzszy);
 
+    // --- Rezerwacje i konta ze strony WWW ---
+    void ustawRezerwacje(const QList<Rezerwacja>& rezerwacje);   // czekające w tym oddziale, prosto z serwera
+    const QList<Rezerwacja>& rezerwacje() const;
+    // Klient z konta na stronie: ten, który ma już to konto, albo ta sama osoba bez konta, albo nowy.
+    // Imię, nazwisko i telefon bierze z konta – klient sam je tam poprawia.
+    bool klientZKonta(const Klient& konto, QString* idKlienta = nullptr, QString* blad = nullptr);
+    // ID rezerwacji, dla których zabraknie sprzętu, np. coś się zepsuło albo nie wróciło na czas.
+    // wydawane – sztuki, które mają teraz wyjść do dnia doDnia (sprawdza wtedy tylko te rodzaje i rozmiary);
+    // pomin – rezerwacja, którą właśnie wydajemy
+    QStringList zagrozoneRezerwacje(const QStringList& wydawane = {}, const QDate& doDnia = {},
+                                    const QString& pomin = {}) const;
+
     // --- Listy (także dla raportów) ---
     const std::vector<Wypozyczenie>& wypozyczenia() const;
     const Wypozyczenie* znajdzWypozyczenie(const QString& id) const;
@@ -158,10 +174,11 @@ private:
     const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej
     // Ceny sztuk za okres liczony od podanego dnia, z rabatami za komplety
     Wycena policz(const QStringList& uidy, const QDate& od, int ile, const StrategiaCeny& strategia) const;
+    void zastosujRezerwacje(Wycena& wycena, const QStringList& uidy, int ile, const Rezerwacja& rezerwacja) const;
     bool zapiszWszystko(QString* blad);
     // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
     void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
-               const Wypozyczenie* wypozyczenie = nullptr);
+               const Wypozyczenie* wypozyczenie = nullptr, const QString& idRezerwacji = {});
     void zglosDane(const QString& typ, const QString& uid, QJsonObject dane);
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
@@ -185,4 +202,5 @@ private:
     std::vector<std::unique_ptr<StrategiaCeny>> m_strategie;   // pierwsza = dzienna
     KolejkaSync* m_kolejka = nullptr;
     int m_numerZSerwera = 0;
+    QList<Rezerwacja> m_rezerwacje;
 };
