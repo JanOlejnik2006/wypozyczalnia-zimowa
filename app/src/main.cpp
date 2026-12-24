@@ -5,6 +5,8 @@
 // – bez logowania; po podanym czasie (domyślnie 5 s) zapisuje zrzut okna i kończy (np. do sprawozdania).
 
 #include <QApplication>
+#include <QDir>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QTimer>
 #include <memory>
@@ -37,6 +39,22 @@ int main(int argc, char* argv[])
     const bool jestKonfiguracja = konfiguracja.wczytaj("config.txt", &bladKonfiguracji);
 
     const bool zrzut = argc >= 3 && QString(argv[1]) == "--zrzut";
+
+    // Każda zmiana zapisuje cały plik, więc drugie okno kasowałoby to, co wpisano w pierwszym.
+    // Blokada po programie, który już nie działa (awaria, brak prądu), daje się usunąć.
+    QDir().mkpath("dane");
+    QLockFile blokada("dane/program.lock");
+    blokada.setStaleLockTime(0);
+    if (!blokada.tryLock() && blokada.error() == QLockFile::LockFailedError
+        && !(blokada.removeStaleLockFile() && blokada.tryLock())) {
+        const QString opis = "Program jest już otwarty na tym komputerze. Przejdź do tamtego okna.";
+        if (zrzut) {
+            qCritical("%s", qPrintable(opis));   // bez okienka, które czekałoby na kliknięcie
+        } else {
+            QMessageBox::information(nullptr, "Wypożyczalnia", opis);
+        }
+        return 1;
+    }
 
     // Dane w plikach (app/dane/); Wypozyczalnia zna tylko Repozytorium& – polimorfizm
     Zegar zegar;

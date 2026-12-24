@@ -114,6 +114,17 @@ std::vector<OknoZwrotuObcego::Wybor> OknoZwrotuObcego::wybrane() const
     return wynik;
 }
 
+bool OknoZwrotuObcego::przyjmijSkan(const QString& uid)
+{
+    for (int wiersz = 0; wiersz < m_tabela->rowCount(); ++wiersz) {
+        if (m_tabela->item(wiersz, KolUid)->text() == uid) {
+            m_tabela->item(wiersz, KolZwrot)->setCheckState(Qt::Checked);
+            return true;
+        }
+    }
+    return false;
+}
+
 void OknoZwrotuObcego::przelicz()
 {
     m_tabela->blockSignals(true);

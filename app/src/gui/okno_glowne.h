@@ -13,7 +13,8 @@
 //
 // Ekrany (Wypożyczenie, Zwrot, Inne oddziały – Jan; reszta – Mati) to osobne
 // klasy widoków. Na start są zaślepki; gotowy ekran wstawia się przez ustawEkran().
-// Ekrany, które obsługują skanowanie, łączą się z sygnałem tagZeskanowany.
+// Ekrany, które obsługują skanowanie, łączą się z sygnałem tagZeskanowany. Przy otwartym okienku skan dostaje tylko ono
+// (OdbiorcaSkanu), a gdy go nie przyjmuje, zostaje pominięty z komunikatem.
 
 #pragma once
 

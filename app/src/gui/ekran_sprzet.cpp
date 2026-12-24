@@ -1,9 +1,6 @@
 #include "gui/ekran_sprzet.h"
 
 #include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -14,6 +11,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "gui/okno_sprzetu.h"
 #include "logika/wypozyczalnia.h"
 
 namespace {
@@ -41,17 +39,6 @@ QString kolorStanu(StanSprzetu stan)
     case StanSprzetu::Uszkodzony:
     case StanSprzetu::Zgubiony: return "#cf222e";
     }
-    return QString();
-}
-
-// Wzór cech w pliku dla każdego typu – podpowiedź przy dodawaniu
-QString wzorCech(const QString& typ)
-{
-    if (typ == "narty") return "dlugosc=170,din=8";
-    if (typ == "snowboard") return "dlugosc=155";
-    if (typ == "buty") return "rozmiar=42";
-    if (typ == "kask") return "rozmiar=M";
-    if (typ == "kijki") return "dlugosc=120";
     return QString();
 }
 
@@ -238,63 +225,13 @@ void EkranSprzet::zmienStan()
 
 void EkranSprzet::dodajSprzet(const QString& uid)
 {
-    QDialog okno(this);
-    okno.setWindowTitle("Nowy sprzęt");
-
-    auto* poleUid = new QLineEdit(uid);
-    poleUid->setPlaceholderText("zeskanuj naklejkę albo wpisz, np. 6CB3DC42");
-    auto* typ = new QComboBox;
-    typ->addItems(m_wypozyczalnia.cennik().typy());
-    auto* nazwa = new QLineEdit;
-    auto* cechy = new QLineEdit;
-    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-
-    auto podpowiedz = [typ, cechy] {
-        cechy->setPlaceholderText("np. " + wzorCech(typ->currentText()));
-    };
-    podpowiedz();
-    connect(typ, &QComboBox::currentIndexChanged, &okno, podpowiedz);
-
-    auto* uklad = new QFormLayout(&okno);
-    uklad->addRow("UID naklejki:", poleUid);
-    uklad->addRow("Typ:", typ);
-    uklad->addRow("Nazwa:", nazwa);
-    uklad->addRow("Cechy:", cechy);
-    uklad->addRow(przyciski);
-    if (!uid.isEmpty()) nazwa->setFocus();
-    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
-
-    // Okno zostaje otwarte, dopóki dane są błędne
-    QString dodanyUid;
-    connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        const QString u = poleUid->text().trimmed().toUpper();
-        // Fabryka tworzy właściwą klasę pochodną, a ta sama odczytuje swoje cechy
-        std::unique_ptr<Sprzet> nowy = Sprzet::utworz(typ->currentText(), u, nazwa->text().trimmed());
-        if (!nowy) {
-            QMessageBox::warning(&okno, "Nowy sprzęt", "Wybierz typ sprzętu.");
-            return;
-        }
-        if (!nowy->ustawCechy(cechy->text().trimmed())) {
-            QMessageBox::warning(&okno, "Nowy sprzęt",
-                                 "Złe cechy. Wzór dla typu " + typ->currentText() + ": "
-                                     + wzorCech(typ->currentText()));
-            return;
-        }
-        QString blad;
-        if (!m_wypozyczalnia.dodajSprzet(std::move(nowy), &blad)) {
-            QMessageBox::warning(&okno, "Nowy sprzęt", blad);
-            return;
-        }
-        dodanyUid = u;
-        okno.accept();
-    });
+    OknoSprzetu okno(m_wypozyczalnia, uid, this);
     if (okno.exec() != QDialog::Accepted) {
         return;
     }
-
     odswiez();
-    zaznacz(dodanyUid);
-    emit komunikat("Dodano sprzęt " + dodanyUid, false);
+    zaznacz(okno.uid());
+    emit komunikat("Dodano sprzęt " + okno.uid(), false);
 }
 
 void EkranSprzet::showEvent(QShowEvent* zdarzenie)

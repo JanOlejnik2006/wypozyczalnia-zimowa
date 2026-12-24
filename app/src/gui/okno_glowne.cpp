@@ -1,6 +1,7 @@
 #include "gui/okno_glowne.h"
 
 #include <QAction>
+#include <QApplication>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -17,6 +18,7 @@
 
 #include "czytnik/czytnik_klawiatura.h"
 #include "czytnik/czytnik_serial.h"
+#include "gui/odbiorca_skanu.h"
 #include "logika/zegar.h"
 
 namespace {
@@ -314,6 +316,16 @@ void OknoGlowne::wprowadzUidRecznie()
 void OknoGlowne::obsluzTag(const QString& uid)
 {
     m_ostatniTag->setText(uid);
+    if (QWidget* okienko = QApplication::activeModalWidget()) {
+        auto* odbiorca = dynamic_cast<OdbiorcaSkanu*>(okienko);
+        if (odbiorca && odbiorca->przyjmijSkan(uid)) {
+            pokazKomunikat("Zeskanowano " + uid);
+        } else {
+            QApplication::beep();
+            pokazKomunikat("Skan pominięty: " + uid + ". Najpierw zamknij otwarte okienko", true);
+        }
+        return;
+    }
     pokazKomunikat("Zeskanowano " + uid);
     emit tagZeskanowany(uid);
 }
