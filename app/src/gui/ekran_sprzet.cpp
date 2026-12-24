@@ -220,6 +220,7 @@ void EkranSprzet::zmienStan()
     if (!ok) return;
 
     const StanSprzetu nowy = STANY_RECZNE[nazwy.indexOf(wybrany)];
+    sztuka = m_wypozyczalnia.znajdzSprzet(uid);   // od nowa: przy otwartym okienku mogły przyjść zmiany z serwera
     if (nowy == sztuka->stan()) return;
 
     QString blad;
@@ -237,6 +238,7 @@ void EkranSprzet::oddajRoznice(const QString& uid)
     const Wypozyczenie* w = nullptr;
     const double najwyzej = m_wypozyczalnia.doOddania(uid, &w);
     if (najwyzej <= 0) return;
+    const QString id = w->id();   // przy otwartym okienku mogą przyjść zmiany z serwera
 
     const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
     const QString kto = klient->pelneNazwisko() + (klient->telefon().isEmpty() ? QString() : ", tel. " + klient->telefon());
@@ -244,7 +246,7 @@ void EkranSprzet::oddajRoznice(const QString& uid)
     const double kwota = QInputDialog::getDouble(
         this, "Po naprawie",
         QString("%1 (%2) – opłata za uszkodzenie: %3 zł.\n%4\n\nIle oddać klientowi, bo naprawa kosztowała mniej? [zł]")
-            .arg(kto, w->id()).arg(najwyzej, 0, 'f', 2)
+            .arg(kto, id).arg(najwyzej, 0, 'f', 2)
             .arg(w->otwarte() ? "Klient ma jeszcze resztę sprzętu, różnica wróci do niego z kaucją." : "Wypożyczenie jest już rozliczone."),
         0.0, 0.0, najwyzej, 2, &ok);
     if (!ok || kwota <= 0) return;
@@ -254,7 +256,7 @@ void EkranSprzet::oddajRoznice(const QString& uid)
         QMessageBox::warning(this, "Po naprawie", "Nie zapisano: " + blad);
         return;
     }
-    emit komunikat(QString("%1 – do oddania klientowi: %2 zł").arg(w->id()).arg(kwota, 0, 'f', 2), false);
+    emit komunikat(QString("%1 – do oddania klientowi: %2 zł").arg(id).arg(kwota, 0, 'f', 2), false);
 }
 
 void EkranSprzet::dodajSprzet(const QString& uid)

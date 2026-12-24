@@ -6,6 +6,8 @@
 #include <QCompleter>
 #include <QFile>
 #include <QInputDialog>
+#include <QJsonArray>
+#include <QJsonObject>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
@@ -14,8 +16,10 @@
 #include <QTimer>
 
 #include "czytnik/czytnik_klawiatura.h"
+#include "dane/kolejka_sync.h"
 #include "dane/repozytorium_plikowe.h"
 #include "gui/ekran_klienci.h"
+#include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
@@ -211,6 +215,29 @@ private slots:
         }
         QCOMPARE(wyniki->count(), 1);
         QVERIFY(wyniki->currentItem() && wyniki->currentItem()->text().startsWith("Ewa Nowa"));
+    }
+
+    // Gdy okienko czeka na odpowiedź, serwer może podmienić sprzęt, którego dotyczy
+    void zmianaZSerweraPrzyOtwartymOkienku()
+    {
+        QJsonObject wiersz = KolejkaSync::wierszSprzetu(*m_w->znajdzSprzet(NARTY));
+        wiersz["uid"] = "AABBCCDD";
+        wiersz["lokalizacja"] = "SZCZYRK";
+        QVERIFY(m_w->zastosujZSerwera({wiersz}, {}));
+
+        EkranSprzet ekran(*m_w);
+        ekran.show();
+        ekran.obsluzTag("AABBCCDD");
+        QTimer::singleShot(200, this, [this, wiersz]() mutable {
+            wiersz["nazwa"] = "Narty 175";
+            m_w->zastosujZSerwera({wiersz}, {});
+            qobject_cast<QDialog*>(QApplication::activeModalWidget())->accept();   // stan bez zmian: „dostępny”
+        });
+        for (QPushButton* przycisk : ekran.findChildren<QPushButton*>()) {
+            if (przycisk->text().startsWith("Zmień stan")) przycisk->click();
+        }
+        QCOMPARE(m_w->znajdzSprzet("AABBCCDD")->nazwa(), QString("Narty 175"));
+        QVERIFY(m_w->znajdzSprzet("AABBCCDD")->dostepny());
     }
 };
 
