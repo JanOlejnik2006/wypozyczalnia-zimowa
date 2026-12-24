@@ -16,6 +16,7 @@
 //   oplaty.txt        nazwa;kwota
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
 //   oddzialy.txt      id;telefon;szerokosc;dlugosc;godziny        informacje na stronę WWW (model/oddzial.h)
+//   firma.txt         klucz=wartość                               dane firmy na stronę WWW (czyta je www/strony.h)
 // Starsze pliki bez ostatnich kolumn (wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
 // Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik, oddziały)

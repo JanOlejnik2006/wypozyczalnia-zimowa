@@ -1,15 +1,29 @@
-# Strona WWW z dostępnością sprzętu – budowana razem z aplikacją (dołącza ją app/CMakeLists.txt).
+# Strona WWW dla klientów – budowana razem z aplikacją (dołącza ją app/CMakeLists.txt).
 # Uruchamianie z folderu app/: ./build/www/strona_www
 
-add_library(www_rdzen STATIC serwer_www.h serwer_www.cpp)
+add_library(www_rdzen STATIC
+    baza.h baza.cpp
+    konta.h konta.cpp
+    mapa.h mapa.cpp
+    poczta.h poczta.cpp
+    rezerwacje.h rezerwacje.cpp
+    serwer_www.h serwer_www.cpp
+    stany.h stany.cpp
+    strony.h strony.cpp
+    zapytanie.h zapytanie.cpp
+)
 target_include_directories(www_rdzen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(www_rdzen PUBLIC rdzen Qt6::Network)
 
+# Pliki strony (HTML, CSS, JavaScript, rysunki) są wbudowane w program
+file(GLOB PLIKI_STRONY CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} strona/*)
+
 add_executable(strona_www main.cpp)
-qt_add_resources(strona_www strona PREFIX "/" BASE strona FILES strona/index.html)
+qt_add_resources(strona_www strona PREFIX "/" FILES ${PLIKI_STRONY})
 target_link_libraries(strona_www PRIVATE www_rdzen)
 
 add_executable(test_www test_www.cpp)
+qt_add_resources(test_www strona_test PREFIX "/" FILES ${PLIKI_STRONY})
 target_link_libraries(test_www PRIVATE www_rdzen Qt6::Test)
 add_test(NAME test_www COMMAND test_www)
 

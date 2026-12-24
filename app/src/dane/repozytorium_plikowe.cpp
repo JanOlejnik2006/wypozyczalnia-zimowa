@@ -45,7 +45,7 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad, const QString& oddzial)
         noweDane = noweDane && !QFile::exists(sciezka(nazwa));
     }
     // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
-    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ODDZIALOW, "pracownicy.txt", PLIK_KLIENTOW};
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ODDZIALOW, "firma.txt", "pracownicy.txt", PLIK_KLIENTOW};
     if (przykladDlaOddzialu(oddzial)) {
         pliki << PLIK_SPRZETU;
         if (noweDane) pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;

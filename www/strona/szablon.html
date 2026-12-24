@@ -1,0 +1,58 @@
+<!DOCTYPE html>
+<html lang="pl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{{tytul}}Wypożyczalnia zimowa</title>
+<meta name="description" content="Wypożyczalnia nart, snowboardów, butów i kasków: stany magazynowe, cennik, mapa oddziałów i bezpłatna rezerwacja.">
+<link rel="icon" href="/ikona.svg">
+<link rel="stylesheet" href="/styl.css">
+<script type="module" src="/strona.js"></script>
+</head>
+<body>
+<a class="przeskocz" href="#tresc">Przejdź do treści</a>
+{{pasek}}
+<header class="gora">
+  <div class="szer">
+    <a href="/" class="znak"><img src="/ikona.svg" alt="" width="32" height="32">Wypożyczalnia zimowa</a>
+    <nav aria-label="Menu">
+      <a href="/stany">Stany magazynowe</a>
+      <a href="/cennik">Cennik</a>
+      <a href="/kontakt">Kontakt</a>
+    </nav>
+    <div class="moje">
+      <a href="/rezerwacja">Rezerwacja</a>
+      <a href="/konto">Konto</a>
+    </div>
+  </div>
+</header>
+<main id="tresc" tabindex="-1">
+{{tresc}}
+</main>
+<footer>
+  <div class="szer">
+    <div>
+      <h2>Wypożyczalnia zimowa</h2>
+      <p>{{nazwa}}<br>{{adres}}<br>NIP {{nip}}</p>
+      <p>{{email}}<br>tel. {{telefon}}</p>
+    </div>
+    <nav aria-label="Sekcje">
+      <h2>Wypożyczalnia</h2>
+      <a href="/stany">Stany magazynowe</a>
+      <a href="/cennik">Cennik</a>
+      <a href="/rezerwacja">Rezerwacja</a>
+      <a href="/konto">Konto</a>
+      <a href="/kontakt">Kontakt i dane firmy</a>
+    </nav>
+    <nav aria-label="Dokumenty">
+      <h2>Dokumenty</h2>
+      <a href="/regulamin">Regulamin</a>
+      <a href="/prywatnosc">Polityka prywatności</a>
+      <a href="/cookies">Pliki cookies</a>
+      <a href="/reklamacje">Reklamacje i rezygnacja</a>
+      <a href="/dostepnosc">Dostępność strony</a>
+    </nav>
+  </div>
+</footer>
+</body>
+</html>
