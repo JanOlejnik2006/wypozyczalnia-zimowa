@@ -98,8 +98,10 @@ as $$
     -- Log ma kopie danych klientów, a do synchronizacji potrzebne są tylko świeże operacje
     delete from public.operacje where czas < now() - interval '1 year';
     -- Rozliczenia podatkowe: 6 lat od końca roku wypożyczenia
-    update public.wypozyczenia set klient_imie = 'usunięto', klient_nazwisko = 'usunięto', klient_telefon = ''
-        where status = 'zamkniete' and klient_telefon <> '' and data_do < date_trunc('year', now()) - interval '6 years';
+    update public.wypozyczenia w set klient_imie = 'usunięto', klient_nazwisko = 'usunięto', klient_telefon = ''
+        where status = 'zamkniete' and klient_nazwisko <> 'usunięto' and data_do < date_trunc('year', now()) - interval '6 years'
+          and not exists (select 1 from public.pozycje_wypozyczenia   -- termin przed Nowym Rokiem, zwrot już po nim
+                          where wypozyczenie_id = w.id and data_zwrotu >= date_trunc('year', now()) - interval '6 years');
 $$;
 
 
