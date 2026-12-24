@@ -224,8 +224,8 @@ int main(int argc, char* argv[])
                                 .arg(wypozyczalnia.sprzet().size())
                                 .arg(wypozyczalnia.klienci().size())
                                 .arg(wypozyczalnia.wypozyczenia().size())
-                            + (usunietych ? QString(". Usunięto dane %1 klientów sprzed ponad %2 lat")
-                                                .arg(usunietych).arg(Wypozyczalnia::LATA_DANYCH)
+                            + (usunietych ? QString(". Usunięto dane klientów sprzed ponad %1 lat: %2")
+                                                .arg(Wypozyczalnia::LATA_DANYCH).arg(usunietych)
                                           : QString()));
     }
     okno.show();

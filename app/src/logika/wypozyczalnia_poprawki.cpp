@@ -157,7 +157,14 @@ bool Wypozyczalnia::zmienKlienta(const QString& id, const QString& imie, const Q
     klient->ustawImie(i);
     klient->ustawNazwisko(n);
     klient->ustawTelefon(t);
-    return zapiszKlientow(poprzedni, blad);
+    if (!zapiszKlientow(poprzedni, blad)) {
+        return false;
+    }
+    // Inne oddziały widzą dane klienta przy sprzęcie, którego jeszcze nie oddał
+    for (const Wypozyczenie* w : otwarte()) {
+        if (w->idKlienta() == id) zglos("zmiana_stanu", QString(), {}, w);
+    }
+    return true;
 }
 
 // ------------------------------------------------------------------ usuwanie danych

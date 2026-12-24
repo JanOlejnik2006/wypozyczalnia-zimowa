@@ -262,6 +262,27 @@ private slots:
         QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["stan"].toString(), QString("zgubiony"));
     }
 
+    // Poprawiony telefon trafia na serwer przy niezwróconym sprzęcie – tam widzą go inne oddziały
+    void poprawioneDaneKlienta()
+    {
+        QVERIFY(m_w->zmienKlienta(ANNA, "Anna", "Nowak", "600 111 222"));
+        QCOMPARE(m_kolejka->rozmiar(), 0);   // nic nie wypożyczyła
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 1));
+        QVERIFY(m_w->zwroc(BUTY, false));
+        QVERIFY(m_w->zmienKlienta(ANNA, "Anna", "Nowak", "600 999 888"));
+        QCOMPARE(m_kolejka->rozmiar(), 3);
+        QCOMPARE(ostatnia().typ, QString("zmiana_stanu"));
+        QCOMPARE(ostatnia().dane["wypozyczenie"]["klient_telefon"].toString(), QString("600 999 888"));
+        // Poza danymi klienta nic się nie zmienia: ani stan sprzętu, ani przyjęty wcześniej zwrot
+        for (const SerwerSupabase::Zapytanie& z : SerwerSupabase::zapytania(ostatnia(), "ZAKOPANE")) {
+            if (z.tabela == "sprzet") QVERIFY(!z.nadpisz);
+            if (z.tabela != "pozycje_wypozyczenia" || !z.nadpisz) continue;
+            QCOMPARE(z.wiersze.size(), 1);
+            QCOMPARE(z.wiersze.at(0)["uid"].toString(), NARTY);
+            QVERIFY(!z.wiersze.at(0).toObject().contains("data_zwrotu"));
+        }
+    }
+
     // Oddana różnica za naprawę trafia na serwer jako poprawiona kara tej jednej sztuki
     void oddanaRoznica()
     {
