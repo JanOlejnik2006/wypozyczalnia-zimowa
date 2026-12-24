@@ -1,9 +1,10 @@
 // Ekran Zwrot: skan sprzętu → jego wypożyczenie i pozycje, zwrot (z uszkodzeniem albo bez),
 // zgłoszenie zgubienia, przedłużenie, rozliczenie kar z kaucją.
 //
-// Kilka sztuk naraz: każda niezwrócona sztuka ma w tabeli pole „Zwrot” (i „Uszkodzony”).
+// Kilka sztuk naraz: każda niezwrócona sztuka ma w tabeli pole „Zwrot” (i „Uszkodzony” z kwotą opłaty).
 // Skan zaznacza swoją sztukę, „Zaznacz wszystkie” – całe wypożyczenie klienta;
 // „Zwróć zaznaczone” / „Zgłoś zgubienie…” działają na wszystkie zaznaczone.
+// Bez skanu (klient dzwoni albo wszystko zgubił) wypożyczenie otwiera się z pola na górze.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
@@ -13,13 +14,16 @@
 
 #pragma once
 
+#include <QMap>
 #include <QSet>
 #include <QWidget>
 
 #include "logika/wypozyczalnia.h"
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
+class QStandardItemModel;
 class QTableWidget;
 class ObceWypozyczenie;
 class SiecOddzialow;
@@ -49,8 +53,11 @@ private:
     void szukajWInnychOddzialach(const QString& uid, const QString& gdyBrak);
     void zwrocObce(ObceWypozyczenie& obce, const QString& uid);
     void ustawWypozyczenie(const QString& id);   // nowe wypożyczenie – czyści zaznaczenia
+    void szukajBezSkanu(const QString& fraza);   // podpowiedzi pod polem
+    void wybierzBezSkanu(const QString& id);
     QStringList zaznaczone() const;              // zaznaczone i jeszcze niezwrócone, w kolejności tabeli
     void zaznaczWszystkie();
+    void oznaczUszkodzony(const QString& uid);   // pyta o opłatę
     void zwroc();
     void zglosZgubienie();
     void przedluz();
@@ -64,8 +71,10 @@ private:
     bool m_szukanie = false;    // trwa zapytanie do serwera albo jest otwarte okno zwrotu z innego oddziału
     QString m_idWypozyczenia;   // pokazywane wypożyczenie (zostaje po zamknięciu, żeby było widać rozliczenie)
     QSet<QString> m_doZwrotu;   // UID zaznaczone w kolumnie „Zwrot”
-    QSet<QString> m_uszkodzone; // UID zaznaczone w kolumnie „Uszkodzony”
+    QMap<QString, double> m_uszkodzone;   // UID zaznaczone w kolumnie „Uszkodzony” → opłata
 
+    QLineEdit* m_szukaj = nullptr;
+    QStandardItemModel* m_znalezione = nullptr;
     QLabel* m_naglowek = nullptr;
     QLabel* m_szczegoly = nullptr;
     QTableWidget* m_tabela = nullptr;

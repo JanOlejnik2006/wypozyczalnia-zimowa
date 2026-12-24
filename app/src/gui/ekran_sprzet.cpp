@@ -1,9 +1,6 @@
 #include "gui/ekran_sprzet.h"
 
 #include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QInputDialog>
@@ -14,6 +11,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "gui/okno_sprzetu.h"
 #include "logika/wypozyczalnia.h"
 
 namespace {
@@ -41,17 +39,6 @@ QString kolorStanu(StanSprzetu stan)
     case StanSprzetu::Uszkodzony:
     case StanSprzetu::Zgubiony: return "#cf222e";
     }
-    return QString();
-}
-
-// Wzór cech w pliku dla każdego typu – podpowiedź przy dodawaniu
-QString wzorCech(const QString& typ)
-{
-    if (typ == "narty") return "dlugosc=170,din=8";
-    if (typ == "snowboard") return "dlugosc=155";
-    if (typ == "buty") return "rozmiar=42";
-    if (typ == "kask") return "rozmiar=M";
-    if (typ == "kijki") return "dlugosc=120";
     return QString();
 }
 
@@ -90,11 +77,13 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     // --- Akcje ---
     m_podsumowanie = new QLabel;
     m_zmienStan = new QPushButton("Zmień stan…");
+    m_popraw = new QPushButton("Popraw dane…");
     auto* dodaj = new QPushButton("Dodaj sprzęt…");
 
     auto* akcje = new QHBoxLayout;
     akcje->addWidget(m_podsumowanie, 1);
     akcje->addWidget(m_zmienStan);
+    akcje->addWidget(m_popraw);
     akcje->addWidget(dodaj);
 
     auto* uklad = new QVBoxLayout(this);
@@ -106,9 +95,11 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_filtrStanu, &QComboBox::currentIndexChanged, this, &EkranSprzet::odswiez);
     connect(m_tabela, &QTableWidget::itemSelectionChanged, this, [this] {
         m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
+        m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
     });
     connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranSprzet::zmienStan);
     connect(m_zmienStan, &QPushButton::clicked, this, &EkranSprzet::zmienStan);
+    connect(m_popraw, &QPushButton::clicked, this, &EkranSprzet::poprawSprzet);
     connect(dodaj, &QPushButton::clicked, this, [this] { dodajSprzet(); });
 
     odswiez();
@@ -124,8 +115,11 @@ void EkranSprzet::odswiez()
 
     m_tabela->setSortingEnabled(false);
     m_tabela->setRowCount(0);
+    int wszystkich = 0;
     int dostepnych = 0;
     for (const auto& sztuka : m_wypozyczalnia.sprzet()) {
+        if (sztuka->staraNaklejka()) continue;
+        ++wszystkich;
         if (sztuka->dostepny() && sztuka->lokalizacja() == m_wypozyczalnia.oddzial()) ++dostepnych;
 
         if (filtr.isValid() && static_cast<int>(sztuka->stan()) != filtr.toInt()) continue;
@@ -149,11 +143,12 @@ void EkranSprzet::odswiez()
     m_tabela->setSortingEnabled(true);
 
     m_podsumowanie->setText(QString("Sprzęt: %1 szt., dostępne: %2, pokazano: %3")
-                                .arg(m_wypozyczalnia.sprzet().size())
+                                .arg(wszystkich)
                                 .arg(dostepnych)
                                 .arg(m_tabela->rowCount()));
     zaznacz(poprzedni);
     m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
+    m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
 }
 
 void EkranSprzet::zaznacz(const QString& uid)
@@ -225,6 +220,7 @@ void EkranSprzet::zmienStan()
     if (!ok) return;
 
     const StanSprzetu nowy = STANY_RECZNE[nazwy.indexOf(wybrany)];
+    sztuka = m_wypozyczalnia.znajdzSprzet(uid);   // od nowa: przy otwartym okienku mogły przyjść zmiany z serwera
     if (nowy == sztuka->stan()) return;
 
     QString blad;
@@ -234,67 +230,63 @@ void EkranSprzet::zmienStan()
     }
     odswiez();
     emit komunikat(uid + ": stan zmieniony na „" + wybrany + "”", false);
+    if (nowy == StanSprzetu::Dostepny) oddajRoznice(uid);
+}
+
+void EkranSprzet::oddajRoznice(const QString& uid)
+{
+    const Wypozyczenie* w = nullptr;
+    const double najwyzej = m_wypozyczalnia.doOddania(uid, &w);
+    if (najwyzej <= 0) return;
+    const QString id = w->id();   // przy otwartym okienku mogą przyjść zmiany z serwera
+
+    const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
+    const QString kto = klient->pelneNazwisko() + (klient->telefon().isEmpty() ? QString() : ", tel. " + klient->telefon());
+    bool ok = false;
+    const double kwota = QInputDialog::getDouble(
+        this, "Po naprawie",
+        QString("%1 (%2) – opłata za uszkodzenie: %3 zł.\n%4\n\nIle oddać klientowi, bo naprawa kosztowała mniej? [zł]")
+            .arg(kto, id).arg(najwyzej, 0, 'f', 2)
+            .arg(w->otwarte() ? "Klient ma jeszcze resztę sprzętu, różnica wróci do niego z kaucją." : "Wypożyczenie jest już rozliczone."),
+        0.0, 0.0, najwyzej, 2, &ok);
+    if (!ok || kwota <= 0) return;
+
+    QString blad;
+    if (!m_wypozyczalnia.oddajRoznice(uid, kwota, &blad)) {
+        QMessageBox::warning(this, "Po naprawie", "Nie zapisano: " + blad);
+        return;
+    }
+    emit komunikat(QString("%1 – do oddania klientowi: %2 zł").arg(id).arg(kwota, 0, 'f', 2), false);
 }
 
 void EkranSprzet::dodajSprzet(const QString& uid)
 {
-    QDialog okno(this);
-    okno.setWindowTitle("Nowy sprzęt");
-
-    auto* poleUid = new QLineEdit(uid);
-    poleUid->setPlaceholderText("zeskanuj naklejkę albo wpisz, np. 6CB3DC42");
-    auto* typ = new QComboBox;
-    typ->addItems(m_wypozyczalnia.cennik().typy());
-    auto* nazwa = new QLineEdit;
-    auto* cechy = new QLineEdit;
-    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-
-    auto podpowiedz = [typ, cechy] {
-        cechy->setPlaceholderText("np. " + wzorCech(typ->currentText()));
-    };
-    podpowiedz();
-    connect(typ, &QComboBox::currentIndexChanged, &okno, podpowiedz);
-
-    auto* uklad = new QFormLayout(&okno);
-    uklad->addRow("UID naklejki:", poleUid);
-    uklad->addRow("Typ:", typ);
-    uklad->addRow("Nazwa:", nazwa);
-    uklad->addRow("Cechy:", cechy);
-    uklad->addRow(przyciski);
-    if (!uid.isEmpty()) nazwa->setFocus();
-    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
-
-    // Okno zostaje otwarte, dopóki dane są błędne
-    QString dodanyUid;
-    connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        const QString u = poleUid->text().trimmed().toUpper();
-        // Fabryka tworzy właściwą klasę pochodną, a ta sama odczytuje swoje cechy
-        std::unique_ptr<Sprzet> nowy = Sprzet::utworz(typ->currentText(), u, nazwa->text().trimmed());
-        if (!nowy) {
-            QMessageBox::warning(&okno, "Nowy sprzęt", "Wybierz typ sprzętu.");
-            return;
-        }
-        if (!nowy->ustawCechy(cechy->text().trimmed())) {
-            QMessageBox::warning(&okno, "Nowy sprzęt",
-                                 "Złe cechy. Wzór dla typu " + typ->currentText() + ": "
-                                     + wzorCech(typ->currentText()));
-            return;
-        }
-        QString blad;
-        if (!m_wypozyczalnia.dodajSprzet(std::move(nowy), &blad)) {
-            QMessageBox::warning(&okno, "Nowy sprzęt", blad);
-            return;
-        }
-        dodanyUid = u;
-        okno.accept();
-    });
+    OknoSprzetu okno(m_wypozyczalnia, uid, this);
     if (okno.exec() != QDialog::Accepted) {
         return;
     }
-
     odswiez();
-    zaznacz(dodanyUid);
-    emit komunikat("Dodano sprzęt " + dodanyUid, false);
+    zaznacz(okno.uid());
+    emit komunikat("Dodano sprzęt " + okno.uid(), false);
+}
+
+void EkranSprzet::poprawSprzet()
+{
+    QString blad;
+    const Sprzet* sztuka = m_wypozyczalnia.sprzetDoPoprawy(zaznaczonyUid(), &blad);
+    if (!sztuka) {
+        QMessageBox::information(this, "Dane sprzętu", blad);
+        return;
+    }
+    const QString poprzedni = sztuka->uid();
+    OknoSprzetu okno(m_wypozyczalnia, poprzedni, this);
+    if (okno.exec() != QDialog::Accepted) {
+        return;
+    }
+    odswiez();
+    zaznacz(okno.uid());
+    emit komunikat(okno.uid() == poprzedni ? "Zapisano dane sprzętu " + poprzedni
+                                           : "Nowa naklejka " + okno.uid() + " zamiast " + poprzedni, false);
 }
 
 void EkranSprzet::showEvent(QShowEvent* zdarzenie)

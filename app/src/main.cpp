@@ -5,6 +5,8 @@
 // – bez logowania; po podanym czasie (domyślnie 5 s) zapisuje zrzut okna i kończy (np. do sprawozdania).
 
 #include <QApplication>
+#include <QDir>
+#include <QLockFile>
 #include <QMessageBox>
 #include <QTimer>
 #include <memory>
@@ -38,12 +40,30 @@ int main(int argc, char* argv[])
 
     const bool zrzut = argc >= 3 && QString(argv[1]) == "--zrzut";
 
+    // Każda zmiana zapisuje cały plik, więc drugie okno kasowałoby to, co wpisano w pierwszym.
+    // Blokada po programie, który już nie działa (awaria, brak prądu), daje się usunąć.
+    QDir().mkpath("dane");
+    QLockFile blokada("dane/program.lock");
+    blokada.setStaleLockTime(0);
+    if (!blokada.tryLock() && blokada.error() == QLockFile::LockFailedError
+        && !(blokada.removeStaleLockFile() && blokada.tryLock())) {
+        const QString opis = "Program jest już otwarty na tym komputerze. Przejdź do tamtego okna.";
+        if (zrzut) {
+            qCritical("%s", qPrintable(opis));   // bez okienka, które czekałoby na kliknięcie
+        } else {
+            QMessageBox::information(nullptr, "Wypożyczalnia", opis);
+        }
+        return 1;
+    }
+
     // Dane w plikach (app/dane/); Wypozyczalnia zna tylko Repozytorium& – polimorfizm
     Zegar zegar;
     RepozytoriumPlikowe repozytorium;
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
     const bool saDane = repozytorium.przygotuj(&bladDanych, konfiguracja.oddzial()) && wypozyczalnia.wczytaj(&bladDanych);
+    // RODO: dane klientów sprzed ponad 6 lat znikają same
+    const int usunietych = saDane && !zrzut ? wypozyczalnia.usunStareDane(&bladDanych) : 0;
 
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     std::vector<Pracownik> pracownicy;
@@ -203,7 +223,10 @@ int main(int argc, char* argv[])
         okno.pokazKomunikat(QString("Wczytano: %1 szt. sprzętu, %2 klientów, %3 wypożyczeń")
                                 .arg(wypozyczalnia.sprzet().size())
                                 .arg(wypozyczalnia.klienci().size())
-                                .arg(wypozyczalnia.wypozyczenia().size()));
+                                .arg(wypozyczalnia.wypozyczenia().size())
+                            + (usunietych ? QString(". Usunięto dane klientów sprzed ponad %1 lat: %2")
+                                                .arg(Wypozyczalnia::LATA_DANYCH).arg(usunietych)
+                                          : QString()));
     }
     okno.show();
 

@@ -68,6 +68,9 @@ private:
     // GET adres/rest/v1/<sciezka>; wynik(false, {}, blad) przy braku sieci albo odmowie serwera
     using WynikPobrania = std::function<void(bool ok, const QJsonArray& wiersze, const QString& blad)>;
     void pobierz(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik);
+    // Supabase oddaje najwyżej 1000 wierszy naraz, więc długie listy idą częściami. Sciezka musi mieć order
+    // po niepowtarzalnych kolumnach – inaczej na granicy części wiersz mógłby zginąć albo się powtórzyć.
+    void pobierzWszystko(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik, const QJsonArray& dotad = {});
     // PATCH – zmienia wskazane wiersze i oddaje je po zmianie
     void zmien(const QString& sciezka, const QJsonObject& zmiany, QObject* kontekst, const WynikPobrania& wynik);
     void wyslij(const QByteArray& metoda, const QString& sciezka, const QByteArray& tresc, QObject* kontekst,

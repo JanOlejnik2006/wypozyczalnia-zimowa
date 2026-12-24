@@ -10,6 +10,8 @@ constexpr std::array<StanSprzetu, 6> WSZYSTKIE_STANY = {
     StanSprzetu::WSerwisie, StanSprzetu::Uszkodzony,  StanSprzetu::Zgubiony,
 };
 
+const char* STARA_NAKLEJKA = " (stara naklejka)";   // w nazwie, więc widzą to też inne oddziały
+
 }  // namespace
 
 QString stanNaTekst(StanSprzetu stan)
@@ -104,6 +106,17 @@ void Sprzet::ustawLokalizacje(const QString& lokalizacja)
 bool Sprzet::dostepny() const
 {
     return m_stan == StanSprzetu::Dostepny;
+}
+
+void Sprzet::oznaczStaraNaklejke()
+{
+    m_nazwa += STARA_NAKLEJKA;
+    m_stan = StanSprzetu::Zgubiony;
+}
+
+bool Sprzet::staraNaklejka() const
+{
+    return m_stan == StanSprzetu::Zgubiony && m_nazwa.endsWith(STARA_NAKLEJKA);
 }
 
 // Sprzet::utworz() jest w rodzaje_sprzetu.cpp – musi znać wszystkie klasy pochodne

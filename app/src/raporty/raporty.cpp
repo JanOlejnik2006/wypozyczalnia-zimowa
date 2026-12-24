@@ -57,6 +57,10 @@ std::vector<Wynik> popularnoscSztuk(const Wypozyczalnia& wypozyczalnia)
             wynik->przychod += p.cena() + p.kara();
         }
     }
+    // Stary numer po wymianie naklejki – tylko gdy coś na niego wypożyczono
+    for (const std::unique_ptr<Sprzet>& sztuka : wypozyczalnia.sprzet()) {
+        if (sztuka->staraNaklejka() && wgUid.value(sztuka->uid()).wypozyczen == 0) wgUid.remove(sztuka->uid());
+    }
     std::vector<Wynik> wyniki(wgUid.cbegin(), wgUid.cend());
     posortuj(wyniki);
     return wyniki;

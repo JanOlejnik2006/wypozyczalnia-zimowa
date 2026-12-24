@@ -15,6 +15,7 @@
 namespace {
 
 constexpr int LIMIT_ZAPYTANIA_MS = 10000;
+constexpr int WIERSZY_NARAZ = 1000;
 
 QString zakodowany(const QString& tekst)
 {
@@ -38,6 +39,26 @@ SiecOddzialow::SiecOddzialow(const QString& adres, const QString& klucz, Wypozyc
 void SiecOddzialow::pobierz(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik)
 {
     wyslij("GET", sciezka, {}, kontekst, wynik);
+}
+
+void SiecOddzialow::pobierzWszystko(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik,
+                                    const QJsonArray& dotad)
+{
+    const QString czesc = QString("&limit=%1&offset=%2").arg(WIERSZY_NARAZ).arg(dotad.size());
+    pobierz(sciezka + czesc, kontekst,
+            [this, sciezka, kontekst, wynik, dotad](bool ok, const QJsonArray& wiersze, const QString& blad) {
+        if (!ok) {
+            wynik(false, {}, blad);
+            return;
+        }
+        QJsonArray razem = dotad;
+        for (const QJsonValue& wiersz : wiersze) razem.append(wiersz);
+        if (wiersze.size() < WIERSZY_NARAZ) {
+            wynik(true, razem, QString());
+        } else {
+            pobierzWszystko(sciezka, kontekst, wynik, razem);
+        }
+    });
 }
 
 void SiecOddzialow::zmien(const QString& sciezka, const QJsonObject& zmiany, QObject* kontekst, const WynikPobrania& wynik)
@@ -94,18 +115,24 @@ void SiecOddzialow::pobierzZmiany()
 
     // Zwroty przed sprzętem: gdy inny oddział przyjmie coś między zapytaniami, sprzęt będzie nowszy,
     // a sztuki z otwartego u nas wypożyczenia i tak czekają na następne pobranie
+    // Liczą się tylko zwroty do wypożyczeń, które mamy jeszcze otwarte, więc od najniższego z ich numerów
+    QString najstarsze;
+    for (const Wypozyczenie* w : m_wypozyczalnia.otwarte()) {
+        if (najstarsze.isEmpty() || w->id() < najstarsze) najstarsze = w->id();
+    }
     const QString zwroty = QString("pozycje_wypozyczenia?select=wypozyczenie_id,uid,data_zwrotu,oddzial_zwrotu,kara,"
-                                   "wypozyczenia!inner(oddzial,status)&data_zwrotu=not.is.null"
-                                   "&oddzial_zwrotu=neq.%1&wypozyczenia.oddzial=eq.%1").arg(oddzial);
+                                   "wypozyczenia!inner(oddzial,status)&data_zwrotu=not.is.null&oddzial_zwrotu=neq.%1"
+                                   "&wypozyczenia.oddzial=eq.%1&wypozyczenie_id=gte.%2&order=wypozyczenie_id,uid")
+                               .arg(oddzial, zakodowany(najstarsze));
     const QString sprzet = QString("sprzet?or=(lokalizacja.eq.%1,oddzial_macierzysty.eq.%1)&order=uid").arg(oddzial);
     const QString numer = QString("wypozyczenia?select=id&oddzial=eq.%1&order=id.desc&limit=1").arg(oddzial);
 
-    pobierz(zwroty, this, [this, wersja, sprzet, numer](bool okZwroty, const QJsonArray& listaZwrotow, const QString&) {
+    const WynikPobrania poZwrotach = [this, wersja, sprzet, numer](bool okZwroty, const QJsonArray& listaZwrotow, const QString&) {
         if (!okZwroty) {
             m_pobieranie = false;
             return;
         }
-        pobierz(sprzet, this, [this, wersja, listaZwrotow, numer](bool okSprzet, const QJsonArray& listaSprzetu, const QString&) {
+        pobierzWszystko(sprzet, this, [this, wersja, listaZwrotow, numer](bool okSprzet, const QJsonArray& listaSprzetu, const QString&) {
             if (!okSprzet) {
                 m_pobieranie = false;
                 return;
@@ -130,7 +157,12 @@ void SiecOddzialow::pobierzZmiany()
                 }
             });
         });
-    });
+    };
+    if (!najstarsze.isEmpty()) {
+        pobierzWszystko(zwroty, this, poZwrotach);
+    } else {
+        poZwrotach(true, {}, QString());
+    }
 }
 
 // ------------------------------------------------------------------ zwrot w innym oddziale
@@ -158,9 +190,9 @@ void SiecOddzialow::znajdzWypozyczenie(const QString& uid, QObject* kontekst, co
 
 void SiecOddzialow::pobierzDostepne(QObject* kontekst, const WynikDostepnych& wynik)
 {
-    const QString sprzet = QString("sprzet?stan=eq.dostepny&lokalizacja=neq.%1&order=typ,nazwa")
+    const QString sprzet = QString("sprzet?stan=eq.dostepny&lokalizacja=neq.%1&order=typ,nazwa,uid")
                                .arg(zakodowany(m_wypozyczalnia.oddzial()));
-    pobierz("zamowienia?select=uid&status=in.(nowe,wyslane)", kontekst,
+    pobierzWszystko("zamowienia?select=uid&status=in.(nowe,wyslane)&order=id", kontekst,
             [this, kontekst, sprzet, wynik](bool okZamowien, const QJsonArray& zamowienia, const QString& bladZamowien) {
         if (!okZamowien) {
             wynik({}, bladZamowien);
@@ -170,7 +202,7 @@ void SiecOddzialow::pobierzDostepne(QObject* kontekst, const WynikDostepnych& wy
         for (const QJsonValue& z : zamowienia) {
             zamowione.insert(z["uid"].toString());
         }
-        pobierz(sprzet, kontekst, [zamowione, wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
+        pobierzWszystko(sprzet, kontekst, [zamowione, wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
             std::vector<std::unique_ptr<Sprzet>> dostepne;
             for (const QJsonValue& wiersz : wiersze) {
                 std::unique_ptr<Sprzet> sztuka = KolejkaSync::sprzetZWiersza(wiersz.toObject());

@@ -240,6 +240,65 @@ private slots:
         QTRY_COMPARE(serwer.stan(), SerwerSupabase::Stan::Online);
         QVERIFY(zapytanie.contains("user-agent: wypozyczalnia\r\n"));
     }
+
+    void poprawionySprzetINowaNaklejka()
+    {
+        std::unique_ptr<Sprzet> poprawiony = Sprzet::utworz("narty", NARTY, "Narty allmountain 175");
+        QVERIFY(poprawiony->ustawCechy("dlugosc=175,din=9"));
+        QVERIFY(m_w->zmienSprzet(NARTY, std::move(poprawiony)));
+        QCOMPARE(m_kolejka->rozmiar(), 1);
+        QCOMPARE(ostatnia().typ, QString("zmiana_stanu"));   // typy operacji z listy dozwolonej przez serwer
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["cechy"]["dlugosc"].toInt(), 175);
+
+        std::unique_ptr<Sprzet> nowa = Sprzet::utworz("narty", "AABBCCDD", "Narty allmountain 175");
+        QVERIFY(nowa->ustawCechy("dlugosc=175,din=9"));
+        QVERIFY(m_w->zmienSprzet(NARTY, std::move(nowa)));
+        QCOMPARE(m_kolejka->rozmiar(), 3);
+        const KolejkaSync::Operacja& dodana = m_kolejka->operacje()[1];
+        QCOMPARE(dodana.typ, QString("nowy_sprzet"));
+        QCOMPARE(dodana.dane["sprzet"].toArray().at(0)["uid"].toString(), QString("AABBCCDD"));
+        QCOMPARE(dodana.dane["sprzet"].toArray().at(0)["stan"].toString(), QString("dostepny"));
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["uid"].toString(), NARTY);   // stary numer nie jest już dostępny
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["stan"].toString(), QString("zgubiony"));
+    }
+
+    // Poprawiony telefon trafia na serwer przy niezwróconym sprzęcie – tam widzą go inne oddziały
+    void poprawioneDaneKlienta()
+    {
+        QVERIFY(m_w->zmienKlienta(ANNA, "Anna", "Nowak", "600 111 222"));
+        QCOMPARE(m_kolejka->rozmiar(), 0);   // nic nie wypożyczyła
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 1));
+        QVERIFY(m_w->zwroc(BUTY, false));
+        QVERIFY(m_w->zmienKlienta(ANNA, "Anna", "Nowak", "600 999 888"));
+        QCOMPARE(m_kolejka->rozmiar(), 3);
+        QCOMPARE(ostatnia().typ, QString("zmiana_stanu"));
+        QCOMPARE(ostatnia().dane["wypozyczenie"]["klient_telefon"].toString(), QString("600 999 888"));
+        // Poza danymi klienta nic się nie zmienia: ani stan sprzętu, ani przyjęty wcześniej zwrot
+        for (const SerwerSupabase::Zapytanie& z : SerwerSupabase::zapytania(ostatnia(), "ZAKOPANE")) {
+            if (z.tabela == "sprzet") QVERIFY(!z.nadpisz);
+            if (z.tabela != "pozycje_wypozyczenia" || !z.nadpisz) continue;
+            QCOMPARE(z.wiersze.size(), 1);
+            QCOMPARE(z.wiersze.at(0)["uid"].toString(), NARTY);
+            QVERIFY(!z.wiersze.at(0).toObject().contains("data_zwrotu"));
+        }
+    }
+
+    // Oddana różnica za naprawę trafia na serwer jako poprawiona kara tej jednej sztuki
+    void oddanaRoznica()
+    {
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 1));
+        QVERIFY(m_w->zwroc(NARTY, true));
+        QVERIFY(m_w->zwroc(BUTY, false));
+        const int przedtem = m_kolejka->rozmiar();
+        QVERIFY(m_w->oddajRoznice(NARTY, 100.0));
+        QCOMPARE(m_kolejka->rozmiar(), przedtem + 1);
+        QCOMPARE(ostatnia().typ, QString("zwrot"));
+        const QJsonArray pozycje = ostatnia().dane["pozycje"].toArray();
+        QCOMPARE(pozycje.size(), 1);
+        QCOMPARE(pozycje.at(0)["uid"].toString(), NARTY);
+        QCOMPARE(pozycje.at(0)["kara"].toDouble(), 300.0);
+        QCOMPARE(ostatnia().dane["wypozyczenie"]["status"].toString(), QString("zamkniete"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSync)

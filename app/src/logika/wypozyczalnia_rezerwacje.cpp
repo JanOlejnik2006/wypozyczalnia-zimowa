@@ -49,8 +49,7 @@ bool Wypozyczalnia::klientZKonta(const Klient& konto, QString* idKlienta, QStrin
     klient->ustawTelefon(czyste(konto.telefon()));
     klient->ustawKonto(konto.konto());
     const QString id = klient->id();
-    if (!m_repozytorium.zapiszKlientow(m_klienci, blad)) {
-        m_klienci = poprzedni;
+    if (!zapiszKlientow(poprzedni, blad)) {
         return false;
     }
     if (idKlienta) *idKlienta = id;

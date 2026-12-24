@@ -5,9 +5,12 @@
 #include <QLabel>
 #include <QPushButton>
 #include <QTableWidget>
+#include <QTimer>
 #include <QVBoxLayout>
 
+#include "gui/oplata_uszkodzenia.h"
 #include "logika/obce_wypozyczenie.h"
+#include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -93,6 +96,7 @@ OknoZwrotuObcego::OknoZwrotuObcego(const Wypozyczalnia& wypozyczalnia, const Obc
         // Uszkodzony = też do zwrotu
         if (pole->column() == KolUszkodzony && pole->checkState() == Qt::Checked) {
             m_tabela->item(pole->row(), KolZwrot)->setCheckState(Qt::Checked);
+            QTimer::singleShot(0, this, [this, wiersz = pole->row()] { ustalOplate(wiersz); });
         }
         if (pole->column() == KolZwrot && pole->checkState() != Qt::Checked) {
             m_tabela->item(pole->row(), KolUszkodzony)->setCheckState(Qt::Unchecked);
@@ -108,10 +112,41 @@ std::vector<OknoZwrotuObcego::Wybor> OknoZwrotuObcego::wybrane() const
     for (int wiersz = 0; wiersz < m_tabela->rowCount(); ++wiersz) {
         if (m_tabela->item(wiersz, KolZwrot)->checkState() == Qt::Checked) {
             wynik.push_back({m_tabela->item(wiersz, KolUid)->text(),
-                             m_tabela->item(wiersz, KolUszkodzony)->checkState() == Qt::Checked});
+                             m_tabela->item(wiersz, KolUszkodzony)->checkState() == Qt::Checked, oplata(wiersz)});
         }
     }
     return wynik;
+}
+
+double OknoZwrotuObcego::oplata(int wiersz) const
+{
+    const QVariant wpisana = m_tabela->item(wiersz, KolUszkodzony)->data(Qt::UserRole);
+    return wpisana.isValid() ? wpisana.toDouble() : Wypozyczalnia::Z_CENNIKA;
+}
+
+void OknoZwrotuObcego::ustalOplate(int wiersz)
+{
+    const Sprzet* sztuka = m_obce.sprzet(m_tabela->item(wiersz, KolUid)->text());
+    const StrategiaCeny& taryfa = m_wypozyczalnia.strategia(m_obce.wypozyczenie().taryfa());
+    double kwota = 0.0;
+    const bool ok = zapytajOOplate(this, sztuka->nazwa(), taryfa.karaZaUszkodzenie(*sztuka), kwota);
+    QTableWidgetItem* pole = m_tabela->item(wiersz, KolUszkodzony);
+    m_tabela->blockSignals(true);
+    pole->setCheckState(ok ? Qt::Checked : Qt::Unchecked);
+    pole->setData(Qt::UserRole, ok ? QVariant(kwota) : QVariant());
+    m_tabela->blockSignals(false);
+    przelicz();
+}
+
+bool OknoZwrotuObcego::przyjmijSkan(const QString& uid)
+{
+    for (int wiersz = 0; wiersz < m_tabela->rowCount(); ++wiersz) {
+        if (m_tabela->item(wiersz, KolUid)->text() == uid) {
+            m_tabela->item(wiersz, KolZwrot)->setCheckState(Qt::Checked);
+            return true;
+        }
+    }
+    return false;
 }
 
 void OknoZwrotuObcego::przelicz()
@@ -122,7 +157,7 @@ void OknoZwrotuObcego::przelicz()
     for (int wiersz = 0; wiersz < m_tabela->rowCount(); ++wiersz) {
         const bool uszkodzony = m_tabela->item(wiersz, KolUszkodzony)->checkState() == Qt::Checked;
         const Wypozyczalnia::WynikZwrotu koszt =
-            m_wypozyczalnia.kosztZwrotuObcego(m_obce, m_tabela->item(wiersz, KolUid)->text(), uszkodzony);
+            m_wypozyczalnia.kosztZwrotuObcego(m_obce, m_tabela->item(wiersz, KolUid)->text(), uszkodzony, oplata(wiersz));
         m_tabela->item(wiersz, KolKary)->setText(zl(koszt.kara - koszt.doplataOddzial));
         m_tabela->item(wiersz, KolDoplata)->setText(zl(koszt.doplataOddzial));
         if (m_tabela->item(wiersz, KolZwrot)->checkState() == Qt::Checked) {

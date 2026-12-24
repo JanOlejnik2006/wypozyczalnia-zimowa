@@ -9,6 +9,7 @@
 
 #include <QtTest>
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -400,6 +401,207 @@ private slots:
         QCOMPARE(ponownie->klienci().size(), std::size_t(6));
         QCOMPARE(ponownie->sprzet().size(), std::size_t(12));
         QCOMPARE(ponownie->znajdzSprzet(NARTY)->stan(), StanSprzetu::WSerwisie);
+    }
+
+    void poprawianieKlienta()
+    {
+        QString blad;
+        QVERIFY2(m_w->zmienKlienta(ANNA, " Anna ", "Nowak;Zielińska", "600 100 201", &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->pelneNazwisko(), QString("Anna Nowak Zielińska"));
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->telefon(), QString("600 100 201"));
+        QCOMPARE(ponownie->klienci().size(), std::size_t(5));
+
+        QVERIFY(!m_w->zmienKlienta(ANNA, "Anna", "", "600100200", &blad));
+        QVERIFY(!m_w->zmienKlienta(ANNA, "Anna", "Nowak", "123", &blad));
+        QVERIFY(blad.contains("telefonu"));
+        QVERIFY(!m_w->zmienKlienta("K999999", "Anna", "Nowak", "600100200", &blad));
+        QCOMPARE(m_w->znajdzKlienta(ANNA)->pelneNazwisko(), QString("Anna Nowak Zielińska"));
+    }
+
+    // RODO: na prośbę od razu, chyba że klient coś jeszcze ma albo trzeba trzymać rozliczenia
+    void usuwanieKlienta()
+    {
+        QString blad;
+        QVERIFY2(m_w->usunKlienta("K000005", &blad), qPrintable(blad));   // nigdy nic nie wypożyczył
+        QVERIFY(!m_w->znajdzKlienta("K000005"));
+        QCOMPARE(wczytajPonownie()->klienci().size(), std::size_t(4));
+
+        wypozyczNartyButyKask(2);
+        QVERIFY(!m_w->usunKlienta(ANNA, &blad));
+        QVERIFY2(blad.contains("niezwrócony"), qPrintable(blad));
+        for (const QString& uid : {NARTY, BUTY, KASK}) QVERIFY(m_w->zwroc(uid, false));
+        QVERIFY(!m_w->usunKlienta(ANNA, &blad));
+        const int rok = m_zegar->dzis().addDays(2).year() + 6;   // termin zwrotu był za dwa dni
+        QVERIFY2(blad.contains(QString("do 31.12.%1").arg(rok)), qPrintable(blad));
+
+        // Po tym czasie można; wypożyczenie zostaje, bez danych osobowych
+        m_zegar->przesun(int(m_zegar->dzis().daysTo(QDate(rok + 1, 1, 1))));
+        QVERIFY2(m_w->usunKlienta(ANNA, &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->wypozyczenia().size(), std::size_t(1));
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->pelneNazwisko(), QString("usunięto"));
+        QVERIFY(ponownie->znajdzKlienta(ANNA)->telefon().isEmpty());
+        QCOMPARE(ponownie->szukajKlientow("").size(), std::size_t(3));    // nie ma go już na listach
+    }
+
+    // Po 6 latach od końca roku dane znikają same
+    void stareDane()
+    {
+        const QDate dzis = m_zegar->dzis();
+        const int rok = dzis.year();
+        const auto zapisz = [this](const QString& nazwa, const QStringList& linie) {
+            QFile plik(m_folder->filePath(nazwa));
+            return plik.open(QIODevice::WriteOnly) && plik.write(linie.join('\n').toUtf8()) > 0;
+        };
+        QStringList wypozyczenia{
+            QString("Z-1;K000001;ZAKOPANE;%1-02-01;%1-02-05;0;zamkniete").arg(rok - 7),
+            QString("Z-2;K000002;ZAKOPANE;%1-12-20;%1-12-30;0;zamkniete").arg(rok - 7),   // oddane po Nowym Roku
+            QString("Z-3;K000003;ZAKOPANE;%1-02-01;%1-02-05;0;zamkniete").arg(rok - 8),
+            QString("Z-4;K000004;ZAKOPANE;%1-02-01;%1-02-05;0;otwarte").arg(rok - 8),     // nigdy nie wróciło
+        };
+        QVERIFY(zapisz("pozycje.txt", {QString("Z-2;%1;0;%2-01-02;0").arg(NARTY).arg(rok - 6),
+                                       QString("Z-4;%1;0;;0").arg(KASK)}));
+        QVERIFY(zapisz("wypozyczenia.txt", wypozyczenia));
+        QString blad;
+        QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
+
+        // Same stare wypożyczenia = pewnie zła data w komputerze, więc nic nie znika
+        QCOMPARE(m_w->usunStareDane(&blad), 0);
+
+        const QString niedawno = dzis.addDays(-10).toString("yyyy-MM-dd");
+        wypozyczenia << QString("Z-5;K000003;ZAKOPANE;%1;%1;0;zamkniete").arg(niedawno);
+        QVERIFY(zapisz("wypozyczenia.txt", wypozyczenia));
+        QVERIFY2(m_w->wczytaj(&blad), qPrintable(blad));
+        QCOMPARE(m_w->usunStareDane(&blad), 1);
+        const auto ponownie = wczytajPonownie();
+        QVERIFY(ponownie->znajdzKlienta(ANNA)->usuniety());
+        for (const char* id : {"K000002", "K000003", "K000004", "K000005"}) {
+            QVERIFY2(!ponownie->znajdzKlienta(id)->usuniety(), id);
+        }
+        QCOMPARE(m_w->usunStareDane(&blad), 0);   // drugi raz nie ma już czego
+    }
+
+    void wypozyczenieBezSkanu()
+    {
+        const QString anny = wypozyczNartyButyKask(2);
+        QString piotra;
+        QVERIFY(m_w->wypozycz("K000002", {"9265786A"}, 1, &piotra));
+        const auto szukaj = [this](const QString& fraza) {
+            QStringList wynik;
+            for (const Wypozyczenie* w : m_w->szukajOtwartych(fraza)) wynik << w->id();
+            return wynik;
+        };
+        QCOMPARE(szukaj("nowak"), QStringList{anny});
+        QCOMPARE(szukaj("601 200"), QStringList{piotra});            // fragment telefonu
+        QCOMPARE(szukaj(piotra.toLower()), QStringList{piotra});
+        QCOMPARE(szukaj("2"), (QStringList{anny, piotra}));          // telefon Anny i numer wypożyczenia Piotra
+        QVERIFY(szukaj("zak").isEmpty());                            // nazwa oddziału to nie numer
+        QVERIFY(m_w->zwroc("9265786A", false));
+        QVERIFY(szukaj("kowalski").isEmpty());                       // zamknięte
+    }
+
+    // Sztuka z podanymi danymi, tak jak składa ją okno „Dane sprzętu”
+    static std::unique_ptr<Sprzet> sztuka(const QString& typ, const QString& uid, const QString& nazwa, const QString& cechy)
+    {
+        std::unique_ptr<Sprzet> s = Sprzet::utworz(typ, uid, nazwa);
+        s->ustawCechy(cechy);
+        return s;
+    }
+
+    void poprawianieSprzetu()
+    {
+        QString blad;
+        QVERIFY2(m_w->zmienSprzet(NARTY, sztuka("narty", NARTY, "Narty allmountain 175", "dlugosc=175,din=9"), &blad), qPrintable(blad));
+        QVERIFY(m_w->zmienSprzet(KASK_W_SERWISIE, sztuka("buty", KASK_W_SERWISIE, "Buty 38", "rozmiar=38")));   // zły typ
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->sprzet().size(), std::size_t(11));
+        QCOMPARE(ponownie->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 175"));
+        QCOMPARE(ponownie->znajdzSprzet(NARTY)->opisCech(), QString("175 cm, DIN 9"));
+        QCOMPARE(ponownie->znajdzSprzet(KASK_W_SERWISIE)->typ(), QString("buty"));
+        QCOMPARE(ponownie->znajdzSprzet(KASK_W_SERWISIE)->stan(), StanSprzetu::WSerwisie);
+
+        QVERIFY(!m_w->zmienSprzet(NARTY, sztuka("narty", NARTY, " ", "dlugosc=175,din=9"), &blad));
+        QVERIFY(!m_w->zmienSprzet("FFFFFFFF", sztuka("narty", "FFFFFFFF", "Narty", "dlugosc=175,din=9"), &blad));
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1));
+        QVERIFY(!m_w->zmienSprzet(NARTY, sztuka("narty", NARTY, "Narty", "dlugosc=175,din=9"), &blad));
+        QVERIFY2(blad.contains("najpierw zwrot"), qPrintable(blad));
+        QCOMPARE(m_w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 175"));
+
+        // Nieudany zapis (folder zamiast pliku) cofa też wymianę naklejki
+        QVERIFY(QFile::remove(m_folder->filePath("sprzet.txt")));
+        QVERIFY(QDir().mkpath(m_folder->filePath("sprzet.txt")));
+        QVERIFY(!m_w->zmienSprzet(BUTY, sztuka("buty", "AABBCCDD", "Buty 43", "rozmiar=43"), &blad));
+        QCOMPARE(m_w->sprzet().size(), std::size_t(11));
+        QCOMPARE(m_w->znajdzSprzet(BUTY)->nazwa(), QString("Buty narciarskie 42"));
+        QVERIFY(m_w->znajdzSprzet(BUTY)->dostepny());
+        QVERIFY(!m_w->znajdzSprzet("AABBCCDD"));
+    }
+
+    // Zniszczona naklejka: ta sama sztuka pod nowym numerem, dawne wypożyczenia zostają przy starym
+    void nowaNaklejka()
+    {
+        const QString NOWY = "04AB12CD34EF80";
+        QString id;
+        QString blad;
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1, &id));
+        QVERIFY(m_w->zwroc(NARTY, true));
+        QVERIFY(!m_w->zmienSprzet(NARTY, sztuka("narty", BUTY, "Narty", "dlugosc=170,din=8"), &blad));
+        QVERIFY2(blad.contains("Buty narciarskie 42"), qPrintable(blad));   // ta naklejka jest już na butach
+
+        QVERIFY2(m_w->zmienSprzet(NARTY, sztuka("narty", NOWY, "Narty allmountain 170", "dlugosc=170,din=8"), &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        const Sprzet* nowa = ponownie->znajdzSprzet(NOWY);
+        QVERIFY(nowa);
+        QCOMPARE(nowa->stan(), StanSprzetu::Uszkodzony);   // stan i miejsce jak przed wymianą
+        QCOMPARE(nowa->lokalizacja(), QString("ZAKOPANE"));
+        QCOMPARE(nowa->oddzial(), QString("ZAKOPANE"));
+        QVERIFY(!nowa->staraNaklejka());
+        QVERIFY(ponownie->znajdzSprzet(NARTY)->staraNaklejka());
+        QVERIFY(ponownie->znajdzWypozyczenie(id)->pozycja(NARTY));
+
+        // Stary numer nie liczy się do magazynu
+        const RaportStanuMagazynu raport;
+        QVERIFY2(raport.podsumowanie(*ponownie).join(' ').contains("w oddziale: 11 szt."), qPrintable(raport.podsumowanie(*ponownie).join(' ')));
+        QCOMPARE(raport.wiersze(*ponownie).back().komorki()[6], QString("0"));   // RAZEM, zgubione
+        QVERIFY(RaportPopularnosci().tekst(*ponownie).contains("(stara naklejka)"));   // ale był wypożyczany
+    }
+
+    // Regulamin: kwota z cennika jest najwyższa, a gdy naprawa kosztuje mniej, oddajemy różnicę
+    void tanszaNaprawa()
+    {
+        QString blad;
+        Wypozyczalnia::WynikZwrotu wynik;
+        const QString id = wypozyczNartyButyKask(1);
+        m_zegar->przesun(3);   // 2 dni po terminie
+        QVERIFY(m_w->zwroc(NARTY, true, &wynik, &blad, 250.0));      // cennik: 400
+        QCOMPARE(wynik.karaUszkodzenie, 250.0);
+        QCOMPARE(wynik.kara, 160.0 + 250.0);
+        QVERIFY(m_w->zwroc(BUTY, true, &wynik, &blad, 9999.0));      // więcej niż w cenniku się nie da
+        QCOMPARE(wynik.karaUszkodzenie, 150.0);
+        QVERIFY(m_w->zwroc(KASK, false, &wynik, &blad, 50.0));       // nieuszkodzony – nic
+        QCOMPARE(wynik.karaUszkodzenie, 0.0);
+        QCOMPARE(wynik.rozliczenie, 550.0 - (160.0 + 250.0) - (80.0 + 150.0) - 40.0);
+
+        // Po naprawie: opłata za uszkodzenie do oddania, za spóźnienie nie
+        const Wypozyczenie* w = nullptr;
+        QCOMPARE(m_w->doOddania(NARTY, &w), 250.0);
+        QCOMPARE(w->id(), id);
+        QCOMPARE(m_w->doOddania(KASK), 0.0);
+        QVERIFY(!m_w->oddajRoznice(NARTY, 250.01, &blad));
+        QVERIFY2(blad.contains("250.00"), qPrintable(blad));
+        QVERIFY(!m_w->oddajRoznice(NARTY, 0.0, &blad));
+        QVERIFY2(m_w->oddajRoznice(NARTY, 70.5, &blad), qPrintable(blad));
+        QCOMPARE(wczytajPonownie()->znajdzWypozyczenie(id)->pozycja(NARTY)->kara(), 160.0 + 179.5);
+        QCOMPARE(m_w->doOddania(NARTY), 179.5);
+        QCOMPARE(m_w->znajdzWypozyczenie(id)->pozycja(NARTY)->dataZwrotu(), m_zegar->dzis());
+
+        // Następny klient oddał bez uszkodzeń – z dawnej opłaty nic się już nie oddaje
+        QVERIFY(m_w->zmienStan(NARTY, StanSprzetu::Dostepny));
+        QVERIFY(m_w->wypozycz("K000002", {NARTY}, 1));
+        QCOMPARE(m_w->doOddania(NARTY), 0.0);
+        QVERIFY(m_w->zwroc(NARTY, false));
+        QCOMPARE(m_w->doOddania(NARTY), 0.0);
     }
 };
 

@@ -26,6 +26,10 @@ public:
     void ustawTelefon(const QString& telefon);
     void ustawKonto(const QString& konto);
 
+    // Kasuje dane osobowe. Zostaje samo ID, bo wskazują na nie stare wypożyczenia.
+    void usunDane();
+    bool usuniety() const;
+
     // Wyszukiwanie: czy fraza pasuje do telefonu (cyfry, bez spacji) albo nazwiska
     // (początek, bez rozróżniania wielkości liter)
     bool pasuje(const QString& fraza) const;

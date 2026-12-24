@@ -3,9 +3,6 @@
 #include <algorithm>
 
 #include <QComboBox>
-#include <QDialog>
-#include <QDialogButtonBox>
-#include <QFormLayout>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -20,6 +17,7 @@
 #include <QVBoxLayout>
 
 #include "dane/siec_oddzialow.h"
+#include "gui/okno_klienta.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -28,8 +26,9 @@ namespace {
 
 const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_UWAGA = "#bc4c00";
-const char* KOLOR_SZARY = "#57606a";
+const char* KOLOR_SZARY = "#6e7781";
 constexpr int MAKS_DNI = 60;
+constexpr int MAKS_KLIENTOW = 100;   // na liście wyników; resztę znajduje wyszukiwanie
 
 QString zl(double kwota)
 {
@@ -197,12 +196,21 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
 
 void EkranWypozyczenie::szukajKlientow()
 {
+    const QSet<QString> spoznieni = m_wypozyczalnia.spoznieni();
+    const std::vector<const Klient*> znalezieni = m_wypozyczalnia.szukajKlientow(m_szukaj->text());
+
     m_wynikiKlientow->blockSignals(true);
     m_wynikiKlientow->clear();
-    for (const Klient* klient : m_wypozyczalnia.szukajKlientow(m_szukaj->text())) {
+    for (const Klient* klient : znalezieni) {
+        if (m_wynikiKlientow->count() == MAKS_KLIENTOW) {
+            auto* reszta = new QListWidgetItem(QString("… i %1 innych, wpisz więcej liter").arg(znalezieni.size() - MAKS_KLIENTOW),
+                                               m_wynikiKlientow);
+            reszta->setFlags(Qt::NoItemFlags);   // nie do wybrania
+            break;
+        }
         QString opis = klient->pelneNazwisko();
         if (!klient->telefon().isEmpty()) opis += "  ·  " + klient->telefon();
-        if (m_wypozyczalnia.maPrzeterminowane(klient->id())) opis += "  ⚠";
+        if (spoznieni.contains(klient->id())) opis += "  ⚠";
         auto* pozycja = new QListWidgetItem(opis, m_wynikiKlientow);
         pozycja->setData(Qt::UserRole, klient->id());
         if (klient->id() == m_idKlienta) m_wynikiKlientow->setCurrentItem(pozycja);
@@ -229,43 +237,19 @@ void EkranWypozyczenie::wybierzKlienta()
 
 void EkranWypozyczenie::dodajKlienta()
 {
-    QDialog okno(this);
-    okno.setWindowTitle("Nowy klient");
-    auto* imie = new QLineEdit;
-    auto* nazwisko = new QLineEdit;
-    auto* telefon = new QLineEdit;
-    telefon->setPlaceholderText("np. 600100200");
-    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
-    auto* uklad = new QFormLayout(&okno);
-    uklad->addRow("Imię:", imie);
-    uklad->addRow("Nazwisko:", nazwisko);
-    uklad->addRow("Telefon:", telefon);
-    uklad->addRow(przyciski);
-    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
-
-    // Okno zostaje otwarte, dopóki dane są błędne
-    QString idNowego;
-    connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        QString blad;
-        if (m_wypozyczalnia.dodajKlienta(imie->text(), nazwisko->text(), telefon->text(), &idNowego, &blad)) {
-            okno.accept();
-        } else {
-            QMessageBox::warning(&okno, "Nowy klient", blad);
-        }
-    });
+    OknoKlienta okno(m_wypozyczalnia, QString(), this);
     if (okno.exec() != QDialog::Accepted) {
         return;
     }
-
-    pokazKlienta(idNowego);
-    emit komunikat("Dodano klienta " + idNowego, false);
+    pokazKlienta(okno.idKlienta());
+    emit komunikat("Dodano klienta " + okno.idKlienta(), false);
 }
 
 void EkranWypozyczenie::pokazKlienta(const QString& id)
 {
     m_idKlienta = id;
     m_szukaj->blockSignals(true);
-    m_szukaj->clear();
+    m_szukaj->setText(m_wypozyczalnia.znajdzKlienta(id)->pelneNazwisko());   // żeby był widoczny na liście
     m_szukaj->blockSignals(false);
     szukajKlientow();
     wybierzKlienta();
