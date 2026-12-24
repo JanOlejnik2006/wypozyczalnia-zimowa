@@ -77,11 +77,13 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     // --- Akcje ---
     m_podsumowanie = new QLabel;
     m_zmienStan = new QPushButton("Zmień stan…");
+    m_popraw = new QPushButton("Popraw dane…");
     auto* dodaj = new QPushButton("Dodaj sprzęt…");
 
     auto* akcje = new QHBoxLayout;
     akcje->addWidget(m_podsumowanie, 1);
     akcje->addWidget(m_zmienStan);
+    akcje->addWidget(m_popraw);
     akcje->addWidget(dodaj);
 
     auto* uklad = new QVBoxLayout(this);
@@ -93,9 +95,11 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_filtrStanu, &QComboBox::currentIndexChanged, this, &EkranSprzet::odswiez);
     connect(m_tabela, &QTableWidget::itemSelectionChanged, this, [this] {
         m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
+        m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
     });
     connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranSprzet::zmienStan);
     connect(m_zmienStan, &QPushButton::clicked, this, &EkranSprzet::zmienStan);
+    connect(m_popraw, &QPushButton::clicked, this, &EkranSprzet::poprawSprzet);
     connect(dodaj, &QPushButton::clicked, this, [this] { dodajSprzet(); });
 
     odswiez();
@@ -111,8 +115,11 @@ void EkranSprzet::odswiez()
 
     m_tabela->setSortingEnabled(false);
     m_tabela->setRowCount(0);
+    int wszystkich = 0;
     int dostepnych = 0;
     for (const auto& sztuka : m_wypozyczalnia.sprzet()) {
+        if (sztuka->staraNaklejka()) continue;
+        ++wszystkich;
         if (sztuka->dostepny() && sztuka->lokalizacja() == m_wypozyczalnia.oddzial()) ++dostepnych;
 
         if (filtr.isValid() && static_cast<int>(sztuka->stan()) != filtr.toInt()) continue;
@@ -136,11 +143,12 @@ void EkranSprzet::odswiez()
     m_tabela->setSortingEnabled(true);
 
     m_podsumowanie->setText(QString("Sprzęt: %1 szt., dostępne: %2, pokazano: %3")
-                                .arg(m_wypozyczalnia.sprzet().size())
+                                .arg(wszystkich)
                                 .arg(dostepnych)
                                 .arg(m_tabela->rowCount()));
     zaznacz(poprzedni);
     m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
+    m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
 }
 
 void EkranSprzet::zaznacz(const QString& uid)
@@ -232,6 +240,25 @@ void EkranSprzet::dodajSprzet(const QString& uid)
     odswiez();
     zaznacz(okno.uid());
     emit komunikat("Dodano sprzęt " + okno.uid(), false);
+}
+
+void EkranSprzet::poprawSprzet()
+{
+    QString blad;
+    const Sprzet* sztuka = m_wypozyczalnia.sprzetDoPoprawy(zaznaczonyUid(), &blad);
+    if (!sztuka) {
+        QMessageBox::information(this, "Dane sprzętu", blad);
+        return;
+    }
+    const QString poprzedni = sztuka->uid();
+    OknoSprzetu okno(m_wypozyczalnia, poprzedni, this);
+    if (okno.exec() != QDialog::Accepted) {
+        return;
+    }
+    odswiez();
+    zaznacz(okno.uid());
+    emit komunikat(okno.uid() == poprzedni ? "Zapisano dane sprzętu " + poprzedni
+                                           : "Nowa naklejka " + okno.uid() + " zamiast " + poprzedni, false);
 }
 
 void EkranSprzet::showEvent(QShowEvent* zdarzenie)

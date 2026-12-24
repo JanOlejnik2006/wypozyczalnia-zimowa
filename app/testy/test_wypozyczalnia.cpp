@@ -9,6 +9,7 @@
 
 #include <QtTest>
 
+#include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
 
@@ -498,6 +499,72 @@ private slots:
         QVERIFY(szukaj("zak").isEmpty());                            // nazwa oddziału to nie numer
         QVERIFY(m_w->zwroc("9265786A", false));
         QVERIFY(szukaj("kowalski").isEmpty());                       // zamknięte
+    }
+
+    // Sztuka z podanymi danymi, tak jak składa ją okno „Dane sprzętu”
+    static std::unique_ptr<Sprzet> sztuka(const QString& typ, const QString& uid, const QString& nazwa, const QString& cechy)
+    {
+        std::unique_ptr<Sprzet> s = Sprzet::utworz(typ, uid, nazwa);
+        s->ustawCechy(cechy);
+        return s;
+    }
+
+    void poprawianieSprzetu()
+    {
+        QString blad;
+        QVERIFY2(m_w->zmienSprzet(NARTY, sztuka("narty", NARTY, "Narty allmountain 175", "dlugosc=175,din=9"), &blad), qPrintable(blad));
+        QVERIFY(m_w->zmienSprzet(KASK_W_SERWISIE, sztuka("buty", KASK_W_SERWISIE, "Buty 38", "rozmiar=38")));   // zły typ
+        const auto ponownie = wczytajPonownie();
+        QCOMPARE(ponownie->sprzet().size(), std::size_t(11));
+        QCOMPARE(ponownie->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 175"));
+        QCOMPARE(ponownie->znajdzSprzet(NARTY)->opisCech(), QString("175 cm, DIN 9"));
+        QCOMPARE(ponownie->znajdzSprzet(KASK_W_SERWISIE)->typ(), QString("buty"));
+        QCOMPARE(ponownie->znajdzSprzet(KASK_W_SERWISIE)->stan(), StanSprzetu::WSerwisie);
+
+        QVERIFY(!m_w->zmienSprzet(NARTY, sztuka("narty", NARTY, " ", "dlugosc=175,din=9"), &blad));
+        QVERIFY(!m_w->zmienSprzet("FFFFFFFF", sztuka("narty", "FFFFFFFF", "Narty", "dlugosc=175,din=9"), &blad));
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1));
+        QVERIFY(!m_w->zmienSprzet(NARTY, sztuka("narty", NARTY, "Narty", "dlugosc=175,din=9"), &blad));
+        QVERIFY2(blad.contains("najpierw zwrot"), qPrintable(blad));
+        QCOMPARE(m_w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 175"));
+
+        // Nieudany zapis (folder zamiast pliku) cofa też wymianę naklejki
+        QVERIFY(QFile::remove(m_folder->filePath("sprzet.txt")));
+        QVERIFY(QDir().mkpath(m_folder->filePath("sprzet.txt")));
+        QVERIFY(!m_w->zmienSprzet(BUTY, sztuka("buty", "AABBCCDD", "Buty 43", "rozmiar=43"), &blad));
+        QCOMPARE(m_w->sprzet().size(), std::size_t(11));
+        QCOMPARE(m_w->znajdzSprzet(BUTY)->nazwa(), QString("Buty narciarskie 42"));
+        QVERIFY(m_w->znajdzSprzet(BUTY)->dostepny());
+        QVERIFY(!m_w->znajdzSprzet("AABBCCDD"));
+    }
+
+    // Zniszczona naklejka: ta sama sztuka pod nowym numerem, dawne wypożyczenia zostają przy starym
+    void nowaNaklejka()
+    {
+        const QString NOWY = "04AB12CD34EF80";
+        QString id;
+        QString blad;
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1, &id));
+        QVERIFY(m_w->zwroc(NARTY, true));
+        QVERIFY(!m_w->zmienSprzet(NARTY, sztuka("narty", BUTY, "Narty", "dlugosc=170,din=8"), &blad));
+        QVERIFY2(blad.contains("Buty narciarskie 42"), qPrintable(blad));   // ta naklejka jest już na butach
+
+        QVERIFY2(m_w->zmienSprzet(NARTY, sztuka("narty", NOWY, "Narty allmountain 170", "dlugosc=170,din=8"), &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        const Sprzet* nowa = ponownie->znajdzSprzet(NOWY);
+        QVERIFY(nowa);
+        QCOMPARE(nowa->stan(), StanSprzetu::Uszkodzony);   // stan i miejsce jak przed wymianą
+        QCOMPARE(nowa->lokalizacja(), QString("ZAKOPANE"));
+        QCOMPARE(nowa->oddzial(), QString("ZAKOPANE"));
+        QVERIFY(!nowa->staraNaklejka());
+        QVERIFY(ponownie->znajdzSprzet(NARTY)->staraNaklejka());
+        QVERIFY(ponownie->znajdzWypozyczenie(id)->pozycja(NARTY));
+
+        // Stary numer nie liczy się do magazynu
+        const RaportStanuMagazynu raport;
+        QVERIFY2(raport.podsumowanie(*ponownie).join(' ').contains("w oddziale: 11 szt."), qPrintable(raport.podsumowanie(*ponownie).join(' ')));
+        QCOMPARE(raport.wiersze(*ponownie).back().komorki()[6], QString("0"));   // RAZEM, zgubione
+        QVERIFY(RaportPopularnosci().tekst(*ponownie).contains("(stara naklejka)"));   // ale był wypożyczany
     }
 };
 

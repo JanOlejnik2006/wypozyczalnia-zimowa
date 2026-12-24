@@ -1,4 +1,4 @@
-// Wypozyczalnia – poprawianie i usuwanie danych klientów.
+// Wypozyczalnia – poprawianie danych sprzętu i klientów, wymiana zniszczonej naklejki, usuwanie danych klientów.
 //
 // RODO: na prośbę klienta usuwamy jego dane od razu, chyba że rozliczeń trzeba jeszcze pilnować. Bez prośby znikają same
 // po LATA_DANYCH od końca roku, w którym skończyło się ostatnie wypożyczenie. Na serwerze robi to samo funkcja porzadki().
@@ -9,6 +9,8 @@
 
 #include <QRegularExpression>
 
+#include "czytnik/czytnik.h"
+#include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
 #include "logika/zegar.h"
 
@@ -17,6 +19,97 @@ namespace {
 const QDate BEZ_KONCA(9999, 12, 31);   // niezwrócony sprzęt
 
 }  // namespace
+
+// ------------------------------------------------------------------ sprzęt
+
+bool Wypozyczalnia::sprawdzSprzet(const Sprzet& sztuka, QString* blad) const
+{
+    if (!Czytnik::poprawnyUid(sztuka.uid())) {
+        if (blad) *blad = "niepoprawny UID „" + sztuka.uid() + "”";
+        return false;
+    }
+    if (sztuka.nazwa().replace(';', ' ').trimmed().isEmpty()) {   // średnik rozdziela pola w pliku
+        if (blad) *blad = "brak nazwy sprzętu";
+        return false;
+    }
+    if (!m_cennik.zawiera(sztuka.typ())) {
+        if (blad) *blad = "brak typu „" + sztuka.typ() + "” w cenniku";
+        return false;
+    }
+    // Cechy muszą dać się odczytać z pliku – inaczej następne wczytanie by się nie udało
+    std::unique_ptr<Sprzet> proba = Sprzet::utworz(sztuka.typ(), sztuka.uid(), sztuka.nazwa());
+    if (!proba || !proba->ustawCechy(sztuka.cechyTekst())) {
+        if (blad) *blad = "niepoprawne cechy „" + sztuka.cechyTekst() + "” dla typu " + sztuka.typ();
+        return false;
+    }
+    return true;
+}
+
+std::unique_ptr<Sprzet> Wypozyczalnia::podmienSprzet(const QString& uid, std::unique_ptr<Sprzet> sztuka)
+{
+    const auto miejsce = std::find_if(m_sprzet.begin(), m_sprzet.end(),
+                                      [&uid](const std::unique_ptr<Sprzet>& s) { return s->uid() == uid; });
+    if (miejsce == m_sprzet.end()) {
+        if (sztuka) m_sprzet.push_back(std::move(sztuka));
+        return nullptr;
+    }
+    miejsce->swap(sztuka);
+    if (!*miejsce) m_sprzet.erase(miejsce);
+    return sztuka;
+}
+
+const Sprzet* Wypozyczalnia::sprzetDoPoprawy(const QString& uid, QString* blad) const
+{
+    const Sprzet* sztuka = znajdzSprzet(uid);
+    if (!sztuka) {
+        if (blad) *blad = "nieznany sprzęt " + uid;
+        return nullptr;
+    }
+    if (sztuka->lokalizacja() != m_oddzial) {
+        if (blad) *blad = sztuka->nazwa() + " jest w oddziale " + sztuka->lokalizacja() + " – poprawia go tamten oddział";
+        return nullptr;
+    }
+    if (sztuka->stan() == StanSprzetu::Wypozyczony) {
+        if (blad) *blad = sztuka->nazwa() + " jest wypożyczony – najpierw zwrot";
+        return nullptr;
+    }
+    return sztuka;
+}
+
+bool Wypozyczalnia::zmienSprzet(const QString& uid, std::unique_ptr<Sprzet> poprawiony, QString* blad)
+{
+    const Sprzet* obecny = sprzetDoPoprawy(uid, blad);
+    if (!obecny || !poprawiony || !sprawdzSprzet(*poprawiony, blad)) {
+        return false;
+    }
+    const QString staryUid = obecny->uid();
+    const QString nowyUid = poprawiony->uid();
+    const bool nowaNaklejka = nowyUid != staryUid;
+    if (const Sprzet* inny = znajdzSprzet(nowyUid); nowaNaklejka && inny) {
+        if (blad) *blad = "naklejka " + nowyUid + " jest już na innym sprzęcie: " + inny->nazwa();
+        return false;
+    }
+    poprawiony->ustawStan(obecny->stan());
+    poprawiony->ustawOddzial(obecny->oddzial());
+    poprawiony->ustawLokalizacje(obecny->lokalizacja());
+
+    // Stary numer musi zostać: wskazują na niego dawne wypożyczenia, tu i na serwerze
+    std::unique_ptr<Sprzet> stary;
+    if (nowaNaklejka) {
+        stary = KolejkaSync::sprzetZWiersza(KolejkaSync::wierszSprzetu(*obecny));
+        stary->oznaczStaraNaklejke();
+        stary = podmienSprzet(staryUid, std::move(stary));
+    }
+    std::unique_ptr<Sprzet> poprzedni = podmienSprzet(nowyUid, std::move(poprawiony));
+    if (!m_repozytorium.zapiszSprzet(m_sprzet, blad)) {
+        podmienSprzet(nowyUid, std::move(poprzedni));
+        if (nowaNaklejka) podmienSprzet(staryUid, std::move(stary));
+        return false;
+    }
+    if (nowaNaklejka) zglos("nowy_sprzet", nowyUid, {nowyUid});
+    zglos("zmiana_stanu", staryUid, {staryUid});
+    return true;
+}
 
 // ------------------------------------------------------------------ klient
 

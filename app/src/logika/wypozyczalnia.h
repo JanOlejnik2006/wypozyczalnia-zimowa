@@ -102,6 +102,10 @@ public:
     const Sprzet* znajdzSprzet(const QString& uid) const;      // nullptr = nieznany tag
     bool dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad = nullptr);   // UID unikalny i poprawny
     bool zmienStan(const QString& uid, StanSprzetu stan, QString* blad = nullptr);
+    // Poprawić można sztukę, która jest u nas; nullptr + blad, gdy nieznana, gdzie indziej albo wypożyczona
+    const Sprzet* sprzetDoPoprawy(const QString& uid, QString* blad = nullptr) const;
+    // Typ, nazwa i cechy z podanej sztuki. Inny UID = nowa naklejka zamiast zniszczonej (Sprzet::staraNaklejka)
+    bool zmienSprzet(const QString& uid, std::unique_ptr<Sprzet> poprawiony, QString* blad = nullptr);
 
     // --- Klienci ---
     const std::vector<Klient>& klienci() const;
@@ -197,6 +201,10 @@ private:
     // Zapisuje m_klienci, a gdy się nie uda, przywraca listę sprzed zmiany
     bool zapiszKlientow(std::vector<Klient> poprzedni, QString* blad);
     QMap<QString, QDate> terminyDanych() const;   // ID klienta → do kiedy trzymać dane; bez wypożyczeń nie ma go na liście
+    bool sprawdzSprzet(const Sprzet& sztuka, QString* blad) const;   // dane dadzą się zapisać i odczytać
+    // Wstawia sztukę w miejsce tej o podanym UID, nieznaną dopisuje, nullptr usuwa. Zwraca poprzednią,
+    // więc drugie wywołanie z nią cofa zmianę.
+    std::unique_ptr<Sprzet> podmienSprzet(const QString& uid, std::unique_ptr<Sprzet> sztuka);
     bool przeniesSprzet(const QString& uid, StanSprzetu stan, const QString& lokalizacja, QString* blad);
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);

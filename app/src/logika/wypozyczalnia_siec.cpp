@@ -9,7 +9,6 @@
 #include <QDateTime>
 #include <QJsonArray>
 #include <QJsonObject>
-#include <QMap>
 
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
@@ -51,30 +50,17 @@ bool Wypozyczalnia::zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool u
 
     WynikZwrotu wy = kosztZwrotuObcego(obce, u, uszkodzony);
 
-    // Sztuka zostaje w tym oddziale: nowa na liście albo znana (np. nasza, wypożyczona gdzie indziej)
-    Sprzet* sztuka = sprzetDoZmiany(u);
-    const bool nowa = !sztuka;
-    if (nowa) {
-        std::unique_ptr<Sprzet> kopia = Sprzet::utworz(zSerwera->typ(), u, zSerwera->nazwa());
-        if (!kopia || !kopia->ustawCechy(zSerwera->cechyTekst()) || !m_cennik.zawiera(kopia->typ())) {
-            if (blad) *blad = "nie można dodać sprzętu " + u;
-            return false;
-        }
-        kopia->ustawOddzial(zSerwera->oddzial());
-        m_sprzet.push_back(std::move(kopia));
-        sztuka = m_sprzet.back().get();
+    // Sztuka zostaje w tym oddziale. Nazwa i cechy z serwera, nawet gdy ją znamy – mógł je poprawić inny oddział.
+    std::unique_ptr<Sprzet> sztuka = KolejkaSync::sprzetZWiersza(KolejkaSync::wierszSprzetu(*zSerwera));
+    if (!sztuka || !m_cennik.zawiera(sztuka->typ())) {
+        if (blad) *blad = "nie można dodać sprzętu " + u;
+        return false;
     }
-    const StanSprzetu poprzedniStan = sztuka->stan();
-    const QString poprzedniaLokalizacja = sztuka->lokalizacja();
     sztuka->ustawStan(uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny);
     sztuka->ustawLokalizacje(m_oddzial);
+    std::unique_ptr<Sprzet> poprzednia = podmienSprzet(u, std::move(sztuka));
     if (!m_repozytorium.zapiszSprzet(m_sprzet, blad)) {
-        if (nowa) {
-            m_sprzet.pop_back();
-        } else {
-            sztuka->ustawStan(poprzedniStan);
-            sztuka->ustawLokalizacje(poprzedniaLokalizacja);
-        }
+        podmienSprzet(u, std::move(poprzednia));
         return false;
     }
 
@@ -85,7 +71,7 @@ bool Wypozyczalnia::zwrocObce(ObceWypozyczenie& obce, const QString& uid, bool u
     }
 
     QJsonObject dane;
-    dane["sprzet"] = QJsonArray{KolejkaSync::wierszSprzetu(*sztuka)};
+    dane["sprzet"] = QJsonArray{KolejkaSync::wierszSprzetu(*znajdzSprzet(u))};
     dane["wypozyczenie"] = obce.wierszWypozyczenia();
     dane["pozycje"] = QJsonArray{KolejkaSync::wierszPozycji(obce.wypozyczenie(), u, m_oddzial)};
     zglosDane("zwrot", u, dane);
@@ -99,8 +85,7 @@ bool Wypozyczalnia::zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray&
                                      QString* blad)
 {
     const std::vector<Wypozyczenie> poprzednieWypozyczenia = m_wypozyczenia;
-    const std::size_t poprzednioSztuk = m_sprzet.size();
-    QMap<QString, std::pair<StanSprzetu, QString>> poprzednie;   // UID → stan i lokalizacja przed zmianą
+    std::vector<std::pair<QString, std::unique_ptr<Sprzet>>> poprzednie;   // UID i sztuka sprzed zmiany (nullptr = nowa)
     QStringList zmiany;
     std::vector<QString> doZamkniecia;   // wypożyczenia, które serwer ma jeszcze za otwarte
 
@@ -125,28 +110,23 @@ bool Wypozyczalnia::zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray&
         }
     }
 
-    // 2. Sprzęt: nowy u nas albo zmieniony przez inny oddział
+    // 2. Sprzęt: nowy u nas albo zmieniony przez inny oddział (stan, miejsce, poprawiona nazwa i cechy)
     for (const QJsonValue& s : sprzet) {
         std::unique_ptr<Sprzet> zSerwera = KolejkaSync::sprzetZWiersza(s.toObject());
         if (!zSerwera || !m_cennik.zawiera(zSerwera->typ())) {
             continue;
         }
-        Sprzet* nasza = sprzetDoZmiany(zSerwera->uid());
-        if (!nasza) {
-            zmiany << zSerwera->nazwa() + " – nowy na liście (" + stanDoWyswietlenia(zSerwera->stan()) + ")";
-            m_sprzet.push_back(std::move(zSerwera));
-            continue;
-        }
+        const QString uid = zSerwera->uid();
+        const Sprzet* nasza = znajdzSprzet(uid);
         // Sprzęt, który jest u nas, zmieniamy tylko my; wypożyczony u nas – też
-        const bool uNas = nasza->lokalizacja() == m_oddzial && zSerwera->lokalizacja() == m_oddzial;
-        const bool bezZmian = nasza->lokalizacja() == zSerwera->lokalizacja() && nasza->stan() == zSerwera->stan();
-        if (uNas || bezZmian || wypozyczenieSprzetu(nasza->uid())) {
+        const bool uNas = nasza && nasza->lokalizacja() == m_oddzial && zSerwera->lokalizacja() == m_oddzial;
+        if (uNas || (nasza && KolejkaSync::wierszSprzetu(*nasza) == KolejkaSync::wierszSprzetu(*zSerwera))
+            || wypozyczenieSprzetu(uid)) {
             continue;
         }
-        poprzednie.insert(nasza->uid(), {nasza->stan(), nasza->lokalizacja()});
-        nasza->ustawStan(zSerwera->stan());
-        nasza->ustawLokalizacje(zSerwera->lokalizacja());
-        zmiany << nasza->nazwa() + " – " + nasza->lokalizacja() + ", " + stanDoWyswietlenia(nasza->stan());
+        const QString stan = stanDoWyswietlenia(zSerwera->stan());
+        zmiany << zSerwera->nazwa() + (nasza ? " – " + zSerwera->lokalizacja() + ", " + stan : " – nowy na liście (" + stan + ")");
+        poprzednie.emplace_back(uid, podmienSprzet(uid, std::move(zSerwera)));
     }
 
     if (zmiany.isEmpty()) {
@@ -154,11 +134,8 @@ bool Wypozyczalnia::zastosujZSerwera(const QJsonArray& sprzet, const QJsonArray&
     }
     if (!zapiszWszystko(blad)) {
         m_wypozyczenia = poprzednieWypozyczenia;
-        m_sprzet.resize(poprzednioSztuk);
-        for (auto p = poprzednie.cbegin(); p != poprzednie.cend(); ++p) {
-            Sprzet* sztuka = sprzetDoZmiany(p.key());
-            sztuka->ustawStan(p.value().first);
-            sztuka->ustawLokalizacje(p.value().second);
+        for (auto& [uid, sztuka] : poprzednie) {
+            podmienSprzet(uid, std::move(sztuka));
         }
         zapiszWszystko(nullptr);
         return false;

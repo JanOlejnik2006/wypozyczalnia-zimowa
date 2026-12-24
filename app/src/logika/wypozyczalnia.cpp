@@ -11,7 +11,6 @@
 #include <QRegularExpression>
 #include <QSet>
 
-#include "czytnik/czytnik.h"
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
 #include "logika/strategia_ceny.h"
@@ -168,26 +167,11 @@ bool Wypozyczalnia::dodajSprzet(std::unique_ptr<Sprzet> nowy, QString* blad)
         if (blad) *blad = "brak sprzętu do dodania";
         return false;
     }
-    if (!Czytnik::poprawnyUid(nowy->uid())) {
-        if (blad) *blad = "niepoprawny UID „" + nowy->uid() + "”";
-        return false;
-    }
     if (znajdzSprzet(nowy->uid())) {
         if (blad) *blad = "sprzęt z UID " + nowy->uid() + " już jest";
         return false;
     }
-    if (nowy->nazwa().trimmed().isEmpty()) {
-        if (blad) *blad = "brak nazwy sprzętu";
-        return false;
-    }
-    if (!m_cennik.zawiera(nowy->typ())) {
-        if (blad) *blad = "brak typu „" + nowy->typ() + "” w cenniku";
-        return false;
-    }
-    // Cechy muszą dać się odczytać z pliku – inaczej następne wczytanie by się nie udało
-    std::unique_ptr<Sprzet> proba = Sprzet::utworz(nowy->typ(), nowy->uid(), nowy->nazwa());
-    if (!proba || !proba->ustawCechy(nowy->cechyTekst())) {
-        if (blad) *blad = "niepoprawne cechy „" + nowy->cechyTekst() + "” dla typu " + nowy->typ();
+    if (!sprawdzSprzet(*nowy, blad)) {
         return false;
     }
     if (nowy->oddzial().isEmpty()) {

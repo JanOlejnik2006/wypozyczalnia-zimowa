@@ -240,6 +240,27 @@ private slots:
         QTRY_COMPARE(serwer.stan(), SerwerSupabase::Stan::Online);
         QVERIFY(zapytanie.contains("user-agent: wypozyczalnia\r\n"));
     }
+
+    void poprawionySprzetINowaNaklejka()
+    {
+        std::unique_ptr<Sprzet> poprawiony = Sprzet::utworz("narty", NARTY, "Narty allmountain 175");
+        QVERIFY(poprawiony->ustawCechy("dlugosc=175,din=9"));
+        QVERIFY(m_w->zmienSprzet(NARTY, std::move(poprawiony)));
+        QCOMPARE(m_kolejka->rozmiar(), 1);
+        QCOMPARE(ostatnia().typ, QString("zmiana_stanu"));   // typy operacji z listy dozwolonej przez serwer
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["cechy"]["dlugosc"].toInt(), 175);
+
+        std::unique_ptr<Sprzet> nowa = Sprzet::utworz("narty", "AABBCCDD", "Narty allmountain 175");
+        QVERIFY(nowa->ustawCechy("dlugosc=175,din=9"));
+        QVERIFY(m_w->zmienSprzet(NARTY, std::move(nowa)));
+        QCOMPARE(m_kolejka->rozmiar(), 3);
+        const KolejkaSync::Operacja& dodana = m_kolejka->operacje()[1];
+        QCOMPARE(dodana.typ, QString("nowy_sprzet"));
+        QCOMPARE(dodana.dane["sprzet"].toArray().at(0)["uid"].toString(), QString("AABBCCDD"));
+        QCOMPARE(dodana.dane["sprzet"].toArray().at(0)["stan"].toString(), QString("dostepny"));
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["uid"].toString(), NARTY);   // stary numer nie jest już dostępny
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().at(0)["stan"].toString(), QString("zgubiony"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestSync)

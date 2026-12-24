@@ -1,4 +1,4 @@
-// Ekran Sprzęt: tabela całego sprzętu oddziału, zmiana stanu (np. serwis), dodawanie nowej sztuki.
+// Ekran Sprzęt: tabela całego sprzętu oddziału, zmiana stanu (np. serwis), dodawanie i poprawianie sztuk.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
@@ -38,6 +38,7 @@ private:
     QString zaznaczonyUid() const;
     void zmienStan();
     void dodajSprzet(const QString& uid = QString());
+    void poprawSprzet();
 
     Wypozyczalnia& m_wypozyczalnia;
 
@@ -46,4 +47,5 @@ private:
     QTableWidget* m_tabela = nullptr;
     QLabel* m_podsumowanie = nullptr;
     QPushButton* m_zmienStan = nullptr;
+    QPushButton* m_popraw = nullptr;
 };

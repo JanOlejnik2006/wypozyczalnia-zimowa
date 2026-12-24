@@ -4,6 +4,7 @@
 
 #include <QtTest>
 
+#include <QDir>
 #include <QFile>
 #include <QJsonArray>
 #include <QTemporaryDir>
@@ -332,6 +333,51 @@ private slots:
         QString blad;
         QVERIFY(!m_zakopane->w->wczytaj(&blad));
         QVERIFY(blad.contains("nieznana opłata"));
+    }
+
+    // Nazwę i cechy poprawia oddział, w którym sztuka leży – pozostałe biorą je z serwera
+    void poprawkiZInnegoOddzialu()
+    {
+        QJsonObject narty = KolejkaSync::wierszSprzetu(*m_zakopane->w->znajdzSprzet(NARTY));
+        narty["lokalizacja"] = "SZCZYRK";
+        QVERIFY(m_zakopane->w->zastosujZSerwera({narty}, {}));
+        narty["nazwa"] = "Narty allmountain 175";
+        narty["cechy"] = QJsonObject{{"dlugosc", 175}, {"din", 9}};
+        QStringList opisy;
+        QVERIFY(m_zakopane->w->zastosujZSerwera({narty}, {}, &opisy));
+        QCOMPARE(opisy.size(), 1);
+        QCOMPARE(m_zakopane->w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 175"));
+        QCOMPARE(m_zakopane->w->znajdzSprzet(NARTY)->opisCech(), QString("175 cm, DIN 9"));
+        QVERIFY(!m_zakopane->w->sprzetDoPoprawy(NARTY));
+
+        // Nieudany zapis cofa wszystko: poprawkę znanej sztuki, nową sztukę i zwrot
+        QFile::remove(m_zakopane->folder.filePath("sprzet.txt"));
+        QVERIFY(QDir().mkpath(m_zakopane->folder.filePath("sprzet.txt")));   // folder zamiast pliku
+        QJsonObject nowe = narty;
+        nowe["uid"] = "F0000008";
+        nowe["lokalizacja"] = "ZAKOPANE";
+        narty["nazwa"] = "Inna nazwa";
+        QString blad;
+        QVERIFY(!m_zakopane->w->zastosujZSerwera({narty, nowe}, {}, nullptr, &blad));
+        QVERIFY(!blad.isEmpty());
+        QCOMPARE(m_zakopane->w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 175"));
+        QVERIFY(!m_zakopane->w->znajdzSprzet("F0000008"));
+        QCOMPARE(m_zakopane->w->sprzet().size(), std::size_t(11));
+    }
+
+    // Zwrot u nas sztuki, którą znamy pod dawną nazwą, nie cofa poprawki na serwerze
+    void zwrotZachowujePoprawionaNazwe()
+    {
+        QVERIFY(m_zakopane->w->wypozycz(ANNA, {NARTY}, 2));
+        QJsonObject wypozyczenie = zSerwera(m_zakopane->ostatnia());
+        QJsonObject znana = KolejkaSync::wierszSprzetu(*m_zakopane->w->znajdzSprzet(NARTY));
+        znana["nazwa"] = "Stara nazwa";
+        QVERIFY(m_szczyrk->w->zastosujZSerwera({znana}, {}));
+        auto obce = ObceWypozyczenie::zJson(wypozyczenie);
+        QVERIFY(m_szczyrk->w->zwrocObce(*obce, NARTY, false));
+        QCOMPARE(m_szczyrk->w->sprzet().size(), std::size_t(1));
+        QCOMPARE(m_szczyrk->w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 170"));
+        QCOMPARE(m_szczyrk->ostatnia().dane["sprzet"].toArray().at(0)["nazwa"].toString(), QString("Narty allmountain 170"));
     }
 };
 

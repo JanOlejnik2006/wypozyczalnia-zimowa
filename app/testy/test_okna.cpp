@@ -77,6 +77,22 @@ private slots:
         QCOMPARE(naEkran.size(), 2);
     }
 
+    // „Popraw dane…”: pola wypełnione, a zeskanowana nowa naklejka zastępuje zniszczoną
+    void nowaNaklejkaWOknie()
+    {
+        OknoSprzetu okno(*m_w, NARTY);
+        okno.show();
+        const QList<QLineEdit*> pola = okno.findChildren<QLineEdit*>();
+        QCOMPARE(pola.size(), 3);   // UID, nazwa, cechy
+        QCOMPARE(pola[1]->text(), QString("Narty allmountain 170"));
+        QCOMPARE(pola[2]->text(), QString("dlugosc=170,din=8"));
+        QVERIFY(okno.przyjmijSkan("AABBCCDD"));
+        QTest::keyClick(pola[1], Qt::Key_Return);
+        QCOMPARE(okno.result(), int(QDialog::Accepted));
+        QCOMPARE(m_w->znajdzSprzet("AABBCCDD")->nazwa(), QString("Narty allmountain 170"));
+        QVERIFY(m_w->znajdzSprzet(NARTY)->staraNaklejka());
+    }
+
     // Klient dzwoni albo wszystko zgubił – wypożyczenie z nazwiska, bez skanowania
     void zwrotBezSkanu()
     {

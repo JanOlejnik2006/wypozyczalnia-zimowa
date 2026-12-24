@@ -3,6 +3,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
+#include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
 
@@ -26,7 +27,8 @@ QString wzorCech(const QString& typ)
 OknoSprzetu::OknoSprzetu(Wypozyczalnia& wypozyczalnia, const QString& uid, QWidget* rodzic)
     : QDialog(rodzic), m_wypozyczalnia(wypozyczalnia)
 {
-    setWindowTitle("Nowy sprzęt");
+    const Sprzet* sztuka = wypozyczalnia.znajdzSprzet(uid);
+    setWindowTitle(sztuka ? "Dane sprzętu" : "Nowy sprzęt");
     m_uid = new QLineEdit(uid);
     m_uid->setPlaceholderText("zeskanuj naklejkę albo wpisz, np. 6CB3DC42");
     m_typ = new QComboBox;
@@ -36,10 +38,17 @@ OknoSprzetu::OknoSprzetu(Wypozyczalnia& wypozyczalnia, const QString& uid, QWidg
     const auto podpowiedz = [this] { m_cechy->setPlaceholderText("np. " + wzorCech(m_typ->currentText())); };
     podpowiedz();
     connect(m_typ, &QComboBox::currentIndexChanged, this, podpowiedz);
+    if (sztuka) {
+        m_poprawiany = sztuka->uid();
+        m_typ->setCurrentText(sztuka->typ());
+        m_nazwa->setText(sztuka->nazwa());
+        m_cechy->setText(sztuka->cechyTekst());
+    }
 
     auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
     auto* uklad = new QFormLayout(this);
     uklad->addRow("UID naklejki:", m_uid);
+    if (sztuka) uklad->addRow(new QLabel("Zniszczona naklejka? Przyklej nową i przyłóż ją teraz do czytnika."));
     uklad->addRow("Typ:", m_typ);
     uklad->addRow("Nazwa:", m_nazwa);
     uklad->addRow("Cechy:", m_cechy);
@@ -64,13 +73,14 @@ void OknoSprzetu::zapisz()
 {
     const QString typ = m_typ->currentText();
     // Fabryka tworzy właściwą klasę pochodną, a ta sama odczytuje swoje cechy
-    std::unique_ptr<Sprzet> nowy = Sprzet::utworz(typ, uid(), m_nazwa->text().trimmed());
+    std::unique_ptr<Sprzet> sztuka = Sprzet::utworz(typ, uid(), m_nazwa->text().trimmed());
     QString blad;
-    if (!nowy) {
+    if (!sztuka) {
         blad = "Wybierz typ sprzętu.";
-    } else if (!nowy->ustawCechy(m_cechy->text().trimmed())) {
+    } else if (!sztuka->ustawCechy(m_cechy->text().trimmed())) {
         blad = "Złe cechy. Wzór dla typu " + typ + ": " + wzorCech(typ);
-    } else if (m_wypozyczalnia.dodajSprzet(std::move(nowy), &blad)) {
+    } else if (m_poprawiany.isEmpty() ? m_wypozyczalnia.dodajSprzet(std::move(sztuka), &blad)
+                                      : m_wypozyczalnia.zmienSprzet(m_poprawiany, std::move(sztuka), &blad)) {
         accept();
         return;
     }
