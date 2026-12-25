@@ -272,7 +272,7 @@ private slots:
         QVERIFY(glowna.naglowki.contains("Content-Security-Policy: default-src 'self'"));
         QVERIFY(glowna.tresc.contains("id=\"mapa\""));
         for (const char* adres : {"/stany", "/stany/narty/170", "/cennik", "/rezerwacja", "/konto", "/konto/nowe-haslo", "/regulamin",
-                                  "/prywatnosc", "/cookies", "/reklamacje", "/dostepnosc", "/kontakt"}) {
+                                  "/prywatnosc", "/cookies", "/reklamacje", "/dostepnosc", "/kontakt", "/pytania", "/stany/komplet"}) {
             const Wynik strona = get(adres);
             QCOMPARE(strona.kod, 200);
             QVERIFY2(strona.tresc.contains("<h1") || strona.tresc.contains("id=\"widok\""), adres);

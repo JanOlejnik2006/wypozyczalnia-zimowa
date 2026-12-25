@@ -15,7 +15,10 @@
 
 #include "model/rezerwacja.h"
 
+class QCheckBox;
 class QComboBox;
+class QDateEdit;
+class QFrame;
 class QLabel;
 class QLineEdit;
 class QListWidget;
@@ -53,6 +56,7 @@ private:
 
     void szukajKlientow();
     void wybierzKlienta();
+    void wybierzEnterem();       // jedyny wynik od razu, przy kilku przejście na listę
     void dodajKlienta();
     void znajdzKonto();          // klient, który założył konto na stronie
     void pokazKlienta(const QString& id);
@@ -62,7 +66,9 @@ private:
     void odswiezRezerwacje(const QDate& zwrot);   // co już zeskanowano i czy sprzęt nie jest komuś odłożony
     void odswiezTaryfy();        // lista z cennika; wybrana zostaje, jeśli nadal jest
     void zmienTaryfe();          // dni albo godziny w polu okresu
-    QString taryfa() const;
+    QString taryfa() const;      // wybrana z listy, a przy „Najtańszej” ta, w której wychodzi najmniej
+    bool naGodziny() const;
+    bool sprowadzone() const;
     void zatwierdz();
 
     Wypozyczalnia& m_wypozyczalnia;
@@ -85,10 +91,16 @@ private:
     QComboBox* m_taryfa = nullptr;
     QLabel* m_opisOkresu = nullptr;   // „Liczba dni:” / „Liczba godzin:”
     QSpinBox* m_okres = nullptr;      // dni albo godziny
-    QLabel* m_termin = nullptr;
+    QDateEdit* m_zwrot = nullptr;     // dzień zwrotu – to samo co liczba dni, tylko z kalendarza
+    QLabel* m_termin = nullptr;       // godzina zwrotu w taryfie godzinowej
+    QCheckBox* m_sprowadzone = nullptr;   // dopłata za sprzęt z innego oddziału
     QLabel* m_cena = nullptr;
     QLabel* m_komplet = nullptr;
     QLabel* m_kaucja = nullptr;
     QLabel* m_razem = nullptr;
     QPushButton* m_wypozycz = nullptr;
+
+    QFrame* m_ostatnie = nullptr;     // potwierdzenie ostatniego wypożyczenia, bez okienka blokującego skan
+    QLabel* m_opisOstatniego = nullptr;
+    QString m_idOstatniego;
 };

@@ -61,11 +61,23 @@ void Wypozyczenie::Pozycja::ustawCene(double cena)
     m_cena = cena;
 }
 
-void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara, const QString& pracownik)
+void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara, const QString& pracownik,
+                                  const QString& uwagi)
 {
     m_dataZwrotu = data;
+    m_uwagi = uwagi;
     m_kara = kara;
     m_pracownikZwrotu = pracownik;
+}
+
+QString Wypozyczenie::Pozycja::uwagi() const
+{
+    return m_uwagi;
+}
+
+bool Wypozyczenie::Pozycja::wymieniona() const
+{
+    return zwrocona() && m_cena == 0.0 && m_uwagi.startsWith("wymiana");
 }
 
 QString Wypozyczenie::Pozycja::pracownikZwrotu() const

@@ -86,6 +86,29 @@ private slots:
         QVERIFY(op.dane["pozycje"].toArray().at(0)["data_zwrotu"].isNull());
     }
 
+    // Wymiana idzie jako zwrot starej sztuki i nowa pozycja – serwer nie potrzebuje niczego nowego
+    void wymianaSprzetu()
+    {
+        const QString WIEKSZE = "22EED56A";
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 3));
+        QVERIFY(m_w->wymien(BUTY, WIEKSZE, false));
+        QCOMPARE(m_kolejka->rozmiar(), 2);
+        QCOMPARE(ostatnia().typ, QString("zwrot"));
+        QCOMPARE(ostatnia().dane["sprzet"].toArray().size(), 2);
+
+        // Najpierw zwolnione buty, potem nowe: serwer nie pozwala wypożyczyć sztuki dwa razy naraz
+        QList<QJsonArray> pozycje;
+        for (const auto& zapytanie : SerwerSupabase::zapytania(ostatnia(), m_kolejka->oddzial())) {
+            if (zapytanie.tabela == "pozycje_wypozyczenia") pozycje << zapytanie.wiersze;
+        }
+        QCOMPARE(pozycje.size(), 2);
+        QCOMPARE(pozycje[0].size(), 1);
+        QCOMPARE(pozycje[0].at(0)["uid"].toString(), BUTY);
+        QVERIFY(pozycje[0].at(0)["data_zwrotu"].isString());
+        QCOMPARE(pozycje[1].size(), 2);
+        QVERIFY(!pozycje[1].at(1).toObject().contains("data_zwrotu"));
+    }
+
     void pracownikWLogu()
     {
         m_w->ustawPracownika("anna");

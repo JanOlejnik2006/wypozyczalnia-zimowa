@@ -1,16 +1,20 @@
 // Testy okien bez ekranu (Qt „offscreen”): skan, gdy otwarte jest okienko, zwrot bez skanu, opłata za uszkodzenie,
-// długa lista klientów.
+// długa lista klientów, wypożyczenie bez okienek, obniżka kary, wymiana, dokumenty PDF.
 
 #include <QtTest>
 
 #include <QCompleter>
+#include <QDateEdit>
+#include <QDoubleSpinBox>
 #include <QFile>
 #include <QInputDialog>
 #include <QJsonArray>
 #include <QJsonObject>
+#include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
 #include <QPushButton>
+#include <QSpinBox>
 #include <QTableWidget>
 #include <QTemporaryDir>
 #include <QTimer>
@@ -18,12 +22,16 @@
 #include "czytnik/czytnik_klawiatura.h"
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium_plikowe.h"
+#include "dokumenty/dokument.h"
 #include "gui/ekran_klienci.h"
 #include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/okno_glowne.h"
+#include "gui/kwota.h"
+#include "gui/okno_obnizki.h"
 #include "gui/okno_sprzetu.h"
+#include "gui/okno_wymiany.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -53,6 +61,26 @@ private:
             pytanie->setDoubleValue(kwota);
             zatwierdz ? pytanie->accept() : pytanie->reject();
         });
+    }
+
+    static void kliknij(QWidget& ekran, const QString& poczatek)
+    {
+        for (QPushButton* przycisk : ekran.findChildren<QPushButton*>()) {
+            if (przycisk->text().startsWith(poczatek)) {
+                QVERIFY2(przycisk->isEnabled(), qPrintable(poczatek));
+                przycisk->click();
+                return;
+            }
+        }
+        QFAIL(qPrintable("brak przycisku " + poczatek));
+    }
+
+    static bool widac(const QWidget& ekran, const QString& tekst)
+    {
+        for (const QLabel* napis : ekran.findChildren<QLabel*>()) {
+            if (napis->isVisible() && napis->text().contains(tekst)) return true;
+        }
+        return false;
     }
 
 private slots:
@@ -169,7 +197,7 @@ private slots:
 
         odpowiedz(120.0, true);   // w cenniku 150
         tabela->item(1, KOL_USZKODZONY)->setCheckState(Qt::Checked);
-        QTRY_COMPARE(tabela->item(1, KOL_USZKODZONY)->text(), QString("120.00 zł"));
+        QTRY_COMPARE(tabela->item(1, KOL_USZKODZONY)->text(), QString("120,00") + QChar(QChar::Nbsp) + "zł");
         QCOMPARE(tabela->item(1, KOL_ZWROT)->checkState(), Qt::Checked);
 
         for (QPushButton* przycisk : ekran.findChildren<QPushButton*>()) {
@@ -180,6 +208,109 @@ private slots:
         QCOMPARE(w->pozycja(NARTY)->kara(), 0.0);
         QCOMPARE(w->pozycja(BUTY)->kara(), 120.0);
         QCOMPARE(m_w->znajdzSprzet(BUTY)->stan(), StanSprzetu::Uszkodzony);
+    }
+
+    // Całe wypożyczenie bez myszy przy kliencie i bez okienek, które blokowałyby następny skan
+    void wypozyczenieBezOkienek()
+    {
+        EkranWypozyczenie ekran(*m_w);
+        ekran.show();
+        auto* szukaj = ekran.findChild<QLineEdit*>();
+        QTest::keyClicks(szukaj, "nowak");
+        QTest::keyClick(szukaj, Qt::Key_Return);
+        QVERIFY(widac(ekran, "Nowak"));
+        ekran.obsluzTag(NARTY);
+
+        // Liczba dni i kalendarz to jedno ustawienie; tydzień wychodzi taniej w taryfie tygodniowej
+        auto* dni = ekran.findChild<QSpinBox*>();
+        auto* zwrot = ekran.findChild<QDateEdit*>();
+        zwrot->setDate(m_zegar->dzis().addDays(7));
+        QCOMPARE(dni->value(), 7);
+        dni->setValue(8);
+        QCOMPARE(zwrot->date(), m_zegar->dzis().addDays(8));
+        dni->setValue(7);
+        QVERIFY(widac(ekran, "stawka tygodniowa"));
+
+        kliknij(ekran, "Wypożycz");
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(m_w->wypozyczenia().size(), std::size_t(1));
+        QCOMPARE(m_w->wypozyczenia().front().sumaCen(), 300.0);
+        QVERIFY(widac(ekran, zl(600.0)));       // potwierdzenie zostaje na ekranie
+        ekran.obsluzTag(BUTY);
+        QCOMPARE(ekran.findChild<QTableWidget*>()->rowCount(), 1);
+    }
+
+    void obnizkaIPodzial()
+    {
+        const QMap<QString, double> czesci = OknoObnizki::podziel({{"A", 80.0}, {"B", 40.0}, {"C", 20.0}}, 100.0);
+        QCOMPARE(czesci["A"] + czesci["B"] + czesci["C"], 100.0);
+        QCOMPARE(czesci["A"], 57.14);
+        QCOMPARE(OknoObnizki::podziel({{"A", 80.0}}, 0.0)["A"], 0.0);
+
+        QString id;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY, BUTY}, 1, &id));
+        m_zegar->przesun(2);
+        EkranZwrot ekran(*m_w);
+        ekran.show();
+        ekran.obsluzTag(NARTY);
+        ekran.obsluzTag(BUTY);
+        QVERIFY(widac(ekran, zl(450.0 - 120.0)));   // zapowiedź: 80 + 40 zł kary z kaucji 450 zł
+
+        QTimer::singleShot(200, this, [] {
+            auto* okno = qobject_cast<OknoObnizki*>(QApplication::activeModalWidget());
+            QVERIFY(okno);
+            okno->findChild<QDoubleSpinBox*>()->setValue(60.0);
+            QPushButton* zatwierdz = okno->findChildren<QPushButton*>().first();
+            QVERIFY(!zatwierdz->isEnabled());       // najpierw powód
+            for (QLineEdit* pole : okno->findChildren<QLineEdit*>()) {
+                if (pole->parent() == okno) pole->setText("lawina");
+            }
+            QVERIFY(zatwierdz->isEnabled());
+            okno->accept();
+        });
+        kliknij(ekran, "Obniż karę");
+        QVERIFY(widac(ekran, zl(390.0)));
+        kliknij(ekran, "Zwróć zaznaczone");
+        const Wypozyczenie* w = m_w->znajdzWypozyczenie(id);
+        QCOMPARE(w->sumaKar(), 60.0);
+        QCOMPARE(w->pozycja(BUTY)->uwagi(), QString("lawina"));
+    }
+
+    // Nową parę można zeskanować w okienku; przyjmuje tylko wolne sztuki tego samego rodzaju
+    void wymianaWOknie()
+    {
+        QVERIFY(m_w->wypozycz("K000001", {BUTY}, 1));
+        OknoWymiany okno(*m_w, BUTY);
+        okno.show();
+        QCOMPARE(okno.findChild<QListWidget*>()->count(), 2);
+        QVERIFY(okno.uidNowej().isEmpty());
+        QVERIFY(!okno.przyjmijSkan(NARTY));
+        QVERIFY(okno.przyjmijSkan("22EED56A"));
+        QCOMPARE(okno.uidNowej(), QString("22EED56A"));
+    }
+
+    void dokumentyPdf()
+    {
+        QString id;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY, BUTY}, 2, &id));
+        const Konfiguracja firma;
+        const auto umowa = Dokument::utworz(*m_w, *m_w->znajdzWypozyczenie(id), firma);
+        QVERIFY(umowa->tytul().startsWith("Umowa"));
+        QVERIFY(umowa->html().contains("Nowak"));
+        QVERIFY(umowa->html().contains(zl(180.0 + 450.0)));
+        const QString plik = m_folder->filePath("umowa.pdf");
+        QString blad;
+        QVERIFY2(umowa->zapiszPdf(plik, &blad), qPrintable(blad));
+        QFile pdf(plik);
+        QVERIFY(pdf.open(QIODevice::ReadOnly));
+        QVERIFY(pdf.read(5) == "%PDF-");
+        QVERIFY(!umowa->zapiszPdf(m_folder->filePath("brak/umowa.pdf"), &blad));
+
+        QVERIFY(m_w->zwroc(NARTY, false));
+        QVERIFY(m_w->zwroc(BUTY, true, nullptr, nullptr, 100.0));
+        const auto rozliczenie = Dokument::utworz(*m_w, *m_w->znajdzWypozyczenie(id), firma);
+        QVERIFY(rozliczenie->tytul().startsWith("Rozliczenie"));
+        QVERIFY(rozliczenie->html().contains("Do zwrotu klientowi: " + zl(350.0)));
     }
 
     // Przy wielu klientach lista pokazuje początek, ale nowy klient jest na niej od razu widoczny
@@ -201,6 +332,9 @@ private slots:
         EkranWypozyczenie wypozyczenie(*m_w);
         wypozyczenie.show();
         auto* wyniki = wypozyczenie.findChild<QListWidget*>();
+        QCOMPARE(wyniki->count(), 1);     // bez szukania same wskazówki, żadnych nazwisk
+        QVERIFY(!(wyniki->item(0)->flags() & Qt::ItemIsSelectable));
+        wypozyczenie.findChild<QLineEdit*>()->setText("testowy");
         QCOMPARE(wyniki->count(), 101);   // ostatni wiersz: ilu jeszcze
         QVERIFY(!(wyniki->item(100)->flags() & Qt::ItemIsSelectable));
         QTimer::singleShot(200, this, [] {

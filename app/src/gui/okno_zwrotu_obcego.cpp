@@ -8,6 +8,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "gui/kwota.h"
 #include "gui/oplata_uszkodzenia.h"
 #include "logika/obce_wypozyczenie.h"
 #include "logika/strategia_ceny.h"
@@ -20,11 +21,6 @@ const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_OK = "#1a7f37";
 
 enum Kolumna { KolZwrot, KolUid, KolNazwa, KolUszkodzony, KolKary, KolDoplata, LiczbaKolumn };
-
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + " zł";
-}
 
 QTableWidgetItem* poleWyboru(bool zaznaczone)
 {
