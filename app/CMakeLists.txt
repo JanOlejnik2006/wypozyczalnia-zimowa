@@ -35,6 +35,13 @@ list(FILTER ZRODLA EXCLUDE REGEX "/src/main\\.cpp$")
 add_library(rdzen STATIC ${ZRODLA})
 target_include_directories(rdzen PUBLIC src)
 target_link_libraries(rdzen PUBLIC ${QT_BIBLIOTEKI})
+# Sejf systemu na klucz do danych (src/dane/sejf_kluczy.cpp); macOS nie potrzebuje niczego więcej
+if(WIN32)
+    target_link_libraries(rdzen PUBLIC crypt32)
+elseif(NOT APPLE)
+    find_package(Qt6 REQUIRED COMPONENTS DBus)
+    target_link_libraries(rdzen PUBLIC Qt6::DBus)
+endif()
 
 add_executable(wypozyczalnia src/main.cpp)
 target_link_libraries(wypozyczalnia PRIVATE rdzen)
@@ -60,7 +67,7 @@ target_link_libraries(podglad_czytnika PRIVATE ${QT_BIBLIOTEKI})
 # testy/dane/ – stałe, małe dane testów; dane_przykladowe/ można zmieniać bez psucia testów.
 # ---------------------------------------------------------------------------
 enable_testing()
-set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync test_oddzialy test_rezerwacje test_zaplecze test_okna test_symulacja)
+set(TESTY test_ceny test_pliki test_wypozyczalnia test_sync test_oddzialy test_rezerwacje test_szyfrowanie test_zaplecze test_okna test_symulacja)
 foreach(test ${TESTY})
     add_executable(${test} testy/${test}.cpp)
     target_link_libraries(${test} PRIVATE rdzen Qt6::Test)

@@ -127,6 +127,7 @@ void OknoGlowne::zbudujMenu()
     QMenu* ustawienia = menuBar()->addMenu("&Ustawienia");
     ustawienia->addAction("&Cennik i godziny otwarcia…", this, &OknoGlowne::zmianaCennika);
     ustawienia->addAction("&Pracownicy…", this, &OknoGlowne::listaPracownikow);
+    ustawienia->addAction("Kod &zapasowy do danych…", this, &OknoGlowne::kodZapasowy);
     zbudujMenuWygladu(ustawienia);
     ustawienia->addSeparator();
     m_akcjaDebug = ustawienia->addAction("Tryb debugowania…", this, &OknoGlowne::przelaczTrybDebug);

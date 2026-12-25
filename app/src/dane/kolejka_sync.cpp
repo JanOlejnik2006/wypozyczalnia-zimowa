@@ -48,7 +48,16 @@ bool KolejkaSync::wczytaj(QString* blad)
                 op.typ = pola[1];
                 op.uid = pola[2];
                 op.czas = QDateTime::fromString(pola[3], Qt::ISODate);
-                op.dane = QJsonDocument::fromJson(pola.mid(4).join(';').toUtf8(), &bladJson).object();
+                QString dane = pola.mid(4).join(';');
+                if (Szyfr::zaszyfrowane(dane)) {
+                    const std::optional<QString> tekst = m_szyfr ? m_szyfr->odszyfruj(dane) : std::nullopt;
+                    if (!tekst) {
+                        if (blad) *blad = QString("%1, linia %2: nie można odszyfrować").arg(QFileInfo(m_plik).fileName()).arg(numerLinii);
+                        return false;
+                    }
+                    dane = *tekst;
+                }
+                op.dane = QJsonDocument::fromJson(dane.toUtf8(), &bladJson).object();
             }
             if (pola.size() < 5 || op.id.isEmpty() || !op.czas.isValid() || bladJson.error != QJsonParseError::NoError) {
                 if (blad) *blad = QString("%1, linia %2: uszkodzona operacja").arg(QFileInfo(m_plik).fileName()).arg(numerLinii);
@@ -121,8 +130,9 @@ bool KolejkaSync::zapisz(QString* blad) const
     QTextStream strumien(&wyjscie);
     strumien << "# Operacje czekające na wysłanie na serwer: id;typ;uid;czas;dane\n";
     for (const Operacja& op : m_operacje) {
+        const QString dane = QString::fromUtf8(QJsonDocument(op.dane).toJson(QJsonDocument::Compact));
         strumien << op.id << ';' << op.typ << ';' << op.uid << ';' << op.czas.toString(Qt::ISODate) << ';'
-                 << QString::fromUtf8(QJsonDocument(op.dane).toJson(QJsonDocument::Compact)) << '\n';
+                 << (m_szyfr ? m_szyfr->zaszyfruj(dane) : dane) << '\n';
     }
     strumien.flush();
     if (!wyjscie.commit()) {
