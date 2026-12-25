@@ -5,8 +5,8 @@
 //
 // Plik pracownicy.txt: login;imie;nazwisko;skrot_pin;rola
 //   skrot_pin – SHA-256 z tekstu "login:PIN" (w pliku nie ma samego PIN-u); pusty = nowa osoba, ustawi PIN przy pierwszym logowaniu
-//   rola      – puste = pracownik; kierownik zmienia cennik i zwykłych pracowników;
-//               administrator może wszystko, tylko on zmienia konta kierowników i administratorów
+//   rola      – puste = pracownik; kierownik zmienia cennik, pracowników i ich role;
+//               administrator może wszystko, tylko on zmienia konta administratorów i przywraca kopie
 
 #pragma once
 

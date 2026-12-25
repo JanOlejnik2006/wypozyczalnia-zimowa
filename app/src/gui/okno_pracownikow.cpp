@@ -12,6 +12,7 @@
 #include <QPushButton>
 #include <QVBoxLayout>
 
+#include "gui/okno_pinu.h"
 #include "gui/tabela.h"
 #include "logika/zaplecze.h"
 
@@ -26,7 +27,7 @@ OknoPracownikow::OknoPracownikow(Zaplecze& zaplecze, QWidget* rodzic)
     auto* zmien = przyciski->addButton("Zmień…", QDialogButtonBox::ActionRole);
     auto* usun = przyciski->addButton("Usuń…", QDialogButtonBox::ActionRole);
     przyciski->addButton("Zamknij", QDialogButtonBox::RejectRole);
-    auto* opis = new QLabel("Kierownik zmienia cennik i zwykłych pracowników. Administrator może wszystko: nadaje też role i przywraca kopie danych. PIN każdy ustawia sobie sam przy pierwszym logowaniu.");
+    auto* opis = new QLabel("Kierownik zmienia cennik, pracowników i ich role. Administrator może wszystko, także zmieniać administratorów i przywracać kopie danych. PIN każdy ustawia sobie sam przy pierwszym logowaniu.");
     opis->setWordWrap(true);
     auto* uklad = new QVBoxLayout(this);
     uklad->addWidget(m_tabela, 1);
@@ -61,16 +62,9 @@ std::optional<Pracownik> OknoPracownikow::formularz(const Pracownik* zmieniany)
     wyczysc->setEnabled(zmieniany && zmieniany->maPin());
     auto* rola = new QComboBox;
     for (const Pracownik::Rola r : {Pracownik::Rola::Pracownik, Pracownik::Rola::Kierownik, Pracownik::Rola::Administrator}) {
-        rola->addItem(Pracownik::nazwaRoli(r), int(r));
+        if (r != Pracownik::Rola::Administrator || m_zaplecze.pelneUprawnienia()) rola->addItem(Pracownik::nazwaRoli(r), int(r));
     }
     rola->setCurrentIndex(zmieniany ? rola->findData(int(zmieniany->rola())) : 0);
-    rola->setEnabled(m_zaplecze.pelneUprawnienia());
-    rola->setToolTip(rola->isEnabled() ? QString() : QString("Role nadaje administrator"));
-    // Na konto bez PIN-u wchodzi się bez hasła, więc nie może mieć pełnych uprawnień
-    if (!zmieniany || !zmieniany->maPin()) {
-        rola->setEnabled(false);
-        rola->setItemText(0, "pracownik (inna rola po ustawieniu PIN-u)");
-    }
     auto* przyciski = new QDialogButtonBox;
     przyciski->addButton("Zapisz", QDialogButtonBox::AcceptRole);
     przyciski->addButton("Anuluj", QDialogButtonBox::RejectRole);
@@ -105,7 +99,7 @@ void OknoPracownikow::dodaj()
     if (!nowy) return;
     std::vector<Pracownik> nowi = m_zaplecze.pracownicy();
     nowi.push_back(*nowy);
-    zapisz(nowi);
+    zapiszZRola(nowi, nowi.size() - 1);
 }
 
 void OknoPracownikow::zmien()
@@ -113,10 +107,14 @@ void OknoPracownikow::zmien()
     const int wiersz = m_tabela->currentRow();
     if (wiersz < 0) return;
     std::vector<Pracownik> nowi = m_zaplecze.pracownicy();
+    if (nowi.at(std::size_t(wiersz)).administrator() && !m_zaplecze.pelneUprawnienia()) {
+        QMessageBox::information(this, windowTitle(), "Konto administratora może zmienić tylko administrator.");
+        return;
+    }
     const std::optional<Pracownik> zmieniony = formularz(&nowi.at(std::size_t(wiersz)));
     if (!zmieniony) return;
     nowi[std::size_t(wiersz)] = *zmieniony;
-    zapisz(nowi);
+    zapiszZRola(nowi, std::size_t(wiersz));
 }
 
 void OknoPracownikow::usun()
@@ -130,6 +128,26 @@ void OknoPracownikow::usun()
     }
     nowi.erase(nowi.begin() + wiersz);
     zapisz(nowi);
+}
+
+void OknoPracownikow::zapiszZRola(std::vector<Pracownik> nowi, std::size_t ktory)
+{
+    const Pracownik osoba = nowi.at(ktory);
+    if (!osoba.kierownik() || osoba.maPin()) {
+        zapisz(nowi);
+        return;
+    }
+    // Na konto bez PIN-u wchodzi się bez hasła, więc rola dopiero po ustawieniu PIN-u przez tę osobę
+    nowi[ktory] = Pracownik(osoba.login(), osoba.imie(), osoba.nazwisko(), QString());
+    if (!zapisz(nowi)) return;
+    if (OknoPinu(m_zaplecze, nowi[ktory], {}, this).exec() == QDialog::Accepted) {
+        nowi = m_zaplecze.pracownicy();
+        nowi[ktory] = Pracownik(osoba.login(), osoba.imie(), osoba.nazwisko(), nowi.at(ktory).skrotPin(), osoba.rola());
+        zapisz(nowi);
+    } else {
+        QMessageBox::information(this, windowTitle(), osoba.pelneNazwisko() + " zostaje na razie zwykłym pracownikiem. Rolę „"
+                                                          + Pracownik::nazwaRoli(osoba.rola()) + "” dostanie po ustawieniu PIN-u.");
+    }
 }
 
 bool OknoPracownikow::zapisz(const std::vector<Pracownik>& nowi)

@@ -10,9 +10,13 @@
 
 #include "model/pracownik.h"
 
+class QCheckBox;
 class QLabel;
 class QLineEdit;
 class Zaplecze;
+
+// „Pokaż PIN” – podgląd nowego PIN-u w obu polach naraz
+QCheckBox* podgladPinu(QLineEdit* pin, QLineEdit* powtorz);
 
 class OknoPinu : public QDialog {
     Q_OBJECT

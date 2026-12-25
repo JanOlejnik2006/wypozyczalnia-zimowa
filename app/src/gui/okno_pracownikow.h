@@ -1,4 +1,5 @@
-// Lista pracowników: dodanie osoby, zmiana danych i roli, wyczyszczenie PIN-u, usunięcie. Dla kierownika; role nadaje administrator.
+// Lista pracowników: dodanie osoby, zmiana danych i roli, wyczyszczenie PIN-u, usunięcie. Tylko dla kierownika.
+// Kto dostaje wyższą rolę, a nie ma jeszcze PIN-u, ustawia go od razu na miejscu.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -26,6 +27,7 @@ private:
     void zmien();
     void usun();
     bool zapisz(const std::vector<Pracownik>& nowi);
+    void zapiszZRola(std::vector<Pracownik> nowi, std::size_t ktory);
 
     Zaplecze& m_zaplecze;
     QTableWidget* m_tabela = nullptr;

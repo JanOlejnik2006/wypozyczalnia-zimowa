@@ -3,6 +3,7 @@
 
 #include <QtTest>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -10,6 +11,7 @@
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QTableWidget>
 #include <QTcpServer>
@@ -399,7 +401,7 @@ private slots:
         QVERIFY(zaplecze().pracownicy()[0].pinPoprawny("5802"));
     }
 
-    // Gdy jest administrator, kierownik zarządza tylko zwykłymi pracownikami
+    // Kierownik zmienia pracowników i role, ale nie konta administratorów
     void administrator()
     {
         using Rola = Pracownik::Rola;
@@ -418,14 +420,16 @@ private slots:
         wczytajOdNowa();
         QVERIFY(zaplecze().pracownicy()[2].administrator());
 
-        // Potem kierownik dodaje i usuwa zwykłych, ale nie rusza ról ani kont z uprawnieniami
+        // Potem kierownik dodaje, usuwa i zmienia role, ale nie rusza administratorów
         QVERIFY(zaplecze().kierownik() && !zaplecze().pelneUprawnienia());
         QVERIFY(zaplecze().zmienPracownikow({dotad[0], dotad[1], szef, ola}));
         QVERIFY(zaplecze().zmienPracownikow({dotad[0], dotad[1], szef}));
         QString blad;
         QVERIFY(!zaplecze().zmienPracownikow({z(dotad[0], Rola::Administrator), dotad[1], szef}, &blad));
         QVERIFY(blad.contains("tylko administrator"));
-        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], z(dotad[1], Rola::Kierownik), szef}));
+        QVERIFY(zaplecze().zmienPracownikow({dotad[0], z(dotad[1], Rola::Kierownik), szef}));
+        QVERIFY(zaplecze().zmienPracownikow({dotad[0], dotad[1], szef}));
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], z(dotad[1], Rola::Administrator), szef}));
         QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1]}));
         QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1], z(szef, Rola::Pracownik)}));
         QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1], Pracownik("szef", "", "Administrator", Pracownik::skrot("szef", "9071"), Rola::Administrator)}));
@@ -451,7 +455,7 @@ private slots:
             auto* formularz = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(formularz);
             const QList<QLineEdit*> pola = formularz->findChildren<QLineEdit*>();
-            sprawdzone = pola.size() == 3 && !formularz->findChild<QComboBox*>()->isEnabled();
+            sprawdzone = pola.size() == 3;
             for (int i = 0; i < pola.size(); ++i) pola[i]->setText(QStringList{"Ola", "Śnieżna", "ola"}.value(i));
             przycisk(*formularz, "Zapisz")->click();
             if (formularz->isVisible()) formularz->reject();
@@ -461,6 +465,57 @@ private slots:
         wczytajOdNowa();
         QCOMPARE(zaplecze().pracownicy().size(), std::size_t(3));
         QVERIFY(!zaplecze().pracownicy()[2].maPin() && !zaplecze().pracownicy()[2].kierownik());
+    }
+
+    // Administrator za jednym razem: rola w formularzu, potem ta osoba od razu ustawia PIN
+    void dodawanieAdministratora()
+    {
+        for (const bool ustawi : {false, true}) {
+            OknoPracownikow okno(zaplecze());
+            okno.show();
+            int krok = 0;
+            QTimer klikacz;
+            connect(&klikacz, &QTimer::timeout, &okno, [&] {
+                QWidget* okienko = QApplication::activeModalWidget();
+                if (!okienko) return;
+                if (auto* pytanie = qobject_cast<QMessageBox*>(okienko)) {
+                    pytanie->accept();
+                } else if (auto* pin = qobject_cast<OknoPinu*>(okienko)) {
+                    QVERIFY(!zaplecze().pracownicy().back().kierownik());   // bez PIN-u nie ma jeszcze roli
+                    ++krok;
+                    if (!ustawi) {
+                        pin->reject();
+                        return;
+                    }
+                    const QList<QLineEdit*> pola = pin->findChildren<QLineEdit*>();
+                    for (int i : {1, 2}) pola[i]->setText("5802");
+                    przycisk(*pin, "Zapisz")->click();
+                } else {
+                    ++krok;
+                    const QList<QLineEdit*> pola = okienko->findChildren<QLineEdit*>();
+                    for (int i = 0; i < pola.size(); ++i) pola[i]->setText(QStringList{"", "Administrator", "admin"}.value(i));
+                    auto* rola = okienko->findChild<QComboBox*>();
+                    rola->setCurrentIndex(rola->findText("administrator"));
+                    przycisk(*okienko, "Zapisz")->click();
+                }
+            });
+            klikacz.start(5);
+            if (ustawi) {   // drugie podejście: konto już jest, tylko bez PIN-u
+                okno.findChild<QTableWidget*>()->setCurrentCell(2, 0);
+                przycisk(okno, "Zmień")->click();
+            } else {
+                przycisk(okno, "Dodaj")->click();
+            }
+            klikacz.stop();
+            QCOMPARE(krok, 2);
+            wczytajOdNowa();
+            QCOMPARE(zaplecze().pracownicy().size(), std::size_t(3));
+            QCOMPARE(zaplecze().pracownicy()[2].administrator(), ustawi);
+            QCOMPARE(zaplecze().pracownicy()[2].pinPoprawny("5802"), ustawi);
+        }
+        QVERIFY(!zaplecze().pelneUprawnienia());   // anna jest dalej tylko kierownikiem
+        m_w->ustawPracownika("admin");
+        QVERIFY(zaplecze().pelneUprawnienia());
     }
 
     void pierwszeLogowanie()
@@ -508,6 +563,14 @@ private slots:
         QVERIFY(!zaplecze().ustawPin("ola", "", "9071"));
         OknoPinu zmiana(zaplecze(), zaplecze().pracownicy()[2], {});
         zmiana.open();
+        // Podgląd odsłania nowy PIN, a obecnego nie
+        const QList<QLineEdit*> pola = zmiana.findChildren<QLineEdit*>();
+        auto* pokaz = zmiana.findChild<QCheckBox*>();
+        for (const bool widac : {true, false}) {
+            pokaz->setChecked(widac);
+            QCOMPARE(pola[0]->echoMode(), QLineEdit::Password);
+            for (int i : {1, 2}) QCOMPARE(pola[i]->echoMode(), widac ? QLineEdit::Normal : QLineEdit::Password);
+        }
         QVERIFY(!wpisz(zmiana, {"0001", "9071", "9071"}));
         QVERIFY(wpisz(zmiana, {"5802", "9071", "9071"}));
         QVERIFY(zaplecze().pracownicy()[2].pinPoprawny("9071"));
