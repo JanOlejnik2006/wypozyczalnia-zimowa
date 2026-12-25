@@ -1,4 +1,4 @@
-// Lista pracowników: dodanie osoby, zmiana danych, PIN-u i roli, usunięcie. Tylko dla kierownika.
+// Lista pracowników: dodanie osoby, zmiana danych i roli, wyczyszczenie PIN-u, usunięcie. Dla kierownika; role nadaje administrator.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.

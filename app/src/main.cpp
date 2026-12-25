@@ -34,7 +34,9 @@
 #include "gui/klucz_danych.h"
 #include "gui/okno_cennika.h"
 #include "gui/okno_glowne.h"
+#include "gui/okno_kierownika.h"
 #include "gui/okno_logowania.h"
+#include "gui/okno_pinu.h"
 #include "gui/okno_pracownikow.h"
 #include "gui/polskie_przyciski.h"
 #include "gui/wyglad.h"
@@ -112,6 +114,12 @@ int main(int argc, char* argv[])
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     const Zaplecze& zaplecze = wypozyczalnia.zaplecze();
     QString nazwaPracownika;
+    // Nowa osoba ustawia PIN przy pierwszym logowaniu, a kierownik nie może zostać przy łatwym, np. przykładowym
+    const auto maWlasnyPin = [&wypozyczalnia](const OknoLogowania& logowanie, QWidget* rodzic) {
+        const Pracownik& p = logowanie.pracownik();
+        if (p.maPin() && !(p.kierownik() && p.maLatwyPin())) return true;
+        return OknoPinu(wypozyczalnia.zaplecze(), p, logowanie.pin(), rodzic).exec() == QDialog::Accepted;
+    };
     if (!zrzut) {
         QString bladPracownikow;
         std::vector<Pracownik> pracownicy;
@@ -121,10 +129,13 @@ int main(int argc, char* argv[])
         }
         // Zamknięcie okna logowania (jedynego w tej chwili) nie może zakończyć aplikacji
         aplikacja.setQuitOnLastWindowClosed(false);
-        OknoLogowania logowanie(pracownicy);
-        if (logowanie.exec() != QDialog::Accepted) {
+        if (!zaplecze.jestKierownik() && OknoKierownika(wypozyczalnia.zaplecze()).exec() != QDialog::Accepted) {
             return 0;
         }
+        OknoLogowania logowanie(zaplecze.pracownicy());
+        do {   // rezygnacja z ustawiania PIN-u wraca do logowania
+            if (logowanie.exec() != QDialog::Accepted) return 0;
+        } while (!maWlasnyPin(logowanie, nullptr));
         aplikacja.setQuitOnLastWindowClosed(true);
         wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
         nazwaPracownika = logowanie.pracownik().pelneNazwisko();
@@ -134,9 +145,9 @@ int main(int argc, char* argv[])
     if (!nazwaPracownika.isEmpty()) {
         okno.ustawPracownika(nazwaPracownika);
     }
-    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze](OknoLogowania::Rodzaj rodzaj) {
+    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze, maWlasnyPin](OknoLogowania::Rodzaj rodzaj) {
         OknoLogowania logowanie(zaplecze.pracownicy(), wypozyczalnia.pracownik(), &okno, rodzaj);
-        if (logowanie.exec() != QDialog::Accepted) return false;   // zostaje poprzedni pracownik
+        if (logowanie.exec() != QDialog::Accepted || !maWlasnyPin(logowanie, &okno)) return false;   // zostaje poprzedni pracownik
         wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
         okno.ustawPracownika(logowanie.pracownik().pelneNazwisko());
         okno.pokazKomunikat("Zalogowano: " + logowanie.pracownik().pelneNazwisko());
@@ -144,6 +155,14 @@ int main(int argc, char* argv[])
     };
     QObject::connect(&okno, &OknoGlowne::zmianaPracownika, &okno, [zaloguj, &zaplecze] {
         if (!zaplecze.pracownicy().empty()) zaloguj(OknoLogowania::Rodzaj::Logowanie);
+    });
+
+    QObject::connect(&okno, &OknoGlowne::zmianaPinu, &okno, [&okno, &wypozyczalnia, &zaplecze] {
+        for (const Pracownik& p : zaplecze.pracownicy()) {
+            if (p.login() != wypozyczalnia.pracownik()) continue;
+            if (OknoPinu(wypozyczalnia.zaplecze(), p, {}, &okno).exec() == QDialog::Accepted) okno.pokazKomunikat("Zmieniono PIN");
+            return;
+        }
     });
 
     // Synchronizacja z serwerem: każda zmiana trafia do kolejki (plik), serwer wysyła ją, gdy jest internet
@@ -348,6 +367,7 @@ int main(int argc, char* argv[])
     QObject::connect(&okno, &OknoGlowne::skan, &blokadaProgramu, &Blokada::ruch);
 
     // Tylko dla kierownika: cennik, pracownicy, powrót do kopii danych
+    // (gdy na liście jest administrator, powrót do kopii jest tylko dla niego – stara kopia przywraca też stare role)
     const auto kierownik = [&] {
         if (zaplecze.kierownik()) return true;
         QMessageBox::information(&okno, "Tylko dla kierownika", "To może zmienić tylko kierownik. Zaloguj się jako on: Plik → Zmień pracownika.");
@@ -388,6 +408,10 @@ int main(int argc, char* argv[])
             return;
         }
         if (!kierownik()) return;
+        if (!zaplecze.pelneUprawnienia()) {
+            QMessageBox::information(&okno, "Tylko dla administratora", "Kopię danych może przywrócić tylko administrator.");
+            return;
+        }
         bool ok = false;
         const QString nazwa = QInputDialog::getItem(&okno, tytul, "Kopia z początku dnia (albo sprzed poprzedniego przywracania):", kopie, 0, false, &ok);
         if (!ok) return;
@@ -417,6 +441,12 @@ int main(int argc, char* argv[])
             odswiez();
         }
         okno.pokazKomunikat("Przywrócono dane z kopii " + nazwa);
+        if (!zaplecze.jestKierownik()) {   // kopia z czasu bez ról; zalogowany właśnie był kierownikiem
+            if (OknoKierownika(wypozyczalnia.zaplecze(), &okno).exec() != QDialog::Accepted) {
+                QCoreApplication::exit(0);
+                return;
+            }
+        }
         if (zaplecze.nazwaPracownika(wypozyczalnia.pracownik()) == wypozyczalnia.pracownik()) zablokuj();   // nie ma go już na liście
     });
 

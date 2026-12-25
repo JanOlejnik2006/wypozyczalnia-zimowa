@@ -81,16 +81,25 @@ public:
 
     // --- Pracownicy ---
     const std::vector<Pracownik>& pracownicy() const;
-    // Musi zostać choć jeden pracownik i, jeśli rola jest używana, choć jeden kierownik
+    // Dodawanie, usuwanie i zmiany – tylko zalogowany kierownik. Musi zostać choć jeden kierownik, a każdy kierownik ma mieć PIN.
+    // Gdy jest administrator, konta kierowników i administratorów zmienia tylko on i ostatniego nie da się usunąć.
     bool zmienPracownikow(const std::vector<Pracownik>& nowi, QString* blad = nullptr);
-    // Czy zalogowana osoba może zmieniać cennik, pracowników i przywracać kopie. Bez żadnego kierownika na liście – każda.
+    // Czy zalogowana osoba może zmieniać cennik, pracowników i widzieć kod zapasowy
     bool kierownik() const;
+    // Nadawanie ról i przywracanie kopii: administrator, a dopóki go nie ma – kierownik
+    bool pelneUprawnienia() const;
+    // Pierwszy kierownik albo administrator, gdy na liście nie ma żadnego: nowa osoba albo ktoś z listy (ten sam login)
+    bool ustawKierownika(const Pracownik& osoba, QString* blad = nullptr);
+    // Własny PIN: trzeba znać dotychczasowy, chyba że konto jeszcze go nie ma
+    bool ustawPin(const QString& login, const QString& dotychczasowy, const QString& nowy, QString* blad = nullptr);
+    bool jestKierownik() const;   // na liście; stary plik bez ról nie ma żadnego – wtedy ustawia go okno przy starcie
     // --- Informacje o tym oddziale dla klientów (oddzialy.txt): telefon, miejsce na mapie, godziny ---
     Oddzial oddzial() const;   // bez wpisu w pliku – sam identyfikator
     bool zmienOddzial(const Oddzial& oddzial, QString* blad = nullptr);
     QString nazwaPracownika(const QString& login) const;   // "Anna Zawadzka", a nieznanego – sam login
 
 private:
+    bool zapiszPracownikow(const std::vector<Pracownik>& nowi, QString* blad);
     bool zapiszOdlozone(const QMap<QString, QString>& nowe, QString* blad);
 
     const Wypozyczalnia& m_wypozyczalnia;

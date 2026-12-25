@@ -159,6 +159,14 @@ private slots:
         zapisz("pracownicy.txt", "anna;Anna;Zawadzka;1111\n");
         QVERIFY(!repozytorium.wczytajPracownikow(pracownicy, &blad));
         QVERIFY(blad.contains("pracownicy.txt, linia 1: niepoprawny skrót"));
+        zapisz("pracownicy.txt", "anna;Anna;Zawadzka;;\n");   // jeszcze się nie logowała
+        QVERIFY(repozytorium.wczytajPracownikow(pracownicy, &blad));
+        QVERIFY(!pracownicy[0].maPin() && !pracownicy[0].pinPoprawny("") && !pracownicy[0].maLatwyPin());
+        zapisz("pracownicy.txt", "anna;Anna;Zawadzka;;administrator\n");
+        QVERIFY(!repozytorium.wczytajPracownikow(pracownicy, &blad));
+        QVERIFY(blad.contains("administrator musi mieć PIN"));
+        zapisz("pracownicy.txt", "anna;Anna;Zawadzka;;kierownik\n");
+        QVERIFY(!repozytorium.wczytajPracownikow(pracownicy, &blad));
     }
 
     // przygotuj() nie nadpisuje danych, które już są

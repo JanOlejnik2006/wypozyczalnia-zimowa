@@ -115,6 +115,7 @@ void OknoGlowne::zbudujMenu()
 
     QMenu* plik = menuBar()->addMenu("&Plik");
     plik->addAction("Zmień &pracownika…", this, &OknoGlowne::zmianaPracownika);
+    plik->addAction("Zmień swój P&IN…", this, &OknoGlowne::zmianaPinu);
     plik->addAction("Za&blokuj", QKeySequence("Ctrl+L"), this, &OknoGlowne::blokowanie);
     plik->addSeparator();
     plik->addAction("&Przywróć dane z kopii…", this, &OknoGlowne::przywracanieKopii);
