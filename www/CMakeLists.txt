@@ -3,9 +3,12 @@
 
 add_library(www_rdzen STATIC
     baza.h baza.cpp
+    blokada.h blokada.cpp
     konta.h konta.cpp
     mapa.h mapa.cpp
+    passkey.h passkey.cpp
     poczta.h poczta.cpp
+    podpis.h podpis.cpp
     rezerwacje.h rezerwacje.cpp
     serwer_www.h serwer_www.cpp
     stany.h stany.cpp
@@ -14,6 +17,17 @@ add_library(www_rdzen STATIC
 )
 target_include_directories(www_rdzen PUBLIC ${CMAKE_CURRENT_SOURCE_DIR})
 target_link_libraries(www_rdzen PUBLIC rdzen Qt6::Network)
+
+# Logowanie kluczem dostępu (passkey) sprawdza podpisy przez OpenSSL; bez niego reszta strony działa tak samo
+if(NOT WIN32)
+    find_package(OpenSSL 3 QUIET)
+endif()
+if(TARGET OpenSSL::Crypto)
+    target_compile_definitions(www_rdzen PUBLIC Z_OPENSSL)
+    target_link_libraries(www_rdzen PUBLIC OpenSSL::Crypto)
+else()
+    message(STATUS "Bez OpenSSL 3: strona nie będzie miała logowania kluczem dostępu")
+endif()
 
 # Pliki strony (HTML, CSS, JavaScript, rysunki) są wbudowane w program
 file(GLOB PLIKI_STRONY CONFIGURE_DEPENDS RELATIVE ${CMAKE_CURRENT_SOURCE_DIR} strona/*)

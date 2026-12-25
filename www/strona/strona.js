@@ -78,7 +78,7 @@ export async function wyslij(adres, tresc = {}) {
   } catch {
     throw new Error('Brak połączenia z serwerem. Spróbuj ponownie za chwilę.');
   }
-  if (!odpowiedz.ok) throw Object.assign(new Error(wynik.blad), { kod: odpowiedz.status });
+  if (!odpowiedz.ok) throw Object.assign(new Error(wynik.blad), { kod: odpowiedz.status, czekaj: wynik.czekaj });
   return wynik;
 }
 

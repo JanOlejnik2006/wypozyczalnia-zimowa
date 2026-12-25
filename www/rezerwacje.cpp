@@ -77,7 +77,8 @@ void Rezerwacje::zarezerwuj(const Konta::Sesja& sesja, const Stany::Koszyk& kosz
             if (wynik.ok && !wynik.wiersze.isEmpty()) {
                 const QString id = wynik.wiersze.first()["id"].toString();
                 odpowiedz(Odpowiedz::json({{"id", id}}));
-                potwierdz(sesja.email, id, koszyk, wycena);
+                // Kto w kółko rezerwuje i anuluje, nie zapcha skrzynki, z której idą wiadomości
+                if (m_konta.wolnoProbowac("potwierdzenie rezerwacji " + sesja.idKonta, 10, 24 * 3600)) potwierdz(sesja.email, id, koszyk, wycena);
                 m_stany.odswiez(true, [](bool) {});   // strona od razu pokaże mniej wolnych
             } else {
                 odpowiedz(Odpowiedz::blad(503, "Nie udało się zapisać rezerwacji. Spróbuj za kilka minut."));

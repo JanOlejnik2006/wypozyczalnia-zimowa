@@ -10,6 +10,7 @@
 
 #include <QCommandLineParser>
 #include <QCoreApplication>
+#include <QFile>
 #include <QStandardPaths>
 #include <QTextStream>
 #include <QTimer>
@@ -20,6 +21,7 @@
 #include "konfiguracja.h"
 #include "konta.h"
 #include "mapa.h"
+#include "passkey.h"
 #include "poczta.h"
 #include "rezerwacje.h"
 #include "serwer_www.h"
@@ -59,6 +61,27 @@ int main(int argc, char* argv[])
     }
     QString adresStrony = konfiguracja.wartosc("adres_strony");
     while (adresStrony.endsWith('/')) adresStrony.chop(1);
+    const bool publiczna = adresStrony.startsWith("https://");
+    // Na publicznym serwerze lepiej nie ruszyć, niż ruszyć źle ustawionym
+    if (!adresStrony.isEmpty() && !publiczna) {
+        bledy << "adres_strony w config.txt musi zaczynać się od https://" << Qt::endl;
+        return 1;
+    }
+    if (publiczna && !klucz.startsWith("sb_secret_")) {
+        bledy << "Publiczna strona potrzebuje w secrets.txt klucza tajnego (sb_secret_…)" << Qt::endl;
+        return 1;
+    }
+    if (publiczna && !konfiguracja.serwerSzyfrowany()) {
+        bledy << "serwer_url w config.txt musi zaczynać się od https:// – inaczej klucz i dane klientów szłyby siecią otwarcie" << Qt::endl;
+        return 1;
+    }
+    if (publiczna && parser.isSet(opcjaSiec)) {
+        bledy << "Z adres_strony=https://… strona słucha tylko na tym komputerze, a z sieci łączy program od https. Uruchom bez --siec" << Qt::endl;
+        return 1;
+    }
+    if (publiczna && QFile::permissions(konfiguracja.plikKlucza()).testFlag(QFileDevice::ReadOther)) {
+        bledy << "Uwaga: secrets.txt może przeczytać każdy użytkownik tego komputera (chmod 640 secrets.txt)" << Qt::endl;
+    }
     const QString adresLinkow = adresStrony.isEmpty() ? QString("http://localhost:%1").arg(port) : adresStrony;
 
     // Te same pliki, z których korzysta aplikacja; brakujące skopiują się z danych przykładowych
@@ -86,12 +109,15 @@ int main(int argc, char* argv[])
 
     const QString regulamin = firma.wartosc("obowiazuje_od");
     Konta konta(baza, *poczta, adresLinkow, regulamin.isEmpty() ? "wersja pokazowa" : regulamin);
+    Passkey passkey(baza, konta, *poczta, adresLinkow);
+    passkey.sprawdzBaze();
     Rezerwacje rezerwacje(baza, stany, konta, *poczta);
     Mapa mapa(adresStrony, QStandardPaths::writableLocation(QStandardPaths::CacheLocation) + "/mapa");
     Strony strony;
 
     SerwerWww serwer(adresStrony);
-    for (Obsluga* czesc : std::initializer_list<Obsluga*>{&stany, &konta, &rezerwacje, &mapa, &strony}) {
+    if (publiczna && !poczta->wysyla()) serwer.wylaczKonta();
+    for (Obsluga* czesc : std::initializer_list<Obsluga*>{&stany, &konta, &passkey, &rezerwacje, &mapa, &strony}) {
         serwer.dodaj(*czesc);
     }
     if (!serwer.uruchom(parser.isSet(opcjaSiec) ? QHostAddress(QHostAddress::Any) : QHostAddress(QHostAddress::LocalHost),
@@ -113,7 +139,10 @@ int main(int argc, char* argv[])
     posprzataj();
 
     wyjscie << "Strona działa: http://localhost:" << serwer.port() << "  (Ctrl+C kończy)" << Qt::endl;
-    if (!poczta->wysyla()) {
+    if (publiczna) wyjscie << "Dla klientów: " << adresStrony << Qt::endl;
+    if (publiczna && !poczta->wysyla()) {
+        wyjscie << "Bez skrzynki w config.txt konta i rezerwacje są wyłączone" << Qt::endl;
+    } else if (!poczta->wysyla()) {
         wyjscie << "Bez skrzynki w config.txt wiadomości do klientów zapisują się w dane/poczta.txt" << Qt::endl;
     }
     return program.exec();

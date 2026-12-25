@@ -1,6 +1,7 @@
 // Rezerwacja (/rezerwacja) i konto klienta (/konto). Ceny, dostępność i zasady sprawdza serwer, tu jest tylko ich widok.
 
 import { $, dane, dzienSlownie, el, godziny, ileDni, krotko, opisRzeczy, pobierz, rysunek, stan, telefon, wyborTerminu, wyslij, zapisz, zl } from './strona.js';
+import { dodajKlucz, kluczeDostepu, przyciskLogowania } from './passkey.js';
 
 const STATUSY = { nowa: 'czeka na odbiór', odebrana: 'odebrana', anulowana: 'anulowana', nieodebrana: 'nieodebrana' };
 const nazwaOddzialu = id => dane.oddzialy.find(o => o.id === id)?.nazwa || id;
@@ -47,10 +48,17 @@ const daneOsoby = k => [
 // zalogowany() – co zrobić po zalogowaniu
 function logowanie(zalogowany) {
   const dokument = (adres, nazwa) => el('a', { href: adres, target: '_blank' }, nazwa);
+  const reset = el('a', { href: '/konto/przypomnij' }, 'Nie pamiętam hasła'), klucz = el('div');
   const zaloguj = formularz([EMAIL, haslo('haslo', 'Hasło')], 'Zaloguj się', async wpisane => {
-    await wyslij('/api/konto/zaloguj', wpisane);
+    try {
+      await wyslij('/api/konto/zaloguj', wpisane);
+    } catch (problem) {
+      if (problem.czekaj) Object.assign(reset, { className: 'glowny', textContent: 'Ustaw nowe hasło' });   // zdejmuje blokadę
+      throw problem;
+    }
     await zalogowany();
   });
+  kluczeDostepu().then(({ dostepne }) => { if (dostepne) klucz.replaceChildren(przyciskLogowania(zalogowany)); });
   const nowe = formularz([...daneOsoby(), EMAIL, haslo('haslo', 'Hasło, co najmniej 10 znaków', true),
     ['zgoda', el('span', {}, 'Mam co najmniej 18 lat i akceptuję ', dokument('/regulamin', 'regulamin')), { type: 'checkbox' }]], 'Załóż konto', async wpisane => {
     const wynik = await wyslij('/api/konto/zaloz', { ...wpisane, zgoda: wpisane.zgoda === 'on' });
@@ -58,7 +66,7 @@ function logowanie(zalogowany) {
     else await zalogowany();
   }, $('rodo').content.cloneNode(true));
   return el('div', { className: 'dwie po-rowno' },
-    el('section', { className: 'karta' }, el('h2', {}, 'Mam konto'), zaloguj, el('p', { className: 'przyciski' }, el('a', { href: '/konto/przypomnij' }, 'Nie pamiętam hasła'))),
+    el('section', { className: 'karta' }, el('h2', {}, 'Mam konto'), zaloguj, el('p', { className: 'przyciski' }, reset), klucz),
     el('section', { className: 'karta' }, el('h2', {}, 'Nowe konto'), nowe));
 }
 
@@ -202,12 +210,29 @@ function mojeWypozyczenia(konto) {
     el('span', { className: 'ile' }, zl(w.pozycje_wypozyczenia.reduce((suma, p) => suma + p.cena + p.kara, 0))))));
 }
 
+// Klucze dostępu na koncie: lista, dodawanie (z hasłem) i usuwanie
+function mojeKlucze(klucze) {
+  const blad = el('p', { className: 'blad', role: 'alert' });
+  const dzien = data => new Date(data).toLocaleDateString('pl-PL');
+  const lista = klucze.map(k => el('li', { className: 'wiersz' }, el('span', {}, el('b', {}, k.nazwa), el('small', {}, `dodany ${dzien(k.utworzono)}${k.uzyto ? `, użyty ${dzien(k.uzyto)}` : ''}`)),
+    el('button', { type: 'button', className: 'drugi maly', ariaLabel: `Usuń klucz: ${k.nazwa}`, onclick: async () => {
+      if (!confirm(`Usunąć klucz „${k.nazwa}”?`)) return;
+      try { await wyslij('/api/passkey/usun', { id: k.id }); await kontoKlienta(); } catch (problem) { blad.textContent = problem.message; }
+    } }, 'Usuń')));
+  return el('div', {}, el('p', {}, 'Zalogujesz się bez hasła: odciskiem palca, twarzą albo PIN-em telefonu lub komputera. Klucz nie zadziała na podrobionej stronie.'),
+    lista.length ? el('ul', { className: 'lista' }, ...lista) : '', blad,
+    formularz([['nazwa', 'Nazwa, na przykład „mój telefon”', { maxLength: 40, autocomplete: 'off' }], haslo('haslo', 'Hasło do konta')], 'Dodaj klucz na tym urządzeniu', async wpisane => {
+      if (await dodajKlucz(wpisane.haslo, wpisane.nazwa)) await kontoKlienta();
+    }));
+}
+
 async function kontoKlienta() {
   const konto = await mojeKonto();
   if (!konto) {
     pokaz(tytul('Konto'), el('p', {}, 'Konto jest potrzebne tylko do rezerwacji. Stany magazynowe i cennik zobaczysz bez niego.'), logowanie(kontoKlienta));
     return;
   }
+  const passkey = await kluczeDostepu();
   const zapisano = el('p', { className: 'szary', role: 'status' });
   const blokada = (naglowek, tresc) => el('details', { className: 'karta' }, el('summary', {}, naglowek + ' '), tresc);
   pokaz(el('div', { className: 'tytul' }, el('h1', { tabIndex: -1 }, 'Twoje konto'),
@@ -219,6 +244,7 @@ async function kontoKlienta() {
     await wyslij('/api/konto/zmien', wpisane);
     zapisano.textContent = 'Zapisane.';
   }, zapisano)),
+  passkey.dostepne ? blokada(`Klucze dostępu (passkey): ${passkey.klucze.length || 'brak'}`, mojeKlucze(passkey.klucze)) : '',
   blokada('Zmień hasło', formularz([haslo('haslo', 'Obecne hasło'), haslo('nowe', 'Nowe hasło, co najmniej 10 znaków', true)], 'Zmień hasło', async wpisane => {
     await wyslij('/api/konto/zmien-haslo', wpisane);
     pokaz(tytul('Hasło zmienione'), el('p', {}, 'Na innych urządzeniach trzeba się zalogować od nowa.'), el('p', { className: 'przyciski' }, el('a', { className: 'glowny', href: '/konto' }, 'Wróć do konta')));
@@ -239,7 +265,7 @@ function przypomnij() {
     f.replaceWith(el('p', { className: 'karta udalo', role: 'status' }, poczta ? `Jeśli konto z adresem ${wyslano} istnieje, za chwilę przyjdzie tam link do ustawienia nowego hasła.`
       : 'Wersja pokazowa nie wysyła wiadomości. Jeśli takie konto istnieje, link jest na komputerze z serwerem, w pliku dane/poczta.txt.'));
   });
-  pokaz(tytul('Nowe hasło'), el('p', {}, 'Podaj adres e-mail swojego konta. Wyślemy link, który działa przez godzinę.'), el('div', { className: 'karta' }, f));
+  pokaz(tytul('Nowe hasło'), el('p', {}, 'Podaj adres e-mail swojego konta. Wyślemy link, który działa przez dobę. Nowe hasło zdejmuje blokadę po złych próbach, wylogowuje inne urządzenia i usuwa klucze dostępu.'), el('div', { className: 'karta' }, f));
 }
 
 function noweHaslo(kod) {
