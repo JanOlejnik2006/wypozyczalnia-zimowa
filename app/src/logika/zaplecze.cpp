@@ -234,11 +234,11 @@ bool Zaplecze::zmienPracownikow(const std::vector<Pracownik>& nowi, QString* bla
     const auto szef = [](const Pracownik& p) { return p.kierownik(); };
     const auto zalogowany = [this](const Pracownik& p) { return p.login() == m_wypozyczalnia.pracownik(); };
     const auto admin = [](const Pracownik& p) { return p.administrator(); };
-    // Konta z uprawnieniami, z całą treścią – kierownik przy administratorze ma je zostawić bez zmian
-    const auto wyzsze = [](const std::vector<Pracownik>& lista) {
+    // Konta administratorów z całą treścią – kierownik ma je zostawić bez zmian
+    const auto administratorzy = [](const std::vector<Pracownik>& lista) {
         QMap<QString, QStringList> wynik;
         for (const Pracownik& p : lista) {
-            if (p.kierownik()) wynik.insert(p.login(), {Pracownik::nazwaRoli(p.rola()), p.imie(), p.nazwisko(), p.skrotPin()});
+            if (p.administrator()) wynik.insert(p.login(), {p.imie(), p.nazwisko(), p.skrotPin()});
         }
         return wynik;
     };
@@ -247,8 +247,8 @@ bool Zaplecze::zmienPracownikow(const std::vector<Pracownik>& nowi, QString* bla
         problem = "listę pracowników zmienia tylko kierownik";
     } else if (nowi.empty()) {
         problem = "na liście musi zostać choć jeden pracownik";
-    } else if (!pelneUprawnienia() && wyzsze(nowi) != wyzsze(m_pracownicy)) {
-        problem = "konta kierowników i administratorów zmienia tylko administrator";
+    } else if (!pelneUprawnienia() && administratorzy(nowi) != administratorzy(m_pracownicy)) {
+        problem = "konta administratorów zmienia tylko administrator";
     } else if (std::any_of(m_pracownicy.begin(), m_pracownicy.end(), admin) && std::none_of(nowi.begin(), nowi.end(), admin)) {
         problem = "na liście musi zostać choć jeden administrator";
     } else if (std::none_of(nowi.begin(), nowi.end(), szef)) {

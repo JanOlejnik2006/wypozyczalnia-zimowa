@@ -82,11 +82,11 @@ public:
     // --- Pracownicy ---
     const std::vector<Pracownik>& pracownicy() const;
     // Dodawanie, usuwanie i zmiany – tylko zalogowany kierownik. Musi zostać choć jeden kierownik, a każdy kierownik ma mieć PIN.
-    // Gdy jest administrator, konta kierowników i administratorów zmienia tylko on i ostatniego nie da się usunąć.
+    // Gdy jest administrator, konta administratorów zmienia tylko on i ostatniego nie da się usunąć.
     bool zmienPracownikow(const std::vector<Pracownik>& nowi, QString* blad = nullptr);
     // Czy zalogowana osoba może zmieniać cennik, pracowników i widzieć kod zapasowy
     bool kierownik() const;
-    // Nadawanie ról i przywracanie kopii: administrator, a dopóki go nie ma – kierownik
+    // Wyznaczanie administratora i przywracanie kopii: administrator, a dopóki go nie ma – kierownik
     bool pelneUprawnienia() const;
     // Pierwszy kierownik albo administrator, gdy na liście nie ma żadnego: nowa osoba albo ktoś z listy (ten sam login)
     bool ustawKierownika(const Pracownik& osoba, QString* blad = nullptr);

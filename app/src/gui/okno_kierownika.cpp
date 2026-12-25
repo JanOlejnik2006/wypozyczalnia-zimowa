@@ -2,6 +2,7 @@
 
 #include <algorithm>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QFormLayout>
@@ -9,6 +10,7 @@
 #include <QLineEdit>
 #include <QPushButton>
 
+#include "gui/okno_pinu.h"
 #include "logika/zaplecze.h"
 
 OknoKierownika::OknoKierownika(Zaplecze& zaplecze, QWidget* rodzic)
@@ -49,6 +51,7 @@ OknoKierownika::OknoKierownika(Zaplecze& zaplecze, QWidget* rodzic)
     uklad->addRow("Login:", m_login);
     uklad->addRow("Nowy PIN:", m_pin);
     uklad->addRow("Powtórz PIN:", m_powtorz);
+    uklad->addRow(QString(), podgladPinu(m_pin, m_powtorz));
     uklad->addRow(m_blad);
     uklad->addRow(przyciski);
     const auto pokazPola = [this, uklad] {

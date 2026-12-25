@@ -50,6 +50,11 @@ Zanim strona trafi do klientów:
 
 ## Historia wersji
 
+### 1.8.2 (2026-12-25) – hotfix
+- podgląd wpisywanego PIN-u przy jego ustawianiu i zmianie
+- kierownik nadaje role pracownikom i kierownikom; konta administratorów zmienia tylko administrator
+- wyższą rolę można wybrać od razu przy dodawaniu osoby – ustawia ona wtedy PIN na miejscu
+
 ### 1.8.1 (2026-12-25) – hotfix
 - zwykły pracownik nie ma już uprawnień kierownika, gdy na liście nie ma żadnego; program przy starcie każe wtedy ustawić administratora
 - nowa rola: administrator może wszystko, tylko on nadaje role, zmienia konta kierowników i przywraca kopie danych
