@@ -6,6 +6,7 @@
 <title>{{tytul}}Wypożyczalnia zimowa</title>
 <meta name="description" content="Wypożyczalnia nart, snowboardów, butów i kasków: stany magazynowe, cennik, mapa oddziałów i bezpłatna rezerwacja.">
 <link rel="icon" href="/ikona.svg">
+<script src="/motyw.js"></script>
 <link rel="stylesheet" href="/styl.css">
 <script type="module" src="/strona.js"></script>
 </head>
@@ -24,6 +25,13 @@
       <a href="/rezerwacja">Rezerwacja</a>
       <a href="/konto">Konto</a>
     </div>
+    <label class="motyw" title="Wygląd strony" hidden>
+      <select id="motyw" aria-label="Wygląd strony">
+        <option value="">Jak w systemie</option>
+        <option value="jasny">Jasny</option>
+        <option value="ciemny">Ciemny</option>
+      </select>
+    </label>
   </div>
 </header>
 <main id="tresc" tabindex="-1">
