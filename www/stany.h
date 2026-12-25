@@ -40,7 +40,7 @@ public:
     // Zasady rezerwacji – te same liczby są w regulaminie
     static constexpr int MAKS_DNI = 14;
     static constexpr int MAKS_NAPRZOD = 60;       // dni od dziś do odbioru
-    static constexpr int MAKS_RZECZY = 10;        // w jednej rezerwacji
+    static constexpr int MAKS_RZECZY = 20;        // w jednej rezerwacji – rodzina z kompletami
     static constexpr int MAKS_REZERWACJI = 3;     // aktywnych na jednym koncie
 
     struct Koszyk {

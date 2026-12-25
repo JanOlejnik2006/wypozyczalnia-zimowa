@@ -75,7 +75,7 @@ function rezerwacja() {
       el('p', { className: 'przyciski' }, el('a', { className: 'glowny', href: '/stany' }, 'Zobacz, co jest wolne')));
     return;
   }
-  const lista = el('div'), oddzialy = el('ul', { className: 'lista' }), zwrot = el('p', { className: 'szary' }), potwierdzenie = el('div');
+  const lista = el('div'), oddzialy = el('ul', { className: 'lista' }), zwrot = el('p', { className: 'szary' }), przeszkoda = el('p', { className: 'blad', role: 'status' }), potwierdzenie = el('div');
   let konto = null, wycena = null;
 
   const odswiez = async () => {
@@ -113,6 +113,7 @@ function rezerwacja() {
         el('span', {}, o.nazwa, el('small', {}, braki.length ? 'brakuje: ' + braki.join(', ') : 'wszystko jest wolne'))));
     }));
     zwrot.textContent = `Zwrot: ${dzienSlownie(wycena.zwrot)}. W święta godziny mogą być inne, zadzwoń przed przyjazdem.`;
+    przeszkoda.textContent = wycena.przeszkoda;   // także bez konta: szkoda zakładać je na termin, który się nie uda
   };
 
   const rysujPotwierdzenie = () => {
@@ -123,7 +124,7 @@ function rezerwacja() {
       }
       return;
     }
-    const blad = el('p', { className: 'blad', role: 'alert' }, wycena.przeszkoda), przycisk = el('button', { className: 'glowny', disabled: Boolean(wycena.przeszkoda) }, 'Zarezerwuj bezpłatnie');
+    const blad = el('p', { className: 'blad', role: 'alert' }), przycisk = el('button', { className: 'glowny', disabled: Boolean(wycena.przeszkoda) }, 'Zarezerwuj bezpłatnie');
     przycisk.onclick = async () => {
       przycisk.disabled = true;
       try {
@@ -145,7 +146,7 @@ function rezerwacja() {
     await odswiez();
   };
   pokaz(tytul('Rezerwacja'), el('div', { className: 'dwie' }, el('section', {}, el('h2', {}, 'Sprzęt'), lista),
-    el('section', {}, el('h2', {}, 'Kiedy i gdzie'), wyborTerminu(zmianaTerminu, false), zwrot, el('h3', {}, 'Oddział'), oddzialy)), potwierdzenie);
+    el('section', {}, el('h2', {}, 'Kiedy i gdzie'), wyborTerminu(zmianaTerminu, false), zwrot, przeszkoda, el('h3', {}, 'Oddział'), oddzialy)), potwierdzenie);
   potwierdzenie.style.marginTop = '28px';
   mojeKonto().then(k => { konto = k; }).catch(() => {}).then(odswiez);
 }
@@ -172,10 +173,16 @@ function mojeRezerwacje(konto) {
       if (!confirm(`Anulować rezerwację ${r.id}?`)) return;
       try { await wyslij('/api/rezerwacje/anuluj', { id: r.id }); await kontoKlienta(); } catch (problem) { blad.textContent = problem.message; }
     } }, 'Anuluj');
+    // Te same rzeczy i oddział; termin klient wybiera na nowo
+    const ponow = el('button', { className: 'drugi maly', onclick: () => {
+      Object.assign(stan, { koszyk: r.pozycje.map(({ rodzaj, rozmiar }) => ({ rodzaj, rozmiar })), gdzie: r.oddzial, od: '' });
+      zapisz();
+      location.href = '/rezerwacja';
+    } }, 'Jeszcze raz');
     return el('li', { className: 'wiersz' }, el('span', {}, el('b', {}, r.id), ' ', el('span', { className: 'znacznik' }, STATUSY[r.status] || r.status),
       el('small', {}, `${dzienSlownie(r.data_od)} – ${dzienSlownie(r.data_do)}, ${nazwaOddzialu(r.oddzial)}`),
       el('small', {}, r.pozycje.map(opisRzeczy).join(', ')), blad),
-    el('span', { className: 'ile' }, zl(r.cena)), r.status === 'nowa' ? anuluj : '');
+    el('span', { className: 'ile' }, zl(r.cena)), ponow, r.status === 'nowa' ? anuluj : '');
   }));
 }
 
