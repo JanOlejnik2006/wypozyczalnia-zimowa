@@ -6,6 +6,7 @@
 #include <QSpinBox>
 
 #include "gui/kwota.h"
+#include "gui/pasek_platnosci.h"
 #include "logika/wypozyczalnia.h"
 
 OknoPrzedluzenia::OknoPrzedluzenia(const Wypozyczalnia& wypozyczalnia, const QString& idWypozyczenia, int najwiecej,
@@ -19,6 +20,7 @@ OknoPrzedluzenia::OknoPrzedluzenia(const Wypozyczalnia& wypozyczalnia, const QSt
     m_ile->setRange(1, najwiecej);
     m_termin = new QLabel;
     m_doplata = new QLabel;
+    m_platnosc = new PasekPlatnosci;
     m_rezerwacje = new QLabel;
     m_rezerwacje->setWordWrap(true);
     m_rezerwacje->setStyleSheet("color: #bc4c00; font-weight: bold;");
@@ -32,6 +34,7 @@ OknoPrzedluzenia::OknoPrzedluzenia(const Wypozyczalnia& wypozyczalnia, const QSt
     uklad->addRow(w->godziny() > 0 ? "O ile godzin:" : "O ile dni:", m_ile);
     uklad->addRow("Nowy termin:", m_termin);
     uklad->addRow("Dopłata klienta:", m_doplata);
+    uklad->addRow(m_platnosc);
     uklad->addRow(m_rezerwacje);
     uklad->addRow(przyciski);
 
@@ -46,6 +49,11 @@ int OknoPrzedluzenia::ile() const
     return m_ile->value();
 }
 
+FormaPlatnosci OknoPrzedluzenia::forma() const
+{
+    return m_platnosc->forma();
+}
+
 void OknoPrzedluzenia::przelicz()
 {
     // Szukane za każdym razem: serwer mógł w międzyczasie zmienić listę wypożyczeń
@@ -54,7 +62,9 @@ void OknoPrzedluzenia::przelicz()
     const bool godziny = w->godziny() > 0;
     const QDateTime termin = godziny ? w->termin().addSecs(m_ile->value() * 3600) : w->termin().addDays(m_ile->value());
     m_termin->setText("<b>" + termin.toString(godziny ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy") + "</b>");
-    m_doplata->setText("<b style='font-size:16px'>" + zl(m_wypozyczalnia.kosztPrzedluzenia(m_id, m_ile->value())) + "</b>");
+    const double doplata = m_wypozyczalnia.kosztPrzedluzenia(m_id, m_ile->value());
+    m_doplata->setText("<b style='font-size:16px'>" + zl(doplata) + "</b>");
+    m_platnosc->ustawKwote(doplata);
 
     QStringList wydane;
     for (const Wypozyczenie::Pozycja& p : w->pozycje()) {

@@ -47,6 +47,7 @@ public:
         QString oddzial;
         QDate od;
         int dni = 1;
+        QTime godzina;            // o której klient chce odebrać; niepoprawna = nie podał
         QList<Rezerwacja::Pozycja> pozycje;
 
         QDate zwrot() const { return od.addDays(dni); }

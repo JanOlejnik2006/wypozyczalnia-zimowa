@@ -1,0 +1,8 @@
+# nazwa;wartosc
+# staly_klient_od – od tylu zakończonych wypożyczeń, staly_klient_rabat – procent od ceny
+# przeglad_co – ostrzenie i smarowanie nart i snowboardów co tyle wypożyczeń, blokada_minut – blokada programu bez ruchu
+# 0 = wyłączone
+staly_klient_od;5
+staly_klient_rabat;5
+przeglad_co;10
+blokada_minut;10

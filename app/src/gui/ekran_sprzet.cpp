@@ -247,6 +247,7 @@ void EkranSprzet::oddajRoznice(const QString& uid)
     const Wypozyczenie* w = nullptr;
     const double najwyzej = m_wypozyczalnia.doOddania(uid, &w);
     if (najwyzej <= 0) return;
+    const bool rozliczone = !w->otwarte();
     const QString id = w->id();   // przy otwartym okienku mogą przyjść zmiany z serwera
 
     const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
@@ -264,6 +265,10 @@ void EkranSprzet::oddajRoznice(const QString& uid)
     if (!m_wypozyczalnia.oddajRoznice(uid, kwota, &blad)) {
         QMessageBox::warning(this, "Po naprawie", "Nie zapisano: " + blad);
         return;
+    }
+    // Z otwartego wypożyczenia różnica wróci razem z kaucją
+    if (rozliczone && !m_wypozyczalnia.dodajPlatnosc(id, -kwota, FormaPlatnosci::Gotowka, "zwrot po naprawie", &blad)) {
+        QMessageBox::warning(this, "Po naprawie", "Kara jest obniżona, ale płatność się nie zapisała:\n" + blad);
     }
     emit komunikat(id + " – do oddania klientowi: " + zl(kwota), false);
 }

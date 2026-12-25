@@ -16,6 +16,7 @@
 #include "model/cennik.h"
 #include "model/klient.h"
 #include "model/oddzial.h"
+#include "model/platnosc.h"
 #include "model/pracownik.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
@@ -35,8 +36,11 @@ public:
     virtual bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) = 0;   // pusta lista = błąd
     virtual bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) = 0;        // dla strony WWW
 
+    virtual bool wczytajPlatnosci(std::vector<Platnosc>& wynik, QString* blad = nullptr) = 0;
+
     // Zapis – całe kolekcje (cennik, pracownicy i oddziały tylko do odczytu)
     virtual bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) = 0;
     virtual bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) = 0;
     virtual bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) = 0;
+    virtual bool zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad = nullptr) = 0;
 };

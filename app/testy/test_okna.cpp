@@ -15,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
@@ -35,7 +36,12 @@
 #include "gui/okno_glowne.h"
 #include "gui/okno_klienta.h"
 #include "gui/kwota.h"
+#include "gui/okno_doboru.h"
 #include "gui/okno_obnizki.h"
+#include "gui/okno_przedluzenia_kilku.h"
+#include "gui/okno_serii_zwrotow.h"
+#include "gui/pasek_platnosci.h"
+#include "gui/oplata_uszkodzenia.h"
 #include "gui/okno_sprzetu.h"
 #include "gui/okno_wymiany.h"
 #include "gui/polskie_przyciski.h"
@@ -63,9 +69,9 @@ private:
     void odpowiedz(double kwota, bool zatwierdz)
     {
         QTimer::singleShot(200, this, [kwota, zatwierdz] {
-            auto* pytanie = qobject_cast<QInputDialog*>(QApplication::activeModalWidget());
+            auto* pytanie = qobject_cast<OknoOplaty*>(QApplication::activeModalWidget());
             QVERIFY(pytanie);
-            pytanie->setDoubleValue(kwota);
+            pytanie->findChild<QDoubleSpinBox*>()->setValue(kwota);
             zatwierdz ? pytanie->accept() : pytanie->reject();
         });
     }
@@ -454,6 +460,149 @@ private slots:
         QCOMPARE(okno.idKlienta(), QString("K000001"));
         QVERIFY(okno.istnial());
         QCOMPARE(m_w->klienci().size(), przedtem);
+    }
+
+    // Pomyłka przy ladzie: cofnięcie oddaje sprzęt, a dane wracają do formularza
+    void cofniecieWypozyczenia()
+    {
+        EkranWypozyczenie ekran(*m_w);
+        ekran.show();
+        ekran.pokazKlienta("K000001");
+        ekran.obsluzTag(NARTY);
+        kliknij(ekran, "Wypożycz");
+        QCOMPARE(m_w->platnosci().size(), std::size_t(1));
+        QCOMPARE(m_w->platnosci().front().kwota, 360.0);   // 60 zł + 300 zł kaucji
+        QTimer::singleShot(200, this, [] {
+            auto* pytanie = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(pytanie && pytanie->text().contains(zl(360.0)));
+            pytanie->button(QMessageBox::Yes)->click();
+        });
+        kliknij(ekran, "Cofnij");
+        QVERIFY(m_w->znajdzSprzet(NARTY)->dostepny());
+        QVERIFY(m_w->platnosci().empty());
+        QVERIFY(widac(ekran, "Nowak"));
+        QCOMPARE(ekran.findChild<QTableWidget*>()->rowCount(), 1);
+    }
+
+    // Dwa wypożyczenia naraz: pierwszy klient przymierza buty, drugi już płaci
+    void odlozoneNaChwile()
+    {
+        EkranWypozyczenie ekran(*m_w);
+        ekran.show();
+        ekran.pokazKlienta("K000001");
+        ekran.obsluzTag(NARTY);
+        kliknij(ekran, "Odłóż na chwilę");
+        QVERIFY(ekran.pusty());
+        ekran.obsluzTag(NARTY);   // te narty czekają na pierwszego klienta
+        QCOMPARE(ekran.findChild<QTableWidget*>()->rowCount(), 0);
+        ekran.pokazKlienta("K000002");
+        ekran.obsluzTag(BUTY);
+        for (QPushButton* przycisk : ekran.findChildren<QPushButton*>()) {
+            if (przycisk->text() == "Odłożone (1)") przycisk->menu()->actions().first()->trigger();
+        }
+        QCOMPARE(ekran.findChild<QTableWidget*>()->item(0, 0)->text(), NARTY);
+        kliknij(ekran, "Wypożycz");
+        QCOMPARE(m_w->wypozyczenia().back().idKlienta(), QString("K000001"));
+        QTRY_VERIFY(!ekran.findChildren<QPushButton*>().isEmpty());
+    }
+
+    void zwrotJednymPrzyciskiem()
+    {
+        QString id;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY, BUTY}, 1, &id));
+        EkranZwrot ekran(*m_w);
+        ekran.show();
+        ekran.obsluzTag(NARTY);
+        QVERIFY(widac(ekran, "Brakuje jeszcze: Buty narciarskie 42"));
+        kliknij(ekran, "Oddaje wszystko");
+        QVERIFY(!m_w->znajdzWypozyczenie(id)->otwarte());
+        QCOMPARE(m_w->platnosci().back().kwota, -450.0);
+
+        // Z karą najpierw kwota, potem drugie kliknięcie
+        QVERIFY(m_w->wypozycz("K000001", {NARTY}, 1, &id));
+        m_zegar->przesun(2);
+        ekran.obsluzTag(NARTY);
+        kliknij(ekran, "Oddaje wszystko");
+        QVERIFY(m_w->znajdzWypozyczenie(id)->otwarte());
+        kliknij(ekran, "Zwróć zaznaczone");
+        QCOMPARE(m_w->platnosci().back().kwota, -(300.0 - 80.0));
+    }
+
+    void seriaZwrotow()
+    {
+        QVERIFY(m_w->wypozycz("K000001", {NARTY}, 1));
+        QVERIFY(m_w->wypozycz("K000002", {BUTY, KASK}, 1));
+        OknoSeriiZwrotow okno(*m_w);
+        okno.show();
+        QVERIFY(okno.przyjmijSkan(NARTY));
+        QVERIFY(okno.przyjmijSkan(BUTY));
+        QVERIFY(okno.przyjmijSkan(BUTY));          // drugi raz ta sama naklejka nic nie zmienia
+        QVERIFY(!okno.przyjmijSkan("0CC3B042"));   // nie jest wypożyczony
+        QCOMPARE(okno.findChild<QTableWidget*>()->rowCount(), 2);
+        QVERIFY(widac(okno, "Anna Nowak: <b>oddaj"));
+        kliknij(okno, "Przyjmij");
+        QCOMPARE(okno.przyjete(), 2);
+        QCOMPARE(m_w->otwarte().size(), std::size_t(1));   // kask jeszcze u klienta
+        QCOMPARE(m_w->platnosci().size(), std::size_t(1));
+        QVERIFY(m_w->cofnij());
+        QCOMPARE(m_w->otwarte().size(), std::size_t(2));
+    }
+
+    void przedluzenieKilku()
+    {
+        QVERIFY(m_w->wypozycz("K000001", {NARTY}, 1));
+        QVERIFY(m_w->wypozycz("K000002", {BUTY}, 1));
+        OknoPrzedluzeniaKilku okno(*m_w);
+        okno.show();
+        auto* tabela = okno.findChild<QTableWidget*>();
+        QCOMPARE(tabela->rowCount(), 2);
+        tabela->item(0, 0)->setCheckState(Qt::Checked);
+        tabela->item(1, 0)->setCheckState(Qt::Checked);
+        okno.findChild<QSpinBox*>()->setValue(2);
+        QVERIFY(widac(okno, zl(180.0)));   // 2 × (60 + 30)
+        kliknij(okno, "Przedłuż");
+        QCOMPARE(okno.przedluzone(), 2);
+        for (const Wypozyczenie* w : m_w->otwarte()) QCOMPARE(w->dataDo(), m_zegar->dzis().addDays(3));
+    }
+
+    void resztaIDobor()
+    {
+        PasekPlatnosci pasek;
+        pasek.show();
+        pasek.ustawKwote(360.0);
+        pasek.findChild<QDoubleSpinBox*>()->setValue(400.0);
+        QVERIFY(widac(pasek, "Reszta: " + zl(40.0)));
+        pasek.findChild<QComboBox*>()->setCurrentIndex(1);
+        QVERIFY(!pasek.findChild<QDoubleSpinBox*>()->isVisible());
+
+        OknoDoboru okno(*m_w, "K000001");
+        okno.show();
+        const QList<QDoubleSpinBox*> pola = okno.findChildren<QDoubleSpinBox*>();
+        pola[0]->setValue(180);   // wzrost → narty 165–175, kijki 122–130
+        pola[1]->setValue(27);    // stopa → but 42
+        auto* tabela = okno.findChild<QTableWidget*>();
+        QCOMPARE(tabela->rowCount(), 3);
+        QCOMPARE(tabela->item(0, 2)->text(), QString("Narty allmountain 170"));
+        QCOMPARE(tabela->item(1, 2)->text(), QString("Kijki 130"));
+        QCOMPARE(tabela->item(2, 2)->text(), QString("Buty narciarskie 42"));
+        okno.findChild<QCheckBox*>()->setChecked(true);
+        kliknij(okno, okno.findChildren<QPushButton*>().last()->text());
+        QCOMPARE(m_w->znajdzKlienta("K000001")->opisMiar(), QString("180 cm, but 42"));
+    }
+
+    void drobnaNaprawa()
+    {
+        Cennik cennik;
+        cennik.dodajNaprawe({"narty", "Ostrzenie", 40.0});
+        cennik.dodajNaprawe({"buty", "Klamra", 30.0});
+        OknoOplaty okno(*m_w->znajdzSprzet(NARTY), cennik, 400.0);
+        auto* lista = okno.findChild<QComboBox*>();
+        QCOMPARE(lista->count(), 1);
+        QCOMPARE(okno.kwota(), 400.0);
+        lista->setCurrentIndex(0);
+        emit lista->activated(0);
+        QCOMPARE(okno.kwota(), 40.0);
+        QCOMPARE(okno.usterka(), QString("Ostrzenie"));
     }
 
     void polskiePrzyciski()

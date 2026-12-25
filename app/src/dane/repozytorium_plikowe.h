@@ -8,16 +8,19 @@
 //
 // Format: jeden rekord w linii, pola rozdzielone ';', UTF-8. Puste linie i linie od '#' są pomijane.
 //   sprzet.txt        uid;typ;nazwa;stan;oddzial;lokalizacja;cechy
-//   klienci.txt       id;imie;nazwisko;telefon;konto            konto na stronie WWW, puste = bez konta
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   klienci.txt       id;imie;nazwisko;telefon;konto;wzrost;but;din;opiekun      konto na stronie WWW, puste = bez konta
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik    pracownik = kto przyjął zwrot
 //   cennik.txt        typ;cena_dzien;kaucja;kara_dzien;kara_uszkodzenie;kara_zgubienie;cena_godzina;cena_weekend;cena_tydzien
 //   komplety.txt      nazwa;typy;rabat_procent                    typy rozdzielone '+'
 //   oplaty.txt        nazwa;kwota
+//   zasady.txt        nazwa;wartosc                              ustawienia pracy (model/cennik.h)
+//   naprawy.txt       typ;nazwa;kwota
+//   platnosci.txt     czas;wypozyczenie;kwota;forma;opis;pracownik
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
 //   oddzialy.txt      id;telefon;szerokosc;dlugosc;godziny        informacje na stronę WWW (model/oddzial.h)
 //   firma.txt         klucz=wartość                               dane firmy na stronę WWW (czyta je www/strony.h)
-// Starsze pliki bez ostatnich kolumn (klienci.txt: 1, wypozyczenia.txt: 4, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
+// Starsze pliki bez ostatnich kolumn (klienci.txt: 5, wypozyczenia.txt: 5, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
 // Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik, oddziały)
 // i repozytorium_plikowe_wypozyczenia.cpp (Mateusz: klienci, wypożyczenia, pozycje).
@@ -57,10 +60,12 @@ public:
     bool wczytajCennik(Cennik& wynik, QString* blad = nullptr) override;
     bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
     bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) override;
+    bool wczytajPlatnosci(std::vector<Platnosc>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;
     bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) override;
+    bool zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad = nullptr) override;
 
 private:
     // Klasa wewnętrzna: jeden rekord pliku – pola rozdzielone ';' i numer linii (do komunikatów o błędach)
@@ -80,6 +85,8 @@ private:
     bool przykladDlaOddzialu(const QString& oddzial) const;
     bool wczytajOplaty(Cennik& cennik, QString* blad) const;
     bool wczytajKomplety(Cennik& cennik, QString* blad) const;
+    bool wczytajZasady(Cennik& cennik, QString* blad) const;
+    bool wczytajNaprawy(Cennik& cennik, QString* blad) const;
 
     // Zapis całego pliku naraz (QSaveFile – przy błędzie stary plik zostaje).
     // Pierwsza linia: komentarz z nazwami kolumn. ';' i znaki nowej linii w polach zamieniane na spacje.

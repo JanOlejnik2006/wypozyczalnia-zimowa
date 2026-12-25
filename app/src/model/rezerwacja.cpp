@@ -111,8 +111,11 @@ bool Rezerwacja::zJson(const QJsonObject& wiersz, Rezerwacja& wynik)
     r.m_taryfa = wiersz["taryfa"].toString();
     r.m_cena = wiersz["cena"].toDouble();
     r.m_kaucja = wiersz["kaucja"].toDouble();
+    r.m_godzina = QTime::fromString(wiersz["godzina"].toString().left(5), "HH:mm");   // w bazie "10:30:00"
     const QJsonObject konto = wiersz["konta"].toObject();
-    r.m_klient = Klient(QString(), konto["imie"].toString(), konto["nazwisko"].toString(), konto["telefon"].toString());
+    r.m_klient = konto.isEmpty() ? Klient(QString(), wiersz["klient_imie"].toString(), wiersz["klient_nazwisko"].toString(),
+                                          wiersz["klient_telefon"].toString())
+                                 : Klient(QString(), konto["imie"].toString(), konto["nazwisko"].toString(), konto["telefon"].toString());
     r.m_klient.ustawKonto(wiersz["konto"].toString());
     if (r.m_id.isEmpty() || !r.m_od.isValid() || r.m_do <= r.m_od || !pozycjeZJson(wiersz["pozycje"], r.m_pozycje)
         || !statusRezerwacjiZTekstu(wiersz["status"].toString(), r.m_status)) {

@@ -2,6 +2,12 @@
 
 #include <algorithm>
 
+namespace {
+
+const QString COFNIETE = "cofnięte";
+
+}  // namespace
+
 QString statusNaTekst(StatusWypozyczenia status)
 {
     return status == StatusWypozyczenia::Otwarte ? "otwarte" : "zamkniete";
@@ -299,6 +305,37 @@ double Wypozyczenie::sumaKar() const
 void Wypozyczenie::przedluz(const QDate& noweDataDo)
 {
     m_dataDo = noweDataDo;
+}
+
+QString Wypozyczenie::uwagi() const
+{
+    return m_uwagi;
+}
+
+bool Wypozyczenie::cofniete() const
+{
+    return m_uwagi == COFNIETE;
+}
+
+void Wypozyczenie::ustawUwagi(const QString& uwagi)
+{
+    m_uwagi = uwagi;
+}
+
+void Wypozyczenie::oznaczCofniete(const QDate& dzien)
+{
+    for (Pozycja& p : m_pozycje) {
+        p.ustawCene(0.0);
+        p.zwroc(dzien, 0.0, m_pracownik, COFNIETE);
+    }
+    m_kaucja = 0.0;
+    m_uwagi = COFNIETE;
+    zamknij();
+}
+
+void Wypozyczenie::ustawKlienta(const QString& idKlienta)
+{
+    m_idKlienta = idKlienta;
 }
 
 void Wypozyczenie::ustawPracownika(const QString& login)

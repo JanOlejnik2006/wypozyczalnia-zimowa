@@ -1,6 +1,6 @@
 // Rezerwacja (/rezerwacja) i konto klienta (/konto). Ceny, dostępność i zasady sprawdza serwer, tu jest tylko ich widok.
 
-import { $, dane, dzienSlownie, el, ileDni, krotko, opisRzeczy, pobierz, rysunek, stan, telefon, wyborTerminu, wyslij, zapisz, zl } from './strona.js';
+import { $, dane, dzienSlownie, el, godziny, ileDni, krotko, opisRzeczy, pobierz, rysunek, stan, telefon, wyborTerminu, wyslij, zapisz, zl } from './strona.js';
 
 const STATUSY = { nowa: 'czeka na odbiór', odebrana: 'odebrana', anulowana: 'anulowana', nieodebrana: 'nieodebrana' };
 const nazwaOddzialu = id => dane.oddzialy.find(o => o.id === id)?.nazwa || id;
@@ -76,6 +76,7 @@ function rezerwacja() {
     return;
   }
   const lista = el('div'), oddzialy = el('ul', { className: 'lista' }), zwrot = el('p', { className: 'szary' }), przeszkoda = el('p', { className: 'blad', role: 'status' }), potwierdzenie = el('div');
+  const godzina = el('select');
   let konto = null, wycena = null;
 
   const odswiez = async () => {
@@ -112,6 +113,12 @@ function rezerwacja() {
       return el('li', {}, el('label', { className: 'opcja' }, el('input', { type: 'radio', name: 'oddzial', checked: stan.gdzie === o.id, onchange: () => { stan.gdzie = o.id; odswiez(); } }),
         el('span', {}, o.nazwa, el('small', {}, braki.length ? 'brakuje: ' + braki.join(', ') : 'wszystko jest wolne'))));
     }));
+    // Pełne godziny, w których wybrany oddział jest otwarty w dniu odbioru
+    const o = dane.oddzialy.find(x => x.id === stan.gdzie), otwarcie = (o?.godziny && godziny(o, stan.od || dane.dzis)) || ['8:00', '18:00'];
+    const [od, ile] = otwarcie.map(g => g.split(':').map(Number)).map(([h, m]) => h + (m ? 1 : 0)), wybrana = godzina.value;
+    const pelne = Array.from({ length: Math.max(0, ile - od) }, (_, i) => `${String(od + i).padStart(2, '0')}:00`);
+    godzina.replaceChildren(new Option('jeszcze nie wiem', ''), ...pelne.map(g => new Option(g, g)));
+    godzina.value = pelne.includes(wybrana) ? wybrana : '';
     zwrot.textContent = `Zwrot: ${dzienSlownie(wycena.zwrot)}. W święta godziny mogą być inne, zadzwoń przed przyjazdem.`;
     przeszkoda.textContent = wycena.przeszkoda;   // także bez konta: szkoda zakładać je na termin, który się nie uda
   };
@@ -128,8 +135,8 @@ function rezerwacja() {
     przycisk.onclick = async () => {
       przycisk.disabled = true;
       try {
-        const { id } = await wyslij('/api/rezerwacje', { oddzial: stan.gdzie, od: stan.od || dane.dzis, dni: stan.dni, pozycje: stan.koszyk });
-        gotowe(id, wycena);
+        const { id } = await wyslij('/api/rezerwacje', { oddzial: stan.gdzie, od: stan.od || dane.dzis, dni: stan.dni, godzina: godzina.value, pozycje: stan.koszyk });
+        gotowe(id, wycena, godzina.value);
       } catch (problem) {
         await pobierz().then(odswiez).catch(() => {});   // ktoś mógł być szybszy – pokazujemy, co się zmieniło
         potwierdzenie.querySelector('.blad').textContent = problem.message;
@@ -146,16 +153,16 @@ function rezerwacja() {
     await odswiez();
   };
   pokaz(tytul('Rezerwacja'), el('div', { className: 'dwie' }, el('section', {}, el('h2', {}, 'Sprzęt'), lista),
-    el('section', {}, el('h2', {}, 'Kiedy i gdzie'), wyborTerminu(zmianaTerminu, false), zwrot, przeszkoda, el('h3', {}, 'Oddział'), oddzialy)), potwierdzenie);
+    el('section', {}, el('h2', {}, 'Kiedy i gdzie'), wyborTerminu(zmianaTerminu, false), el('div', { className: 'wybor' }, el('label', {}, 'O której przyjdziesz? Nie musisz podawać.', godzina)), zwrot, przeszkoda, el('h3', {}, 'Oddział'), oddzialy)), potwierdzenie);
   potwierdzenie.style.marginTop = '28px';
   mojeKonto().then(k => { konto = k; }).catch(() => {}).then(odswiez);
 }
 
-function gotowe(id, wycena) {
+function gotowe(id, wycena, godzina) {
   const o = dane.oddzialy.find(x => x.id === stan.gdzie);
   pokaz(tytul('Zarezerwowane'), el('div', { className: 'karta udalo' },
     el('p', {}, 'Numer rezerwacji: ', el('strong', {}, id)),
-    el('dl', { className: 'pary' }, ...[['Sprzęt', wycena.pozycje.map(p => p.opis).join(', ')], ['Oddział', `${o.nazwa}, ${o.adres || ''}`], ['Odbiór', dzienSlownie(stan.od || dane.dzis)],
+    el('dl', { className: 'pary' }, ...[['Sprzęt', wycena.pozycje.map(p => p.opis).join(', ')], ['Oddział', `${o.nazwa}, ${o.adres || ''}`], ['Odbiór', dzienSlownie(stan.od || dane.dzis) + (godzina ? `, około ${godzina}` : '')],
       ['Zwrot', dzienSlownie(wycena.zwrot)], ['Do zapłaty przy odbiorze', `${zl(wycena.cena)} i ${zl(wycena.kaucja)} kaucji`]].flatMap(([n, w]) => [el('dt', {}, n), el('dd', {}, w)])),
     el('p', { className: 'przyciski' }, el('a', { className: 'glowny', href: '/konto' }, 'Moje rezerwacje'), el('button', { className: 'drugi', onclick: () => print() }, 'Wydrukuj'))),
     el('p', {}, 'Weź ze sobą dokument ze zdjęciem. Sprzęt czeka do zamknięcia oddziału w dniu odbioru. Jeśli zmienisz plany, anuluj rezerwację na swoim koncie.'));
@@ -180,7 +187,7 @@ function mojeRezerwacje(konto) {
       location.href = '/rezerwacja';
     } }, 'Jeszcze raz');
     return el('li', { className: 'wiersz' }, el('span', {}, el('b', {}, r.id), ' ', el('span', { className: 'znacznik' }, STATUSY[r.status] || r.status),
-      el('small', {}, `${dzienSlownie(r.data_od)} – ${dzienSlownie(r.data_do)}, ${nazwaOddzialu(r.oddzial)}`),
+      el('small', {}, `${dzienSlownie(r.data_od)}${r.godzina ? ', ' + r.godzina.slice(0, 5) : ''} – ${dzienSlownie(r.data_do)}, ${nazwaOddzialu(r.oddzial)}`),
       el('small', {}, r.pozycje.map(opisRzeczy).join(', ')), blad),
     el('span', { className: 'ile' }, zl(r.cena)), ponow, r.status === 'nowa' ? anuluj : '');
   }));

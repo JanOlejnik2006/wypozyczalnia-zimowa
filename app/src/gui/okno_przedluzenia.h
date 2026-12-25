@@ -10,6 +10,9 @@
 #include <QDialog>
 #include <QString>
 
+#include "model/platnosc.h"
+
+class PasekPlatnosci;
 class QLabel;
 class QSpinBox;
 class Wypozyczalnia;
@@ -22,6 +25,7 @@ public:
                      QWidget* rodzic = nullptr);
 
     int ile() const;   // dni, a w taryfie godzinowej godzin
+    FormaPlatnosci forma() const;
 
 private:
     void przelicz();
@@ -32,4 +36,5 @@ private:
     QLabel* m_termin = nullptr;
     QLabel* m_doplata = nullptr;
     QLabel* m_rezerwacje = nullptr;
+    PasekPlatnosci* m_platnosc = nullptr;
 };

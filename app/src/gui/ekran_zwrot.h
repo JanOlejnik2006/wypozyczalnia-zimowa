@@ -20,6 +20,7 @@
 
 #include "logika/wypozyczalnia.h"
 
+class PasekPlatnosci;
 class QLabel;
 class QLineEdit;
 class QPushButton;
@@ -62,6 +63,11 @@ private:
     void zaznaczWszystkie();
     void oznaczUszkodzony(const QString& uid);   // pyta o opłatę
     void zwroc();
+    void zwrocWszystko();        // jeden przycisk, gdy wszystko wróciło całe i w terminie
+    void seriaZwrotow();         // sprzęt wielu klientów naraz
+    void przedluzKilka();
+    void cofnij();
+    void zapiszRozliczenie(const Wypozyczalnia::WynikZwrotu& ostatni);   // płatność, gdy wypożyczenie się zamknęło
     void zglosZgubienie();
     void obnizKare();            // za spóźnienie nie z winy klienta
     void wymien();               // jedna sztuka na inną tego samego rodzaju
@@ -81,6 +87,7 @@ private:
     QString m_idWypozyczenia;   // pokazywane wypożyczenie (zostaje po zamknięciu, żeby było widać rozliczenie)
     QSet<QString> m_doZwrotu;   // UID zaznaczone w kolumnie „Zwrot”
     QMap<QString, double> m_uszkodzone;   // UID zaznaczone w kolumnie „Uszkodzony” → opłata
+    QMap<QString, QString> m_usterki;     // UID → co się zepsuło
     QMap<QString, double> m_obnizone;     // UID → kara za spóźnienie niższa niż w cenniku
     QString m_powod;                      // dlaczego niższa
 
@@ -89,6 +96,10 @@ private:
     QLabel* m_naglowek = nullptr;
     QLabel* m_szczegoly = nullptr;
     QTableWidget* m_tabela = nullptr;
+    QLabel* m_brakuje = nullptr;     // duży napis: czego klient jeszcze nie oddał
+    QPushButton* m_calosc = nullptr;
+    QPushButton* m_cofnij = nullptr;
+    PasekPlatnosci* m_platnosc = nullptr;
     QPushButton* m_wszystkie = nullptr;
     QPushButton* m_zwroc = nullptr;
     QPushButton* m_zgubiony = nullptr;

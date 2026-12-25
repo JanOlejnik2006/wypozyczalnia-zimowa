@@ -813,6 +813,148 @@ private slots:
         QCOMPARE(ponownie->klienci().back().nazwisko(), QString("Nowak Testowa"));
         QCOMPARE(m_w->klienci().back().nazwisko(), QString("Nowak Testowa"));   // w pamięci to samo co w pliku
     }
+
+    // ------------------------------------------------------------------ ułatwienia przy ladzie
+
+    void cofanie()
+    {
+        QCOMPARE(m_w->doCofniecia(), QString());
+        QString id;
+        {
+            const Wypozyczalnia::Operacja operacja(*m_w, "wypożyczenie");
+            QVERIFY(m_w->wypozycz(ANNA, {NARTY, BUTY}, 1, &id));
+            QVERIFY(m_w->dodajPlatnosc(id, 540.0, FormaPlatnosci::Karta, "wypożyczenie i kaucja"));
+        }
+        QCOMPARE(m_w->pieniadzeDoCofniecia(), 540.0);
+
+        // Zwrot obu sztuk cofa się w całości: umowa znów otwarta, pieniądze i kary jak przedtem
+        m_zegar->przesun(2);
+        {
+            const Wypozyczalnia::Operacja operacja(*m_w, "zwrot");
+            Wypozyczalnia::WynikZwrotu wynik;
+            QVERIFY(m_w->zwroc(NARTY, true, nullptr, nullptr, 100.0));
+            QVERIFY(m_w->zwroc(BUTY, false, &wynik));
+            QVERIFY(m_w->dodajPlatnosc(id, -wynik.rozliczenie, FormaPlatnosci::Gotowka, "rozliczenie kaucji"));
+        }
+        QVERIFY(!m_w->znajdzWypozyczenie(id)->otwarte());
+        QVERIFY(m_w->cofnij());
+        QVERIFY(!m_w->cofnij());   // tylko ostatnia operacja
+        const auto poZwrocie = wczytajPonownie();
+        QVERIFY(poZwrocie->znajdzWypozyczenie(id)->otwarte());
+        QCOMPARE(poZwrocie->znajdzWypozyczenie(id)->sumaKar(), 0.0);
+        QCOMPARE(poZwrocie->znajdzSprzet(NARTY)->stan(), StanSprzetu::Wypozyczony);
+        QCOMPARE(poZwrocie->platnosci().size(), std::size_t(1));
+        QCOMPARE(poZwrocie->platnosci().front().forma, FormaPlatnosci::Karta);
+
+        // Przedłużenie wraca do starego terminu
+        const QDate termin = m_w->znajdzWypozyczenie(id)->dataDo();
+        {
+            const Wypozyczalnia::Operacja operacja(*m_w, "przedłużenie");
+            QVERIFY(m_w->przedluz(id, 2));
+        }
+        QVERIFY(m_w->cofnij());
+        QCOMPARE(m_w->znajdzWypozyczenie(id)->dataDo(), termin);
+    }
+
+    void cofnieteNieLiczySieWRaportach()
+    {
+        QString id;
+        {
+            const Wypozyczalnia::Operacja operacja(*m_w, "wypożyczenie");
+            QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1, &id));
+        }
+        QVERIFY(m_w->cofnij());
+        const auto ponownie = wczytajPonownie();
+        QVERIFY(ponownie->znajdzWypozyczenie(id)->cofniete());
+        QVERIFY(ponownie->znajdzSprzet(NARTY)->dostepny());
+        QVERIFY(ponownie->otwarte().empty());
+        QCOMPARE(RaportPrzychodu().wiersze(*ponownie).size(), std::size_t(0));
+        QString nastepne;
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1, &nastepne));
+        QVERIFY(nastepne != id);   // numer umowy się nie powtarza
+
+        // Sprzęt poszedł już do kogoś innego: nie ma czego cofać
+        {
+            const Wypozyczalnia::Operacja operacja(*m_w, "zwrot");
+            QVERIFY(m_w->zwroc(NARTY, false));
+        }
+        QVERIFY(m_w->wypozycz("K000002", {NARTY}, 1));
+        QString blad;
+        QVERIFY(!m_w->cofnij(&blad));
+        QVERIFY(blad.contains(nastepne));
+    }
+
+    void rabaty()
+    {
+        const Wypozyczalnia::Wycena wycena = m_w->wycen({NARTY, BUTY}, 1, "dzienna", nullptr, false, {10.0, "znajomy"});
+        QCOMPARE(wycena.cena, 81.0);
+        QCOMPARE(wycena.rabatDodatkowy, 9.0);
+        QCOMPARE(wycena.razem, 81.0 + 450.0);   // kaucja bez rabatu
+        QString blad;
+        QVERIFY(!m_w->wypozycz(ANNA, {NARTY}, 1, nullptr, &blad, "dzienna", nullptr, false, {10.0, " "}));
+        QVERIFY(blad.contains("powód"));
+        QString id;
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1, &id, nullptr, "dzienna", nullptr, false, {10.0, "zna;jomy"}));
+        QCOMPARE(wczytajPonownie()->znajdzWypozyczenie(id)->uwagi(), QString("rabat 10%: zna,jomy"));
+
+        // Stały klient: rabat od drugiego zakończonego wypożyczenia
+        QFile zasady(m_folder->filePath("zasady.txt"));
+        QVERIFY(zasady.open(QIODevice::WriteOnly));
+        zasady.write("staly_klient_od;1\nstaly_klient_rabat;5\n");
+        zasady.close();
+        QVERIFY(m_w->wczytaj());
+        QCOMPARE(m_w->rabatStalegoKlienta(ANNA).procent, 0.0);
+        QVERIFY(m_w->zwroc(NARTY, false));
+        QCOMPARE(m_w->rabatStalegoKlienta(ANNA).procent, 5.0);
+        QCOMPARE(m_w->rabatStalegoKlienta("K000002").procent, 0.0);
+    }
+
+    void podpowiedzi()
+    {
+        dodajKomplety("Komplet narciarski;narty+buty+kask;20\n");
+        QVERIFY(m_w->podpowiedzKompletu({NARTY}, 1, "dzienna").typ.isEmpty());   // brakuje dwóch rzeczy
+        const Wypozyczalnia::Podpowiedz p = m_w->podpowiedzKompletu({NARTY, BUTY}, 1, "dzienna");
+        QCOMPARE(p.typ, QString("kask"));
+        QCOMPARE(p.rabat, 21.0);           // 20% ze 105 zł
+        QCOMPARE(p.doplata, 15.0 - 21.0);  // z kaskiem wychodzi wręcz taniej
+
+        QVERIFY(m_w->wypozycz(ANNA, {NARTY}, 1));
+        QCOMPARE(m_w->podobneWolne(NARTY), QStringList{"Narty slalom 160"});
+        QVERIFY(m_w->podobneWolne(KASK_W_SERWISIE).isEmpty());   // kask M to nie „prawie L”
+    }
+
+    void grupaIMiary()
+    {
+        QString id;
+        QString blad;
+        QVERIFY(!m_w->dodajKlienta("", "SP 5", "", &id, &blad));
+        Klient::Dodatki grupa;
+        grupa.opiekun = "Jan; Lis";
+        QVERIFY2(m_w->dodajKlienta("", "SP 5 Zakopane", "", &id, &blad, grupa), qPrintable(blad));
+        Klient::Dodatki miary{178, "43", "6", ""};
+        QVERIFY(m_w->zmienKlienta(ANNA, "Anna", "Nowak", "600100200", nullptr, &miary));
+        const auto ponownie = wczytajPonownie();
+        QVERIFY(ponownie->znajdzKlienta(id)->grupa());
+        QCOMPARE(ponownie->znajdzKlienta(id)->dodatki().opiekun, QString("Jan Lis"));
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->opisMiar(), QString("178 cm, but 43, DIN 6"));
+    }
+
+    void polaczenieKlientow()
+    {
+        QString drugi;
+        QVERIFY(m_w->dodajKlienta("Ania", "Nowak", "", &drugi, nullptr, {170, "", "", ""}));
+        QString id;
+        QVERIFY(m_w->wypozycz(drugi, {NARTY}, 1, &id));
+        QVERIFY(!m_w->polaczKlientow(ANNA, ANNA));
+        QString blad;
+        QVERIFY2(m_w->polaczKlientow(ANNA, drugi, &blad), qPrintable(blad));
+        const auto ponownie = wczytajPonownie();
+        QVERIFY(!ponownie->znajdzKlienta(drugi));
+        QCOMPARE(ponownie->znajdzWypozyczenie(id)->idKlienta(), ANNA);
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->imie(), QString("Anna"));
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->dodatki().wzrost, 170);
+        QCOMPARE(ponownie->znajdzKlienta(ANNA)->telefon(), QString("600100200"));
+    }
 };
 
 QTEST_GUILESS_MAIN(TestWypozyczalnia)

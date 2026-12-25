@@ -2,6 +2,8 @@
 
 #include <algorithm>
 
+#include <QStringList>
+
 namespace {
 
 const char* USUNIETO = "usunięto";   // zamiast nazwiska, tak samo na serwerze (funkcja porzadki() w db/schema.sql)
@@ -58,6 +60,30 @@ QString Klient::konto() const
     return m_konto;
 }
 
+const Klient::Dodatki& Klient::dodatki() const
+{
+    return m_dodatki;
+}
+
+bool Klient::grupa() const
+{
+    return !m_dodatki.opiekun.isEmpty();
+}
+
+QString Klient::opisMiar() const
+{
+    QStringList miary;
+    if (m_dodatki.wzrost > 0) miary << QString("%1 cm").arg(m_dodatki.wzrost);
+    if (!m_dodatki.but.isEmpty()) miary << "but " + m_dodatki.but;
+    if (!m_dodatki.din.isEmpty()) miary << "DIN " + m_dodatki.din;
+    return miary.join(", ");
+}
+
+void Klient::ustawDodatki(const Dodatki& dodatki)
+{
+    m_dodatki = dodatki;
+}
+
 void Klient::ustawImie(const QString& imie)
 {
     m_imie = imie;
@@ -84,6 +110,7 @@ void Klient::usunDane()
     m_nazwisko = USUNIETO;
     m_telefon.clear();
     m_konto.clear();
+    m_dodatki = {};
 }
 
 bool Klient::usuniety() const

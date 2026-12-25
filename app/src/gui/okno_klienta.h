@@ -1,4 +1,4 @@
-// Okno z danymi klienta: nowy klient albo poprawka. Wspólne dla ekranów Wypożyczenie i Klienci.
+// Okno z danymi klienta: nowy klient albo poprawka, osoba albo grupa (szkoła na jednej umowie). Wspólne dla ekranów Wypożyczenie i Klienci.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -7,7 +7,10 @@
 
 #include <QDialog>
 
+class QCheckBox;
+class QFormLayout;
 class QLineEdit;
+class QSpinBox;
 class Wypozyczalnia;
 
 class OknoKlienta : public QDialog {
@@ -21,6 +24,7 @@ public:
     QString idKlienta() const;   // po zatwierdzeniu także nowego
 
 private:
+    void pokazPola();   // osoba albo grupa
     void zapisz();   // okno zostaje otwarte, dopóki dane są błędne
 
     Wypozyczalnia& m_wypozyczalnia;
@@ -29,4 +33,10 @@ private:
     QLineEdit* m_imie = nullptr;
     QLineEdit* m_nazwisko = nullptr;
     QLineEdit* m_telefon = nullptr;
+    QCheckBox* m_grupa = nullptr;
+    QLineEdit* m_opiekun = nullptr;
+    QSpinBox* m_wzrost = nullptr;
+    QLineEdit* m_but = nullptr;
+    QLineEdit* m_din = nullptr;
+    QFormLayout* m_uklad = nullptr;
 };

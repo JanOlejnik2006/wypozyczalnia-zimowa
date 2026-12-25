@@ -62,7 +62,7 @@ void Rezerwacje::zarezerwuj(const Konta::Sesja& sesja, const Stany::Koszyk& kosz
             return;
         }
         const Stany::Wycena wycena = m_stany.wycen(koszyk);
-        const QJsonObject wiersz{
+        QJsonObject wiersz{
             {"konto", sesja.idKonta},
             {"oddzial", koszyk.oddzial},
             {"data_od", koszyk.od.toString(Qt::ISODate)},
@@ -72,6 +72,7 @@ void Rezerwacje::zarezerwuj(const Konta::Sesja& sesja, const Stany::Koszyk& kosz
             {"cena", wycena.cena},
             {"kaucja", wycena.kaucja},
         };
+        if (koszyk.godzina.isValid()) wiersz["godzina"] = koszyk.godzina.toString("HH:mm");
         m_baza.dodaj("rezerwacje", wiersz, [this, sesja, koszyk, wycena, odpowiedz](const Baza::Wynik& wynik) {
             if (wynik.ok && !wynik.wiersze.isEmpty()) {
                 const QString id = wynik.wiersze.first()["id"].toString();
@@ -114,6 +115,7 @@ void Rezerwacje::potwierdz(const QString& email, const QString& id, const Stany:
                     "Dzień dobry,\n\nsprzęt czeka na Ciebie. Numer rezerwacji: " + id + "\n\n" + rzeczy
                         + "\nOddział: " + oddzial["nazwa"].toString() + ", " + oddzial["adres"].toString()
                         + "\nTelefon: " + oddzial["telefon"].toString() + "\nOdbiór: " + dzien(koszyk.od)
+                        + (koszyk.godzina.isValid() ? ", około " + koszyk.godzina.toString("HH:mm") : QString())
                         + "\nZwrot: " + dzien(koszyk.zwrot()) + "\nCena: " + zl(wycena.cena) + ", kaucja: " + zl(wycena.kaucja)
                         + "\n\nRezerwacja jest bezpłatna i do niczego nie zobowiązuje. Umowę podpisujesz i płacisz przy odbiorze,"
                           " weź ze sobą dokument ze zdjęciem. Jeśli zmienisz plany, anuluj rezerwację na swoim koncie."

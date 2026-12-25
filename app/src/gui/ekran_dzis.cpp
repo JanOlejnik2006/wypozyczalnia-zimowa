@@ -84,6 +84,7 @@ QString EkranDzis::podsumowanie() const
     int przyjete = 0;
     double przychod = 0.0;
     for (const Wypozyczenie& w : m_wypozyczalnia.wypozyczenia()) {
+        if (w.cofniete()) continue;
         if (w.dataOd() == dzis) {
             ++wydane;
             przychod += w.sumaCen();
