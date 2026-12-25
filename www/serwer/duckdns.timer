@@ -1,0 +1,9 @@
+[Unit]
+Description=Adres strony w DuckDNS co 5 minut
+
+[Timer]
+OnBootSec=30s
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
