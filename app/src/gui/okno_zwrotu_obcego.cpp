@@ -8,7 +8,9 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "gui/kwota.h"
 #include "gui/oplata_uszkodzenia.h"
+#include "gui/pasek_platnosci.h"
 #include "logika/obce_wypozyczenie.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
@@ -20,11 +22,6 @@ const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_OK = "#1a7f37";
 
 enum Kolumna { KolZwrot, KolUid, KolNazwa, KolUszkodzony, KolKary, KolDoplata, LiczbaKolumn };
-
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + " zł";
-}
 
 QTableWidgetItem* poleWyboru(bool zaznaczone)
 {
@@ -78,6 +75,7 @@ OknoZwrotuObcego::OknoZwrotuObcego(const Wypozyczalnia& wypozyczalnia, const Obc
     m_suma = new QLabel;
     m_suma->setTextFormat(Qt::RichText);
     m_suma->setWordWrap(true);
+    m_platnosc = new PasekPlatnosci;
 
     auto* przyciski = new QDialogButtonBox;
     m_przyjmij = przyciski->addButton("Przyjmij zwrot", QDialogButtonBox::AcceptRole);
@@ -88,6 +86,7 @@ OknoZwrotuObcego::OknoZwrotuObcego(const Wypozyczalnia& wypozyczalnia, const Obc
     uklad->addWidget(naglowek);
     uklad->addWidget(m_tabela, 1);
     uklad->addWidget(m_suma);
+    uklad->addWidget(m_platnosc);
     uklad->addWidget(przyciski);
 
     connect(przyciski, &QDialogButtonBox::accepted, this, &QDialog::accept);
@@ -128,14 +127,19 @@ void OknoZwrotuObcego::ustalOplate(int wiersz)
 {
     const Sprzet* sztuka = m_obce.sprzet(m_tabela->item(wiersz, KolUid)->text());
     const StrategiaCeny& taryfa = m_wypozyczalnia.strategia(m_obce.wypozyczenie().taryfa());
-    double kwota = 0.0;
-    const bool ok = zapytajOOplate(this, sztuka->nazwa(), taryfa.karaZaUszkodzenie(*sztuka), kwota);
+    OknoOplaty okno(*sztuka, m_wypozyczalnia.cennik(), taryfa.karaZaUszkodzenie(*sztuka), this);
+    const bool ok = okno.exec() == QDialog::Accepted;
     QTableWidgetItem* pole = m_tabela->item(wiersz, KolUszkodzony);
     m_tabela->blockSignals(true);
     pole->setCheckState(ok ? Qt::Checked : Qt::Unchecked);
-    pole->setData(Qt::UserRole, ok ? QVariant(kwota) : QVariant());
+    pole->setData(Qt::UserRole, ok ? QVariant(okno.kwota()) : QVariant());
     m_tabela->blockSignals(false);
     przelicz();
+}
+
+FormaPlatnosci OknoZwrotuObcego::forma() const
+{
+    return m_platnosc->forma();
 }
 
 bool OknoZwrotuObcego::przyjmijSkan(const QString& uid)
@@ -168,9 +172,12 @@ void OknoZwrotuObcego::przelicz()
     m_tabela->blockSignals(false);
 
     QString tekst = QString("Do zwrotu: %1 szt., kary i dopłaty: <b>%2</b>").arg(ile).arg(zl(suma));
-    if (ile > 0 && ile == m_tabela->rowCount()) {
+    const bool wszystko = ile > 0 && ile == m_tabela->rowCount();
+    m_platnosc->setVisible(wszystko);
+    if (wszystko) {
         const Wypozyczenie& w = m_obce.wypozyczenie();
         const double rozliczenie = w.kaucja() - w.sumaKar() - suma;
+        m_platnosc->ustawKwote(-rozliczenie);
         tekst += QString("<br>To cały sprzęt z tego wypożyczenia – <b style='color:%1'>%2: %3</b>")
                      .arg(rozliczenie >= 0 ? KOLOR_OK : KOLOR_BLAD,
                           rozliczenie >= 0 ? "zwrot kaucji dla klienta" : "dopłata klienta", zl(qAbs(rozliczenie)));

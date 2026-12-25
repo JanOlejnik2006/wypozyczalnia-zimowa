@@ -13,6 +13,7 @@
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
 #include "logika/strategia_ceny.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 
 Wypozyczalnia::Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, const QString& oddzial)
@@ -24,9 +25,10 @@ Wypozyczalnia::Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, con
     m_strategie.push_back(std::make_unique<CenaGodzinowa>(m_cennik));
     m_strategie.push_back(std::make_unique<CenaWeekendowa>(m_cennik));
     m_strategie.push_back(std::make_unique<CenaTygodniowa>(m_cennik));
+    m_zaplecze = std::make_unique<Zaplecze>(*this, m_repozytorium);
 }
 
-// Destruktor tutaj, bo w nagłówku StrategiaCeny jest tylko zapowiedziana (unique_ptr musi znać pełny typ)
+// Destruktor tutaj, bo w nagłówku StrategiaCeny i Zaplecze są tylko zapowiedziane (unique_ptr musi znać pełny typ)
 Wypozyczalnia::~Wypozyczalnia() = default;
 
 // ------------------------------------------------------------------ wczytanie
@@ -37,13 +39,16 @@ bool Wypozyczalnia::wczytaj(QString* blad)
     std::vector<std::unique_ptr<Sprzet>> sprzet;
     std::vector<Klient> klienci;
     std::vector<Wypozyczenie> wypozyczenia;
+    std::vector<Platnosc> platnosci;
     Cennik cennik;
 
     // Polimorfizm: Repozytorium& – tu nie wiadomo, czy dane są w plikach, czy na serwerze
     if (!m_repozytorium.wczytajCennik(cennik, blad)
         || !m_repozytorium.wczytajSprzet(sprzet, blad)
         || !m_repozytorium.wczytajKlientow(klienci, blad)
-        || !m_repozytorium.wczytajWypozyczenia(wypozyczenia, blad)) {
+        || !m_repozytorium.wczytajWypozyczenia(wypozyczenia, blad)
+        || !m_repozytorium.wczytajPlatnosci(platnosci, blad)
+        || !m_zaplecze->wczytaj(blad)) {
         return false;
     }
 
@@ -81,8 +86,24 @@ bool Wypozyczalnia::wczytaj(QString* blad)
     m_sprzet = std::move(sprzet);
     m_klienci = std::move(klienci);
     m_wypozyczenia = std::move(wypozyczenia);
+    m_platnosci = std::move(platnosci);
+    m_kroki.clear();
     m_cennik = cennik;   // strategie trzymają referencję do m_cennik, więc widzą nowy cennik
     m_wczytane = true;
+    return true;
+}
+
+Zaplecze& Wypozyczalnia::zaplecze() const
+{
+    return *m_zaplecze;
+}
+
+bool Wypozyczalnia::zmienCennik(const Cennik& nowy, QString* blad)
+{
+    if (!moznaDodawac(blad) || !m_repozytorium.zapiszCennik(nowy, blad)) {
+        return false;
+    }
+    m_cennik = nowy;
     return true;
 }
 
@@ -272,7 +293,7 @@ std::vector<const Klient*> Wypozyczalnia::szukajKlientow(const QString& fraza) c
 }
 
 bool Wypozyczalnia::dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
-                                 QString* idNowego, QString* blad)
+                                 QString* idNowego, QString* blad, const Klient::Dodatki& dodatki)
 {
     if (!moznaDodawac(blad)) {
         return false;
@@ -280,12 +301,14 @@ bool Wypozyczalnia::dodajKlienta(const QString& imie, const QString& nazwisko, c
     QString i = imie;
     QString n = nazwisko;
     QString t = telefon;
-    if (!sprawdzKlienta(i, n, t, blad)) {
+    const Klient::Dodatki d = czysteDodatki(dodatki);
+    if (!sprawdzKlienta(i, n, t, !d.opiekun.isEmpty(), blad)) {
         return false;
     }
 
     const QString id = noweIdKlienta();
     m_klienci.emplace_back(id, i, n, t);
+    m_klienci.back().ustawDodatki(d);
     if (!m_repozytorium.zapiszKlientow(m_klienci, blad)) {
         m_klienci.pop_back();
         return false;
@@ -329,14 +352,54 @@ const Sprzet* Wypozyczalnia::sprzetDoWypozyczenia(const QString& uid, QString* b
 }
 
 Wypozyczalnia::Wycena Wypozyczalnia::wycen(const QStringList& uidy, int ile, const QString& taryfa,
-                                           const Rezerwacja* rezerwacja) const
+                                           const Rezerwacja* rezerwacja, bool sprowadzone,
+                                           const Cennik::Rabat& rabat) const
 {
     const StrategiaCeny& wybrana = strategia(taryfa);
     Wycena wycena = policz(uidy, m_zegar.dzis(), ile, wybrana);
     if (rezerwacja && !wybrana.godzinowa()) {
         zastosujRezerwacje(wycena, uidy, ile, *rezerwacja);
     }
+    if (rabat.procent > 0) {
+        for (double& cena : wycena.ceny) {
+            const double poRabacie = std::round(cena * (100.0 - rabat.procent)) / 100.0;
+            wycena.rabatDodatkowy += cena - poRabacie;
+            cena = poRabacie;
+        }
+        wycena.cena -= wycena.rabatDodatkowy;
+        wycena.razem -= wycena.rabatDodatkowy;
+    }
+    if (sprowadzone) {
+        for (auto cena = wycena.ceny.begin(); cena != wycena.ceny.end(); ++cena) {
+            if (!zInnegoOddzialu(cena.key())) continue;
+            *cena += m_cennik.oplaty().zamowienie;
+            wycena.doplata += m_cennik.oplaty().zamowienie;
+        }
+        wycena.cena += wycena.doplata;
+        wycena.razem += wycena.doplata;
+    }
     return wycena;
+}
+
+bool Wypozyczalnia::zInnegoOddzialu(const QString& uid) const
+{
+    const Sprzet* sztuka = znajdzSprzet(uid);
+    return sztuka && sztuka->oddzial() != m_oddzial;
+}
+
+QString Wypozyczalnia::najtanszaTaryfa(const QStringList& uidy, int dni) const
+{
+    QString najlepsza = strategia().klucz();
+    double cena = wycen(uidy, dni, najlepsza).cena;
+    for (const StrategiaCeny* taryfa : dostepneStrategie()) {
+        if (taryfa->godzinowa()) continue;
+        const double inna = wycen(uidy, dni, taryfa->klucz()).cena;
+        if (inna < cena - 0.005) {
+            cena = inna;
+            najlepsza = taryfa->klucz();
+        }
+    }
+    return najlepsza;
 }
 
 Wypozyczalnia::Wycena Wypozyczalnia::policz(const QStringList& uidy, const QDate& od, int ile,
@@ -385,7 +448,8 @@ Wypozyczalnia::Wycena Wypozyczalnia::wycenZestaw(const std::vector<const Sprzet*
 }
 
 bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
-                             QString* idNowego, QString* blad, const QString& taryfa, const Rezerwacja* rezerwacja)
+                             QString* idNowego, QString* blad, const QString& taryfa, const Rezerwacja* rezerwacja,
+                             bool sprowadzone, const Cennik::Rabat& rabat)
 {
     const Klient* klient = znajdzKlienta(idKlienta);
     if (!klient) {
@@ -399,6 +463,10 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
     const StrategiaCeny* strategia = znajdzStrategie(taryfa);
     if (!strategia || !strategia->dostepna()) {
         if (blad) *blad = "nieznana taryfa „" + taryfa + "”";
+        return false;
+    }
+    if (rabat.procent < 0 || rabat.procent > 99 || (rabat.procent > 0 && rabat.powod.trimmed().isEmpty())) {
+        if (blad) *blad = "rabat musi mieć powód i wynosić od 0 do 99%";
         return false;
     }
     if (ile < 1) {
@@ -427,11 +495,15 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
     const QDateTime teraz = m_zegar.teraz();
     const QDate dzis = teraz.date();
     const QString id = noweIdWypozyczenia();
-    const Wycena wycena = wycen(czyste, ile, taryfa, rezerwacja);
+    const Wycena wycena = wycen(czyste, ile, taryfa, rezerwacja, sprowadzone, rabat);
     Wypozyczenie nowe(id, klient->id(), m_oddzial, dzis, strategia->godzinowa() ? dzis : dzis.addDays(ile),
                       wycena.kaucja);
     nowe.ustawTaryfe(strategia->klucz());
     nowe.ustawPracownika(m_pracownik);
+    if (rabat.procent > 0) {
+        QString powod = rabat.powod;
+        nowe.ustawUwagi(QString("rabat %1%: %2").arg(rabat.procent).arg(powod.replace(';', ',').simplified()));
+    }
     if (strategia->godzinowa()) {
         nowe.ustawGodziny(teraz.time(), ile);
     }
@@ -453,6 +525,12 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
         zapiszWszystko(nullptr);
         return false;
     }
+    Krok krok{id, std::nullopt, {}};
+    for (const QString& uid : czyste) {
+        krok.sprzet.push_back({uid, StanSprzetu::Dostepny, m_oddzial, StanSprzetu::Wypozyczony});
+    }
+    zapamietaj(std::move(krok));
+    m_zaplecze->zdejmij(czyste);   // wydane, więc już nie odłożone; błąd zapisu nic tu nie zmienia
     const QString idRezerwacji = rezerwacja ? rezerwacja->id() : QString();
     zglos("wypozyczenie", czyste.size() == 1 ? czyste.first() : QString(), czyste, &m_wypozyczenia.back(), idRezerwacji);
     m_rezerwacje.removeIf([&idRezerwacji](const Rezerwacja& r) { return r.id() == idRezerwacji; });   // odebrana
@@ -496,35 +574,97 @@ bool Wypozyczalnia::przedluz(const QString& idWypozyczenia, int dodatkowe, doubl
     }
 
     const Wypozyczenie poprzednie = *w;
-    if (taryfa.godzinowa()) {
-        w->ustawGodziny(w->godzinaOd(), w->godziny() + dodatkowe);
-    } else {
-        w->przedluz(w->dataDo().addDays(dodatkowe));
-    }
-
-    // Nowa cena niezwróconych sztuk za cały (dłuższy) okres; dopłata = różnica.
-    // Komplety liczone ze wszystkich sztuk, także już oddanych – rabat z wypożyczenia zostaje.
-    QStringList uidy;
-    for (const Wypozyczenie::Pozycja& p : w->pozycje()) {
-        uidy.append(p.uid());
-    }
-    const Wycena wycena = policz(uidy, w->dataOd(), w->okres(), taryfa);
-    double roznica = 0.0;
-    for (Wypozyczenie::Pozycja& p : w->pozycje()) {
-        if (p.zwrocona()) {
-            continue;
-        }
-        const double nowaCena = wycena.ceny.value(p.uid());
-        roznica += nowaCena - p.cena();
-        p.ustawCene(nowaCena);
-    }
-
+    *w = przedluzone(poprzednie, dodatkowe, doplata);
     if (!m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, blad)) {
         *w = poprzednie;
         return false;
     }
+    zapamietaj({w->id(), poprzednie, {}});
     zglos("przedluzenie", QString(), {}, w);
+    return true;
+}
+
+double Wypozyczalnia::kosztPrzedluzenia(const QString& idWypozyczenia, int dodatkowe) const
+{
+    const Wypozyczenie* w = znajdzWypozyczenie(idWypozyczenia);
+    double doplata = 0.0;
+    if (w && dodatkowe > 0) przedluzone(*w, dodatkowe, &doplata);
+    return doplata;
+}
+
+Wypozyczenie Wypozyczalnia::przedluzone(Wypozyczenie w, int dodatkowe, double* doplata) const
+{
+    const StrategiaCeny& taryfa = strategia(w.taryfa());
+    // Komplety liczone ze wszystkich sztuk, także już oddanych – rabat z wypożyczenia zostaje.
+    // Sztuki oddane w ramach wymiany pomijamy: w komplecie jest ta, na którą je wymieniono.
+    QStringList uidy;
+    for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
+        if (!p.wymieniona()) uidy.append(p.uid());
+    }
+    const Wycena przed = policz(uidy, w.dataOd(), w.okres(), taryfa);
+    if (taryfa.godzinowa()) {
+        w.ustawGodziny(w.godzinaOd(), w.godziny() + dodatkowe);
+    } else {
+        w.przedluz(w.dataDo().addDays(dodatkowe));
+    }
+    const Wycena po = policz(uidy, w.dataOd(), w.okres(), taryfa);
+
+    // Niezwrócone sztuki drożeją o różnicę między dłuższym a dotychczasowym okresem,
+    // więc cena z rezerwacji i dopłata za sprowadzenie zostają
+    double roznica = 0.0;
+    for (Wypozyczenie::Pozycja& p : w.pozycje()) {
+        if (p.zwrocona()) continue;
+        const double wiecej = po.ceny.value(p.uid()) - przed.ceny.value(p.uid());
+        roznica += wiecej;
+        p.ustawCene(p.cena() + wiecej);
+    }
     if (doplata) *doplata = roznica;
+    return w;
+}
+
+bool Wypozyczalnia::wymien(const QString& uidStarej, const QString& uidNowej, bool niesprawna, QString* blad)
+{
+    const QString stary = uidStarej.trimmed().toUpper();
+    const QString nowy = uidNowej.trimmed().toUpper();
+    Wypozyczenie* w = wypozyczenieDoZmiany(stary);
+    Sprzet* oddawana = sprzetDoZmiany(stary);
+    if (!w || !oddawana) {
+        if (blad) *blad = "sprzęt " + stary + " nie jest wypożyczony";
+        return false;
+    }
+    if (!sprzetDoWypozyczenia(nowy, blad)) {
+        return false;
+    }
+    Sprzet* wydawana = sprzetDoZmiany(nowy);
+    if (wydawana->typ() != oddawana->typ()) {
+        if (blad) *blad = "wymienić można na ten sam rodzaj sprzętu (" + oddawana->typ() + "), a to jest " + wydawana->typ();
+        return false;
+    }
+    if (w->pozycja(nowy)) {
+        if (blad) *blad = wydawana->nazwa() + " był(a) już w tym wypożyczeniu";
+        return false;
+    }
+
+    // Stara pozycja zostaje jako oddana za 0 zł, a jej cena przechodzi na nową – suma się nie zmienia
+    const Wypozyczenie poprzednie = *w;
+    const QString poprzedniaLokalizacja = oddawana->lokalizacja();
+    const double cena = w->pozycja(stary)->cena();
+    w->pozycja(stary)->ustawCene(0.0);
+    w->pozycja(stary)->zwroc(m_zegar.dzis(), 0.0, m_pracownik, "wymiana na " + nowy);
+    w->dodajPozycje(Wypozyczenie::Pozycja(nowy, cena));
+    oddawana->ustawStan(niesprawna ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny);
+    oddawana->ustawLokalizacje(m_oddzial);
+    wydawana->ustawStan(StanSprzetu::Wypozyczony);
+    if (!zapiszWszystko(blad)) {
+        *w = poprzednie;
+        oddawana->ustawStan(StanSprzetu::Wypozyczony);
+        oddawana->ustawLokalizacje(poprzedniaLokalizacja);
+        wydawana->ustawStan(StanSprzetu::Dostepny);
+        zapiszWszystko(nullptr);
+        return false;
+    }
+    m_kroki.clear();   // wymianę odkręca się wymianą
+    zglos("zwrot", stary, {stary, nowy}, w);
     return true;
 }
 
@@ -547,18 +687,29 @@ Wypozyczenie* Wypozyczalnia::wypozyczenieDoZmiany(const QString& uid)
     return const_cast<Wypozyczenie*>(wypozyczenieSprzetu(uid));
 }
 
-bool Wypozyczalnia::zwroc(const QString& uid, bool uszkodzony, WynikZwrotu* wynik, QString* blad, double oplata)
+bool Wypozyczalnia::zwroc(const QString& uid, bool uszkodzony, WynikZwrotu* wynik, QString* blad, double oplata,
+                          double zaSpoznienie, const QString& powod)
 {
-    return zakonczSztuke(uid, uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny, wynik, blad, oplata);
+    return zakonczSztuke(uid, uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny, wynik, blad, oplata,
+                         zaSpoznienie, powod);
 }
 
-bool Wypozyczalnia::zglosZgubienie(const QString& uid, WynikZwrotu* wynik, QString* blad)
+bool Wypozyczalnia::zglosZgubienie(const QString& uid, WynikZwrotu* wynik, QString* blad, double oplata,
+                                   double zaSpoznienie, const QString& powod)
 {
-    return zakonczSztuke(uid, StanSprzetu::Zgubiony, wynik, blad);
+    return zakonczSztuke(uid, StanSprzetu::Zgubiony, wynik, blad, oplata, zaSpoznienie, powod);
+}
+
+Wypozyczalnia::WynikZwrotu Wypozyczalnia::kosztZwrotu(const QString& uid, StanSprzetu stan, double oplata,
+                                                      double zaSpoznienie) const
+{
+    const Sprzet* sztuka = znajdzSprzet(uid);
+    const Wypozyczenie* w = wypozyczenieSprzetu(uid);
+    return sztuka && w ? policzKary(*w, *sztuka, stan, oplata, zaSpoznienie) : WynikZwrotu{};
 }
 
 Wypozyczalnia::WynikZwrotu Wypozyczalnia::policzKary(const Wypozyczenie& w, const Sprzet& sztuka,
-                                                     StanSprzetu nowyStan, double oplata) const
+                                                     StanSprzetu nowyStan, double oplata, double zaSpoznienie) const
 {
     // Kary przez StrategiaCeny& (polimorfizm)
     const StrategiaCeny& taryfa = strategia(w.taryfa());
@@ -569,8 +720,13 @@ Wypozyczalnia::WynikZwrotu Wypozyczalnia::policzKary(const Wypozyczenie& w, cons
     wy.godzinySpoznienia = w.godzinySpoznienia(teraz);
     wy.karaSpoznienie = taryfa.karaZaSpoznienie(sztuka, wy.dniSpoznienia)
                         + taryfa.doplataZaGodziny(sztuka, wy.godzinySpoznienia);
+    // Obsługa może kwotę z cennika obniżyć, nigdy podnieść
+    if (zaSpoznienie >= 0) {
+        wy.karaSpoznienie = std::min(zaSpoznienie, wy.karaSpoznienie);
+    }
     if (nowyStan == StanSprzetu::Zgubiony) {
-        wy.karaUszkodzenie = taryfa.karaZaZgubienie(sztuka);
+        const double zCennika = taryfa.karaZaZgubienie(sztuka);
+        wy.karaUszkodzenie = oplata < 0 ? zCennika : std::min(oplata, zCennika);
     } else if (nowyStan == StanSprzetu::Uszkodzony) {
         const double zCennika = taryfa.karaZaUszkodzenie(sztuka);
         wy.karaUszkodzenie = oplata < 0 ? zCennika : std::min(oplata, zCennika);
@@ -580,7 +736,7 @@ Wypozyczalnia::WynikZwrotu Wypozyczalnia::policzKary(const Wypozyczenie& w, cons
 }
 
 bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad,
-                                  double oplata)
+                                  double oplata, double zaSpoznienie, const QString& powod)
 {
     const QString u = uid.trimmed().toUpper();
     Sprzet* sztuka = sprzetDoZmiany(u);
@@ -595,13 +751,15 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
     }
 
     const QDate dzis = m_zegar.dzis();
-    WynikZwrotu wy = policzKary(*w, *sztuka, nowyStan, oplata);
+    WynikZwrotu wy = policzKary(*w, *sztuka, nowyStan, oplata, zaSpoznienie);
+    QString uwagi = powod;
+    uwagi = uwagi.replace(';', ',').simplified();   // średnik rozdziela pola w pliku
 
     const Wypozyczenie poprzednie = *w;
     const StanSprzetu poprzedniStan = sztuka->stan();
     const QString poprzedniaLokalizacja = sztuka->lokalizacja();
 
-    w->pozycja(u)->zwroc(dzis, wy.kara, m_pracownik);
+    w->pozycja(u)->zwroc(dzis, wy.kara, m_pracownik, uwagi);
     sztuka->ustawStan(nowyStan);
     if (nowyStan != StanSprzetu::Zgubiony) {
         sztuka->ustawLokalizacje(m_oddzial);   // oddany w tym oddziale
@@ -619,6 +777,7 @@ bool Wypozyczalnia::zakonczSztuke(const QString& uid, StanSprzetu nowyStan, Wyni
         zapiszWszystko(nullptr);
         return false;
     }
+    zapamietaj({w->id(), poprzednie, {{u, poprzedniStan, poprzedniaLokalizacja, nowyStan}}});
     zglos("zwrot", u, {u}, w);
     if (wynik) *wynik = wy;
     return true;
@@ -641,7 +800,9 @@ double Wypozyczalnia::doOddania(const QString& uid, const Wypozyczenie** wypozyc
     // Kara w pliku to suma; za spóźnienie nic się nie oddaje
     const Wypozyczenie::Pozycja& p = *ostatnie->pozycja(sztuka->uid());
     const StrategiaCeny& taryfa = strategia(ostatnie->taryfa());
-    const double zaSpoznienie = taryfa.karaZaSpoznienie(*sztuka, ostatnie->dniSpoznienia(p.dataZwrotu()));
+    // Przy obniżonej karze (jest powód) nie wiadomo, ile z niej było za spóźnienie – decyduje obsługa
+    const double zaSpoznienie = p.uwagi().isEmpty()
+        ? taryfa.karaZaSpoznienie(*sztuka, ostatnie->dniSpoznienia(p.dataZwrotu())) : 0.0;
     if (wypozyczenie) *wypozyczenie = ostatnie;
     return std::max(0.0, std::min(p.kara() - zaSpoznienie, taryfa.karaZaUszkodzenie(*sztuka)));
 }
@@ -657,7 +818,7 @@ bool Wypozyczalnia::oddajRoznice(const QString& uid, double kwota, QString* blad
     const QString u = uid.trimmed().toUpper();
     Wypozyczenie::Pozycja& p = *const_cast<Wypozyczenie*>(w)->pozycja(u);
     const Wypozyczenie::Pozycja poprzednia = p;
-    p.zwroc(p.dataZwrotu(), std::max(0.0, p.kara() - kwota), p.pracownikZwrotu());
+    p.zwroc(p.dataZwrotu(), std::max(0.0, p.kara() - kwota), p.pracownikZwrotu(), p.uwagi());
     if (!m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, blad)) {
         p = poprzednia;
         return false;
@@ -684,12 +845,21 @@ const Wypozyczenie* Wypozyczalnia::znajdzWypozyczenie(const QString& id) const
     return nullptr;
 }
 
+const Klient* Wypozyczalnia::takiSamKlient(const QString& nazwisko, const QString& telefon) const
+{
+    const Klient szukany({}, {}, nazwisko.simplified(), telefon.simplified());
+    const auto znaleziony = std::find_if(m_klienci.begin(), m_klienci.end(), [&szukany](const Klient& k) {
+        return !k.usuniety() && k.taSamaOsoba(szukany);
+    });
+    return znaleziony == m_klienci.end() ? nullptr : &*znaleziony;
+}
+
 bool Wypozyczalnia::maPrzeterminowane(const QString& idKlienta) const
 {
     const QString szukany = idKlienta.trimmed().toUpper();
-    const QDate dzis = m_zegar.dzis();
+    const QDateTime teraz = m_zegar.teraz();
     for (const Wypozyczenie& w : m_wypozyczenia) {
-        if (w.idKlienta() == szukany && w.przeterminowane(dzis)) {
+        if (w.idKlienta() == szukany && w.przeterminowane(teraz)) {
             return true;
         }
     }
@@ -708,9 +878,9 @@ QSet<QString> Wypozyczalnia::spoznieni() const
 std::vector<const Wypozyczenie*> Wypozyczalnia::przeterminowane() const
 {
     std::vector<const Wypozyczenie*> wynik;
-    const QDate dzis = m_zegar.dzis();
+    const QDateTime teraz = m_zegar.teraz();
     for (const Wypozyczenie& w : m_wypozyczenia) {
-        if (w.przeterminowane(dzis)) {
+        if (w.przeterminowane(teraz)) {
             wynik.push_back(&w);
         }
     }

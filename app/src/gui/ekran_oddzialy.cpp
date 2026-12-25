@@ -15,6 +15,7 @@
 
 #include "dane/kolejka_sync.h"
 #include "dane/siec_oddzialow.h"
+#include "gui/kwota.h"
 #include "logika/wypozyczalnia.h"
 
 namespace {
@@ -22,11 +23,6 @@ namespace {
 const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_SZARY = "#6e7781";
 const char* KOLOR_UWAGA = "#bc4c00";
-
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + " zł";
-}
 
 QTableWidget* tabela(const QStringList& naglowki, int rozciagana)
 {

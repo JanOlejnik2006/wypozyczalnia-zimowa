@@ -2,6 +2,12 @@
 
 #include <algorithm>
 
+namespace {
+
+const QString COFNIETE = "cofnięte";
+
+}  // namespace
+
 QString statusNaTekst(StatusWypozyczenia status)
 {
     return status == StatusWypozyczenia::Otwarte ? "otwarte" : "zamkniete";
@@ -61,11 +67,23 @@ void Wypozyczenie::Pozycja::ustawCene(double cena)
     m_cena = cena;
 }
 
-void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara, const QString& pracownik)
+void Wypozyczenie::Pozycja::zwroc(const QDate& data, double kara, const QString& pracownik,
+                                  const QString& uwagi)
 {
     m_dataZwrotu = data;
+    m_uwagi = uwagi;
     m_kara = kara;
     m_pracownikZwrotu = pracownik;
+}
+
+QString Wypozyczenie::Pozycja::uwagi() const
+{
+    return m_uwagi;
+}
+
+bool Wypozyczenie::Pozycja::wymieniona() const
+{
+    return zwrocona() && m_cena == 0.0 && m_uwagi.startsWith("wymiana");
 }
 
 QString Wypozyczenie::Pozycja::pracownikZwrotu() const
@@ -239,6 +257,18 @@ bool Wypozyczenie::przeterminowane(const QDate& dzis) const
     return otwarte() && dzis > m_dataDo && liczbaNiezwroconych() > 0;
 }
 
+bool Wypozyczenie::przeterminowane(const QDateTime& teraz) const
+{
+    return przeterminowane(teraz.date()) || (otwarte() && liczbaNiezwroconych() > 0 && godzinySpoznienia(teraz) > 0);
+}
+
+QString Wypozyczenie::opisSpoznienia(const QDateTime& teraz) const
+{
+    const int dni = dniSpoznienia(teraz.date());
+    if (dni == 0) return QString("%1 godz.").arg(godzinySpoznienia(teraz));
+    return dni == 1 ? QString("1 dzień") : QString("%1 dni").arg(dni);
+}
+
 int Wypozyczenie::dniSpoznienia(const QDate& dzis) const
 {
     return std::max<int>(0, static_cast<int>(m_dataDo.daysTo(dzis)));
@@ -275,6 +305,37 @@ double Wypozyczenie::sumaKar() const
 void Wypozyczenie::przedluz(const QDate& noweDataDo)
 {
     m_dataDo = noweDataDo;
+}
+
+QString Wypozyczenie::uwagi() const
+{
+    return m_uwagi;
+}
+
+bool Wypozyczenie::cofniete() const
+{
+    return m_uwagi == COFNIETE;
+}
+
+void Wypozyczenie::ustawUwagi(const QString& uwagi)
+{
+    m_uwagi = uwagi;
+}
+
+void Wypozyczenie::oznaczCofniete(const QDate& dzien)
+{
+    for (Pozycja& p : m_pozycje) {
+        p.ustawCene(0.0);
+        p.zwroc(dzien, 0.0, m_pracownik, COFNIETE);
+    }
+    m_kaucja = 0.0;
+    m_uwagi = COFNIETE;
+    zamknij();
+}
+
+void Wypozyczenie::ustawKlienta(const QString& idKlienta)
+{
+    m_idKlienta = idKlienta;
 }
 
 void Wypozyczenie::ustawPracownika(const QString& login)

@@ -11,8 +11,10 @@
 #include <vector>
 
 #include "gui/odbiorca_skanu.h"
+#include "model/platnosc.h"
 
 class ObceWypozyczenie;
+class PasekPlatnosci;
 class QLabel;
 class QPushButton;
 class QTableWidget;
@@ -33,6 +35,7 @@ public:
                      QWidget* rodzic = nullptr);
 
     std::vector<Wybor> wybrane() const;   // sztuki zaznaczone do zwrotu
+    FormaPlatnosci forma() const;
     bool przyjmijSkan(const QString& uid) override;
 
 private:
@@ -44,5 +47,6 @@ private:
     const ObceWypozyczenie& m_obce;
     QTableWidget* m_tabela = nullptr;
     QLabel* m_suma = nullptr;
+    PasekPlatnosci* m_platnosc = nullptr;
     QPushButton* m_przyjmij = nullptr;
 };

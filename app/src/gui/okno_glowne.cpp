@@ -1,7 +1,10 @@
 #include "gui/okno_glowne.h"
 
 #include <QAction>
+#include <QActionGroup>
 #include <QApplication>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -14,11 +17,13 @@
 #include <QTabWidget>
 #include <QTime>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "czytnik/czytnik_klawiatura.h"
 #include "czytnik/czytnik_serial.h"
 #include "gui/odbiorca_skanu.h"
+#include "gui/wyglad.h"
 #include "logika/zegar.h"
 
 namespace {
@@ -31,6 +36,7 @@ const char* KOLOR_SZARY = "#6e7781";
 QString tytulEkranu(OknoGlowne::Ekran ekran)
 {
     switch (ekran) {
+    case OknoGlowne::Ekran::Dzis: return "Dziś";
     case OknoGlowne::Ekran::Wypozyczenie: return "Wypożyczenie";
     case OknoGlowne::Ekran::Rezerwacje: return "Rezerwacje";
     case OknoGlowne::Ekran::Zwrot: return "Zwrot";
@@ -76,6 +82,16 @@ OknoGlowne::OknoGlowne(const QString& oddzial, const QString& portCzytnika, Zega
     auto* uklad = new QVBoxLayout(srodek);
     uklad->setContentsMargins(8, 8, 8, 4);
     uklad->addWidget(m_zakladki, 1);
+    m_blad = new QLabel;
+    m_blad->setWordWrap(true);
+    m_blad->setTextFormat(Qt::PlainText);
+    m_blad->setStyleSheet(QString("background: %1; color: white; font-size: 16px; font-weight: bold;"
+                                  " border-radius: 4px; padding: 10px 14px;").arg(KOLOR_BLAD));
+    m_blad->hide();
+    m_koniecBledu = new QTimer(this);
+    m_koniecBledu->setSingleShot(true);
+    connect(m_koniecBledu, &QTimer::timeout, m_blad, &QWidget::hide);
+    uklad->addWidget(m_blad);
     uklad->addWidget(zbudujPanelCzytnika());
     setCentralWidget(srodek);
 
@@ -99,9 +115,20 @@ void OknoGlowne::zbudujMenu()
 
     QMenu* plik = menuBar()->addMenu("&Plik");
     plik->addAction("Zmień &pracownika…", this, &OknoGlowne::zmianaPracownika);
+    plik->addAction("Za&blokuj", QKeySequence("Ctrl+L"), this, &OknoGlowne::blokowanie);
+    plik->addSeparator();
+    plik->addAction("&Przywróć dane z kopii…", this, &OknoGlowne::przywracanieKopii);
+    plik->addAction("Folder z kopiami &danych", this, [] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QDir("dane/kopie").absolutePath()));
+    });
+    plik->addSeparator();
     plik->addAction("&Zakończ", QKeySequence::Quit, this, &QWidget::close);
 
     QMenu* ustawienia = menuBar()->addMenu("&Ustawienia");
+    ustawienia->addAction("&Cennik i godziny otwarcia…", this, &OknoGlowne::zmianaCennika);
+    ustawienia->addAction("&Pracownicy…", this, &OknoGlowne::listaPracownikow);
+    zbudujMenuWygladu(ustawienia);
+    ustawienia->addSeparator();
     m_akcjaDebug = ustawienia->addAction("Tryb debugowania…", this, &OknoGlowne::przelaczTrybDebug);
     m_akcjaDebug->setCheckable(true);
 
@@ -112,6 +139,31 @@ void OknoGlowne::zbudujMenu()
     czas->addSeparator();
     czas->addAction("Przywróć dzisiejszą datę", QKeySequence("Ctrl+0"), this, [this] { m_zegar.resetuj(); });
     dodajMenuDebug(czas);
+}
+
+void OknoGlowne::zbudujMenuWygladu(QMenu* ustawienia)
+{
+    QMenu* litery = ustawienia->addMenu("&Wielkość liter");
+    auto* grupaLiter = new QActionGroup(this);
+    for (const auto& [nazwa, procent] : {std::pair("Zwykłe", 100), std::pair("Większe", 120), std::pair("Największe", 140)}) {
+        QAction* akcja = litery->addAction(nazwa, this, [procent = procent] { Wyglad::ustawPowiekszenie(procent); });
+        akcja->setCheckable(true);
+        akcja->setChecked(Wyglad::powiekszenie() == procent);
+        grupaLiter->addAction(akcja);
+    }
+    QMenu* motyw = ustawienia->addMenu("&Motyw");
+    auto* grupaMotywu = new QActionGroup(this);
+    for (const auto& [nazwa, ktory] : {std::pair("Jak w systemie", Wyglad::Motyw::Systemowy), std::pair("Jasny", Wyglad::Motyw::Jasny),
+                                       std::pair("Ciemny", Wyglad::Motyw::Ciemny)}) {
+        QAction* akcja = motyw->addAction(nazwa, this, [ktory = ktory] { Wyglad::ustawMotyw(ktory); });
+        akcja->setCheckable(true);
+        akcja->setChecked(Wyglad::motyw() == ktory);
+        grupaMotywu->addAction(akcja);
+    }
+    ustawienia->addAction("Domyślne szerokości &kolumn", this, [this] {
+        Wyglad::zapomnijKolumny();
+        pokazKomunikat("Szerokości kolumn dopasują się przy następnym otwarciu zakładki");
+    });
 }
 
 void OknoGlowne::dodajMenuDebug(QMenu* menu)
@@ -127,6 +179,7 @@ void OknoGlowne::zbudujZakladki()
     m_zakladki->setDocumentMode(true);
 
     const std::pair<Ekran, const char*> ekrany[] = {
+        {Ekran::Dzis, "Mati"},
         {Ekran::Wypozyczenie, "Jan"},
         {Ekran::Rezerwacje, "Mati"},
         {Ekran::Zwrot, "Jan"},
@@ -244,6 +297,12 @@ void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)
     m_komunikat->setText(QTime::currentTime().toString("HH:mm:ss") + "  " + tekst);
     m_komunikat->setStyleSheet(blad ? QString("color: %1;").arg(KOLOR_BLAD) : QString());
     m_komunikat->setToolTip(tekst);
+    m_blad->setVisible(blad);
+    if (blad) {
+        m_blad->setText(tekst);
+        m_koniecBledu->start(CZAS_BLEDU_MS);
+        QApplication::beep();
+    }
 }
 
 void OknoGlowne::ustawPracownika(const QString& nazwa)
@@ -326,12 +385,12 @@ void OknoGlowne::wprowadzUidRecznie()
 void OknoGlowne::obsluzTag(const QString& uid)
 {
     m_ostatniTag->setText(uid);
+    emit skan();
     if (QWidget* okienko = QApplication::activeModalWidget()) {
         auto* odbiorca = dynamic_cast<OdbiorcaSkanu*>(okienko);
         if (odbiorca && odbiorca->przyjmijSkan(uid)) {
             pokazKomunikat("Zeskanowano " + uid);
         } else {
-            QApplication::beep();
             pokazKomunikat("Skan pominięty: " + uid + ". Najpierw zamknij otwarte okienko", true);
         }
         return;

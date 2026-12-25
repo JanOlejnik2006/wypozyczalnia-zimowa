@@ -94,6 +94,10 @@ void SiecOddzialow::wyslij(const QByteArray& metoda, const QString& sciezka, con
             wynik(false, {}, "baza na serwerze nie ma jeszcze tych danych – trzeba uruchomić db/aktualizacja-1.6.0.sql");
             return;
         }
+        if (kod == 400 && tresc["message"].toString().contains("column")) {   // baza sprzed rezerwacji przez telefon
+            wynik(false, {}, "baza na serwerze nie zna jeszcze tych danych – trzeba uruchomić db/aktualizacja-1.7.0.sql");
+            return;
+        }
         if (kod >= 400 || !tresc.isArray()) {
             wynik(false, {}, QString("błąd serwera HTTP %1: %2").arg(kod).arg(tresc["message"].toString()));
             return;
@@ -251,6 +255,41 @@ void SiecOddzialow::anulujRezerwacje(const QString& id, QObject* kontekst, const
     zmien("rezerwacje?select=id&status=eq.nowa&id=eq." + zakodowany(id), {{"status", "anulowana"}}, kontekst,
           [wynik](bool ok, const QJsonArray& zmienione, const QString& blad) {
         wynik(!ok ? blad : zmienione.isEmpty() ? "ta rezerwacja już nie czeka na odbiór" : QString());
+    });
+}
+
+QJsonObject SiecOddzialow::wierszRezerwacji(const Rezerwacja::Dane& dane) const
+{
+    QString taryfa;
+    const Wypozyczalnia::Wycena w = Wypozyczalnia::wycenRezerwacje(dane.pozycje, m_wypozyczalnia.cennik(), dane.od,
+                                                                   int(dane.od.daysTo(dane.doDnia)), &taryfa);
+    return {{"data_od", dane.od.toString(Qt::ISODate)}, {"data_do", dane.doDnia.toString(Qt::ISODate)},
+            {"pozycje", Rezerwacja::pozycjeNaJson(dane.pozycje)}, {"taryfa", taryfa}, {"cena", w.cena}, {"kaucja", w.kaucja}};
+}
+
+void SiecOddzialow::dodajRezerwacje(const Rezerwacja::Dane& dane, QObject* kontekst, const WynikZapisu& wynik)
+{
+    QJsonObject wiersz = wierszRezerwacji(dane);
+    wiersz["oddzial"] = m_wypozyczalnia.oddzial();
+    wiersz["klient_imie"] = dane.klient.imie();
+    wiersz["klient_nazwisko"] = dane.klient.nazwisko();
+    wiersz["klient_telefon"] = dane.klient.telefon();
+    if (dane.godzina.isValid()) wiersz["godzina"] = dane.godzina.toString("HH:mm");
+    wyslij("POST", "rezerwacje?select=id", QJsonDocument(wiersz).toJson(QJsonDocument::Compact), kontekst,
+           [wynik](bool ok, const QJsonArray& dodane, const QString& blad) {
+        wynik(dodane.at(0)["id"].toString(), ok ? QString() : blad);
+    });
+}
+
+void SiecOddzialow::zmienRezerwacje(const Rezerwacja& stara, const Rezerwacja::Dane& dane, QObject* kontekst, const WynikZapisu& wynik)
+{
+    QJsonObject zmiany = wierszRezerwacji(dane);
+    if (dane.godzina.isValid() || stara.godzina().isValid()) {
+        zmiany["godzina"] = dane.godzina.isValid() ? QJsonValue(dane.godzina.toString("HH:mm")) : QJsonValue();
+    }
+    zmien("rezerwacje?select=id&status=eq.nowa&id=eq." + zakodowany(stara.id()), zmiany, kontekst,
+          [wynik, id = stara.id()](bool ok, const QJsonArray& zmienione, const QString& blad) {
+        wynik(id, !ok ? blad : zmienione.isEmpty() ? "ta rezerwacja już nie czeka na odbiór" : QString());
     });
 }
 

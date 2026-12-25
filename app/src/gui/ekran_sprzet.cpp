@@ -11,8 +11,15 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "gui/kwota.h"
+#include "gui/okno_inwentaryzacji.h"
+#include "gui/okno_karty_sprzetu.h"
+#include "gui/okno_serwisu.h"
 #include "gui/okno_sprzetu.h"
+#include "gui/okno_zmiany_stanu.h"
+#include "gui/wyglad.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 
 namespace {
 
@@ -61,6 +68,10 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     auto* filtry = new QHBoxLayout;
     filtry->addWidget(m_szukaj, 1);
     filtry->addWidget(m_filtrStanu);
+    m_serwis = new QPushButton;
+    auto* wiele = new QPushButton("Stan wielu sztuk…");
+    auto* inwentaryzacja = new QPushButton("Inwentaryzacja…");
+    for (QPushButton* przycisk : {m_serwis, wiele, inwentaryzacja}) filtry->addWidget(przycisk);
 
     // --- Tabela ---
     m_tabela = new QTableWidget(0, LiczbaKolumn);
@@ -74,12 +85,14 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
 
     // --- Akcje ---
     m_podsumowanie = new QLabel;
+    m_karta = new QPushButton("Karta i historia…");
     m_zmienStan = new QPushButton("Zmień stan…");
     m_popraw = new QPushButton("Popraw dane…");
     auto* dodaj = new QPushButton("Dodaj sprzęt…");
 
     auto* akcje = new QHBoxLayout;
     akcje->addWidget(m_podsumowanie, 1);
+    akcje->addWidget(m_karta);
     akcje->addWidget(m_zmienStan);
     akcje->addWidget(m_popraw);
     akcje->addWidget(dodaj);
@@ -92,13 +105,26 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_szukaj, &QLineEdit::textChanged, this, &EkranSprzet::odswiez);
     connect(m_filtrStanu, &QComboBox::currentIndexChanged, this, &EkranSprzet::odswiez);
     connect(m_tabela, &QTableWidget::itemSelectionChanged, this, [this] {
+        m_karta->setEnabled(!zaznaczonyUid().isEmpty());
         m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
         m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
     });
-    connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranSprzet::zmienStan);
+    connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranSprzet::pokazKarte);
+    connect(m_karta, &QPushButton::clicked, this, &EkranSprzet::pokazKarte);
     connect(m_zmienStan, &QPushButton::clicked, this, &EkranSprzet::zmienStan);
     connect(m_popraw, &QPushButton::clicked, this, &EkranSprzet::poprawSprzet);
     connect(dodaj, &QPushButton::clicked, this, [this] { dodajSprzet(); });
+    connect(m_serwis, &QPushButton::clicked, this, &EkranSprzet::otworzSerwis);
+    connect(wiele, &QPushButton::clicked, this, [this] {
+        OknoZmianyStanu okno(m_wypozyczalnia, {std::begin(STANY_RECZNE), std::end(STANY_RECZNE)}, this);
+        okno.exec();
+        odswiez();
+        if (okno.zmienione() > 0) emit komunikat(QString("Zmieniono stan: %1 szt.").arg(okno.zmienione()), false);
+    });
+    connect(inwentaryzacja, &QPushButton::clicked, this, [this] {
+        OknoInwentaryzacji(m_wypozyczalnia, m_spisane, this).exec();
+        odswiez();
+    });
 
     odswiez();
 }
@@ -117,10 +143,13 @@ void EkranSprzet::odswiez()
     m_tabela->setRowCount(0);
     int wszystkich = 0;
     int dostepnych = 0;
+    int doNaprawy = 0;
     for (const auto& sztuka : m_wypozyczalnia.sprzet()) {
         if (sztuka->staraNaklejka()) continue;
         ++wszystkich;
-        if (sztuka->dostepny() && sztuka->lokalizacja() == m_wypozyczalnia.oddzial()) ++dostepnych;
+        const bool tutaj = sztuka->lokalizacja() == m_wypozyczalnia.oddzial();
+        if (sztuka->dostepny() && tutaj) ++dostepnych;
+        if (tutaj && (sztuka->stan() == StanSprzetu::WSerwisie || sztuka->stan() == StanSprzetu::Uszkodzony)) ++doNaprawy;
 
         if (filtr.isValid() && static_cast<int>(sztuka->stan()) != filtr.toInt()) continue;
         if (!fraza.isEmpty() && !sztuka->uid().contains(fraza, Qt::CaseInsensitive)
@@ -135,20 +164,24 @@ void EkranSprzet::odswiez()
         m_tabela->setItem(wiersz, KolTyp, new QTableWidgetItem(sztuka->typ()));
         m_tabela->setItem(wiersz, KolNazwa, new QTableWidgetItem(sztuka->nazwa()));
         m_tabela->setItem(wiersz, KolCechy, new QTableWidgetItem(sztuka->opisCech()));
-        auto* stan = new QTableWidgetItem(stanDoWyswietlenia(sztuka->stan()));
+        const QString rezerwacja = m_wypozyczalnia.zaplecze().dlaKogo(sztuka->uid());
+        auto* stan = new QTableWidgetItem(stanDoWyswietlenia(sztuka->stan()) + (rezerwacja.isEmpty() ? QString() : ", odłożony dla " + rezerwacja));
+        stan->setToolTip(m_wypozyczalnia.zaplecze().usterka(sztuka->uid()));
         stan->setForeground(QColor(kolorStanu(sztuka->stan())));
         m_tabela->setItem(wiersz, KolStan, stan);
         m_tabela->setItem(wiersz, KolLokalizacja, new QTableWidgetItem(sztuka->lokalizacja()));
     }
     m_tabela->setSortingEnabled(true);
-    m_tabela->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_tabela->horizontalHeader()->setSectionResizeMode(KolNazwa, QHeaderView::Stretch);
+    Wyglad::dopasujKolumny(m_tabela, "sprzet", KolNazwa);
 
     m_podsumowanie->setText(QString("Sprzęt: %1 szt., dostępne: %2, pokazano: %3")
                                 .arg(wszystkich)
                                 .arg(dostepnych)
                                 .arg(m_tabela->rowCount()));
+    const qsizetype doSerwisu = doNaprawy + m_wypozyczalnia.zaplecze().doPrzegladu().size();
+    m_serwis->setText(doSerwisu > 0 ? QString("Serwis (%1)…").arg(doSerwisu) : QString("Serwis…"));
     zaznacz(poprzedni);
+    m_karta->setEnabled(!zaznaczonyUid().isEmpty());
     m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
     m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
 }
@@ -235,11 +268,20 @@ void EkranSprzet::zmienStan()
     if (nowy == StanSprzetu::Dostepny) oddajRoznice(uid);
 }
 
+void EkranSprzet::otworzSerwis()
+{
+    OknoSerwisu okno(m_wypozyczalnia, this);
+    connect(&okno, &OknoSerwisu::naprawiono, this, &EkranSprzet::oddajRoznice);
+    okno.exec();
+    odswiez();
+}
+
 void EkranSprzet::oddajRoznice(const QString& uid)
 {
     const Wypozyczenie* w = nullptr;
     const double najwyzej = m_wypozyczalnia.doOddania(uid, &w);
     if (najwyzej <= 0) return;
+    const bool rozliczone = !w->otwarte();
     const QString id = w->id();   // przy otwartym okienku mogą przyjść zmiany z serwera
 
     const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
@@ -247,8 +289,8 @@ void EkranSprzet::oddajRoznice(const QString& uid)
     bool ok = false;
     const double kwota = QInputDialog::getDouble(
         this, "Po naprawie",
-        QString("%1 (%2) – opłata za uszkodzenie: %3 zł.\n%4\n\nIle oddać klientowi, bo naprawa kosztowała mniej? [zł]")
-            .arg(kto, id).arg(najwyzej, 0, 'f', 2)
+        QString("%1 (%2) – opłata za uszkodzenie: %3.\n%4\n\nIle oddać klientowi, bo naprawa kosztowała mniej? [zł]")
+            .arg(kto, id, zl(najwyzej))
             .arg(w->otwarte() ? "Klient ma jeszcze resztę sprzętu, różnica wróci do niego z kaucją." : "Wypożyczenie jest już rozliczone."),
         0.0, 0.0, najwyzej, 2, &ok);
     if (!ok || kwota <= 0) return;
@@ -258,18 +300,32 @@ void EkranSprzet::oddajRoznice(const QString& uid)
         QMessageBox::warning(this, "Po naprawie", "Nie zapisano: " + blad);
         return;
     }
-    emit komunikat(QString("%1 – do oddania klientowi: %2 zł").arg(id).arg(kwota, 0, 'f', 2), false);
+    // Z otwartego wypożyczenia różnica wróci razem z kaucją
+    if (rozliczone && !m_wypozyczalnia.dodajPlatnosc(id, -kwota, FormaPlatnosci::Gotowka, "zwrot po naprawie", &blad)) {
+        QMessageBox::warning(this, "Po naprawie", "Kara jest obniżona, ale płatność się nie zapisała:\n" + blad);
+    }
+    emit komunikat(id + " – do oddania klientowi: " + zl(kwota), false);
 }
 
 void EkranSprzet::dodajSprzet(const QString& uid)
 {
     OknoSprzetu okno(m_wypozyczalnia, uid, this);
-    if (okno.exec() != QDialog::Accepted) {
+    okno.exec();
+    const QStringList dodane = okno.dodane();
+    if (dodane.isEmpty()) {
         return;
     }
     odswiez();
-    zaznacz(okno.uid());
-    emit komunikat("Dodano sprzęt " + okno.uid(), false);
+    zaznacz(dodane.last());
+    emit komunikat(dodane.size() == 1 ? "Dodano sprzęt " + dodane.first()
+                                      : QString("Dodano sprzęt: %1 szt.").arg(dodane.size()), false);
+}
+
+void EkranSprzet::pokazKarte()
+{
+    if (const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(zaznaczonyUid())) {
+        OknoKartySprzetu(m_wypozyczalnia, *sztuka, this).exec();
+    }
 }
 
 void EkranSprzet::poprawSprzet()

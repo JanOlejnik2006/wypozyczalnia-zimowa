@@ -6,14 +6,16 @@
 // Okres: od dataOd do dataDo (planowany zwrot), liczba dni = dataOd.daysTo(dataDo), co najmniej 1.
 // Zwrot po dataDo = spóźnienie. Zwrot częściowy: każda pozycja ma własną datę zwrotu.
 // Taryfa godzinowa: liczba godzin i godzina wydania; dataDo = dzień, w którym mija termin.
-// Płatność = tylko kwota (bez formy płatności).
+// Wpłaty i formy płatności: model/platnosc.h.
 //
 // Pliki (daty jako yyyy-MM-dd, kwoty z kropką):
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi
+//                     uwagi – np. "rabat 10%: stały klient"; "cofnięte" = pomyłka, wypożyczenia nie było
 //                     status: otwarte / zamkniete; taryfa: StrategiaCeny::klucz();
 //                     godzina_od (HH:mm) i godziny tylko w taryfie godzinowej
 //                     pracownik – login osoby, która wydała sprzęt
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik     data_zwrotu pusta = niezwrócone
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi     data_zwrotu pusta = niezwrócone
+//                     uwagi – powód niższej kary albo „wymiana na …”
 
 #pragma once
 
@@ -45,7 +47,10 @@ public:
         double kara() const;          // suma kar tej sztuki (spóźnienie, uszkodzenie, zgubienie)
 
         void ustawCene(double cena);
-        void zwroc(const QDate& data, double kara, const QString& pracownik = {});
+        QString uwagi() const;        // powód niższej kary, „wymiana na …”; zwykle puste
+        bool wymieniona() const;      // oddana w zamian za inną sztukę – cena przeszła na tamtą
+
+        void zwroc(const QDate& data, double kara, const QString& pracownik = {}, const QString& uwagi = {});
 
     private:
         QString m_uid;
@@ -53,6 +58,7 @@ public:
         QDate m_dataZwrotu;
         double m_kara = 0.0;
         QString m_pracownikZwrotu;
+        QString m_uwagi;
     };
 
     Wypozyczenie() = default;
@@ -76,6 +82,8 @@ public:
     QString opisOkresu() const;       // "3 dni", "2 godz."
     QString opisTerminu() const;      // "24.12.2026", a na godziny "24.12.2026 14:30"
     double kaucja() const;
+    QString uwagi() const;
+    bool cofniete() const;            // pomyłka cofnięta zaraz po zapisaniu – raporty takie pomijają
     StatusWypozyczenia status() const;
     bool otwarte() const;
 
@@ -90,10 +98,12 @@ public:
 
     // Przeterminowane = otwarte, dzis > dataDo i jest choć jedna niezwrócona sztuka
     bool przeterminowane(const QDate& dzis) const;
+    bool przeterminowane(const QDateTime& teraz) const;   // także po godzinie zwrotu tego samego dnia (taryfa godzinowa)
     int dniSpoznienia(const QDate& dzis) const;        // 0, gdy w terminie
     // Rozpoczęte godziny po terminie w dniu zwrotu (0 do 15 min po terminie, przy wypożyczeniu na dni
     // i następnego dnia – wtedy liczy się dniSpoznienia)
     int godzinySpoznienia(const QDateTime& teraz) const;
+    QString opisSpoznienia(const QDateTime& teraz) const;   // "3 dni", "2 godz."
 
     double sumaCen() const;
     double sumaKar() const;
@@ -103,6 +113,9 @@ public:
     void ustawTaryfe(const QString& taryfa);
     void ustawGodziny(const QTime& godzinaOd, int godziny);   // przelicza też dataDo
     void ustawKaucje(double kaucja);
+    void ustawUwagi(const QString& uwagi);
+    void oznaczCofniete(const QDate& dzien);           // wszystko oddane za 0 zł, bez kaucji, zamknięte
+    void ustawKlienta(const QString& idKlienta);       // po połączeniu dwóch wpisów tej samej osoby
     void zamknij();
 
 private:
@@ -113,6 +126,7 @@ private:
     QDate m_dataDo;
     double m_kaucja = 0.0;
     QString m_pracownik;
+    QString m_uwagi;
     QString m_taryfa = "dzienna";
     QTime m_godzinaOd;
     int m_godziny = 0;

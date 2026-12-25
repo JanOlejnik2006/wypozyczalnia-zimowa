@@ -272,7 +272,7 @@ private slots:
         QVERIFY(glowna.naglowki.contains("Content-Security-Policy: default-src 'self'"));
         QVERIFY(glowna.tresc.contains("id=\"mapa\""));
         for (const char* adres : {"/stany", "/stany/narty/170", "/cennik", "/rezerwacja", "/konto", "/konto/nowe-haslo", "/regulamin",
-                                  "/prywatnosc", "/cookies", "/reklamacje", "/dostepnosc", "/kontakt"}) {
+                                  "/prywatnosc", "/cookies", "/reklamacje", "/dostepnosc", "/kontakt", "/pytania", "/stany/komplet"}) {
             const Wynik strona = get(adres);
             QCOMPARE(strona.kod, 200);
             QVERIFY2(strona.tresc.contains("<h1") || strona.tresc.contains("id=\"widok\""), adres);
@@ -586,6 +586,17 @@ private slots:
         QVERIFY(zapisana["cena"].toDouble() > 0 && !zapisana["taryfa"].toString().isEmpty());
         QVERIFY(m_poczta->tresci.last().contains(id) && m_poczta->tresci.last().contains("- Narty 170 cm"));
         QCOMPARE(wolne("kask", "M", 2, 1), 0);
+
+        // Godzina odbioru jest nieobowiązkowa, ale musi być w godzinach otwarcia
+        QVERIFY(zapisana["godzina"].isUndefined());
+        QJsonObject zGodzina = koszyk({rzecz("narty", "170")}, 20);
+        zGodzina["godzina"] = "21:00";
+        QVERIFY(post("/api/rezerwacje", zGodzina, ola).blad().contains("O tej godzinie"));
+        zGodzina["godzina"] = "10:00";
+        const QString idPorannej = post("/api/rezerwacje", zGodzina, ola).json()["id"].toString();
+        QCOMPARE(m_udawana->tabele["rezerwacje"].last()["godzina"].toString(), QString("10:00"));
+        QVERIFY(m_poczta->tresci.last().contains("około 10:00"));
+        QCOMPARE(post("/api/rezerwacje/anuluj", {{"id", idPorannej}}, ola).kod, 200);
 
         // Bez listy rezerwacji wyglądałoby, że kask jest wolny – wtedy strona nie przyjmuje nowych
         m_udawana->zepsuta = "rezerwacje";

@@ -40,13 +40,14 @@ public:
     // Zasady rezerwacji – te same liczby są w regulaminie
     static constexpr int MAKS_DNI = 14;
     static constexpr int MAKS_NAPRZOD = 60;       // dni od dziś do odbioru
-    static constexpr int MAKS_RZECZY = 10;        // w jednej rezerwacji
+    static constexpr int MAKS_RZECZY = 20;        // w jednej rezerwacji – rodzina z kompletami
     static constexpr int MAKS_REZERWACJI = 3;     // aktywnych na jednym koncie
 
     struct Koszyk {
         QString oddzial;
         QDate od;
         int dni = 1;
+        QTime godzina;            // o której klient chce odebrać; niepoprawna = nie podał
         QList<Rezerwacja::Pozycja> pozycje;
 
         QDate zwrot() const { return od.addDays(dni); }

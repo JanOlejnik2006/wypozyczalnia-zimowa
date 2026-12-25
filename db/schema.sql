@@ -61,15 +61,19 @@ create table konta (
 
 
 -- ---------------------------------------------------------------------
--- Rezerwacje ze strony WWW: rodzaj i rozmiar, a konkretną sztukę wydaje oddział.
+-- Rezerwacje ze strony WWW i przez telefon: rodzaj i rozmiar, a konkretną sztukę wydaje oddział.
 -- ---------------------------------------------------------------------
 create sequence numery_rezerwacji start 100001;
 
 create table rezerwacje (
     id            text primary key default 'R-' || nextval('numery_rezerwacji'),
-    konto         uuid not null references konta(id) on delete cascade,
+    konto         uuid references konta(id) on delete cascade,   -- puste: klient zadzwonił, rezerwację wpisał oddział
+    klient_imie       text,                       -- dane klienta bez konta
+    klient_nazwisko   text,
+    klient_telefon    text,
     oddzial       text not null references oddzialy(id),
     data_od       date not null,                  -- dzień odbioru
+    godzina       time,                           -- o której klient chce przyjść; puste = nie wie
     data_do       date not null,                  -- dzień zwrotu
     pozycje       jsonb not null check (jsonb_typeof(pozycje) = 'array' and pozycje <> '[]'),
                                                   -- [{"rodzaj":"narty","rozmiar":"170"}]
@@ -81,7 +85,8 @@ create table rezerwacje (
     utworzono     timestamptz not null default now(),
     zmieniono     timestamptz not null default now(),
 
-    check (data_do > data_od)
+    check (data_do > data_od),
+    check (konto is not null or klient_nazwisko is not null)
 );
 
 create index rezerwacje_konto on rezerwacje (konto);

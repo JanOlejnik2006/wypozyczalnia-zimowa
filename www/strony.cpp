@@ -30,6 +30,7 @@ const QList<Strona>& strony()
         {"/cookies", "cookies.html", "Pliki cookies"},
         {"/reklamacje", "reklamacje.html", "Reklamacje i rezygnacja"},
         {"/dostepnosc", "dostepnosc.html", "Dostępność strony"},
+        {"/pytania", "pytania.html", "Pytania i odpowiedzi"},
         {"/kontakt", "kontakt.html", "Kontakt i dane firmy"},
     };
     return lista;

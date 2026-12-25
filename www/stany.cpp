@@ -60,6 +60,7 @@ bool Stany::Koszyk::zJson(const QJsonObject& dane, Koszyk& koszyk)
     koszyk.oddzial = dane["oddzial"].toString();
     koszyk.od = QDate::fromString(dane["od"].toString(), Qt::ISODate);
     koszyk.dni = dane["dni"].toInt();
+    koszyk.godzina = QTime::fromString(dane["godzina"].toString(), "HH:mm");
     return koszyk.od >= dzis() && koszyk.od <= dzis().addDays(MAKS_NAPRZOD) && koszyk.dni >= 1
         && koszyk.dni <= MAKS_DNI && Rezerwacja::pozycjeZJson(dane["pozycje"], koszyk.pozycje)
         && koszyk.pozycje.size() <= MAKS_RZECZY;
@@ -245,6 +246,9 @@ QString Stany::przeszkoda(const Koszyk& koszyk) const
         if (!odbior.otwarte()) return "W dniu odbioru ten oddział jest zamknięty. Wybierz inny dzień.";
         if (koszyk.od == dzis() && terazWPolsce().time() >= odbior.zamkniecie) {
             return "Dziś ten oddział już nie wydaje sprzętu. Wybierz inny dzień.";
+        }
+        if (koszyk.godzina.isValid() && (koszyk.godzina < odbior.otwarcie || koszyk.godzina >= odbior.zamkniecie)) {
+            return "O tej godzinie oddział jest zamknięty. Wybierz inną godzinę odbioru.";
         }
         if (!oddzial->godziny(koszyk.zwrot()).otwarte()) {
             return "W dniu zwrotu ten oddział jest zamknięty. Zmień liczbę dni.";

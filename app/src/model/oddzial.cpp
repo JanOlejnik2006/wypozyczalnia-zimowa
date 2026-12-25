@@ -73,7 +73,13 @@ bool Oddzial::ustawGodziny(const QString& tekst)
     }
     m_tydzien = tydzien;
     m_swieta = swieta;
+    m_zapisGodzin = tekst.simplified();
     return true;
+}
+
+QString Oddzial::zapisGodzin() const
+{
+    return m_zapisGodzin;
 }
 
 bool Oddzial::maGodziny() const

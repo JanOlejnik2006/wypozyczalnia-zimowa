@@ -1,13 +1,15 @@
 // RaportWypozyczen, RaportPrzychodu i RaportPopularnosci.
-// RaportPrzeterminowanych: raport_przeterminowanych.cpp (Jan).
+// RaportPrzeterminowanych: raport_przeterminowanych.cpp (Jan), pozostałe: raporty_obslugi.cpp.
 
 #include "raporty/raporty.h"
 
 #include <algorithm>
 
+#include <QLocale>
 #include <QMap>
 
 #include "logika/wypozyczalnia.h"
+#include "logika/zegar.h"
 
 namespace {
 
@@ -20,6 +22,16 @@ QString klientWypozyczenia(const Wypozyczalnia& wypozyczalnia, const Wypozyczeni
 {
     const Klient* klient = wypozyczalnia.znajdzKlienta(w.idKlienta());
     return klient ? klient->pelneNazwisko() : w.idKlienta();
+}
+
+// Ceny i kary z wypożyczeń zaczętych w tych dniach
+double przychod(const Wypozyczalnia& wypozyczalnia, const QDate& od, const QDate& doDnia)
+{
+    double suma = 0.0;
+    for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+        if (!w.cofniete() && w.dataOd() >= od && w.dataOd() <= doDnia) suma += w.sumaCen() + w.sumaKar();
+    }
+    return suma;
 }
 
 // Ile razy wypożyczono i ile to przyniosło (cena + kary)
@@ -50,6 +62,7 @@ std::vector<Wynik> popularnoscSztuk(const Wypozyczalnia& wypozyczalnia)
         wgUid.insert(sztuka->uid(), {sztuka->nazwa(), sztuka->uid(), sztuka->typ(), 0, 0.0});
     }
     for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+        if (w.cofniete()) continue;
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
             const auto wynik = wgUid.find(p.uid());
             if (wynik == wgUid.end()) continue;
@@ -123,6 +136,11 @@ QString RaportPrzychodu::nazwaPliku() const
     return "przychod";
 }
 
+bool RaportPrzychodu::maOkres() const
+{
+    return true;
+}
+
 QStringList RaportPrzychodu::naglowki() const
 {
     return {"Data", "Wypożyczenie", "Klient", "Status", "Wypożyczenie [zł]", "Kary [zł]", "Razem [zł]"};
@@ -133,7 +151,7 @@ std::vector<Raport::Wiersz> RaportPrzychodu::wiersze(const Wypozyczalnia& wypozy
     // Od najstarszego wypożyczenia
     std::vector<const Wypozyczenie*> lista;
     for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
-        lista.push_back(&w);
+        if (!w.cofniete() && wOkresie(w.dataOd())) lista.push_back(&w);
     }
     std::stable_sort(lista.begin(), lista.end(), [](const Wypozyczenie* a, const Wypozyczenie* b) {
         return a->dataOd() < b->dataOd();
@@ -158,16 +176,64 @@ QStringList RaportPrzychodu::podsumowanie(const Wypozyczalnia& wypozyczalnia) co
 {
     double ceny = 0.0;
     double kary = 0.0;
+    int ile = 0;
     for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+        if (w.cofniete() || !wOkresie(w.dataOd())) continue;
+        ++ile;
         ceny += w.sumaCen();
         kary += w.sumaKar();
     }
-    return {
-        QString("Wypożyczeń: %1").arg(wypozyczalnia.wypozyczenia().size()),
+    QStringList linie{
+        QString("Wypożyczeń: %1").arg(ile),
         "Za wypożyczenia: " + kwota(ceny) + " zł",
         "Kary: " + kwota(kary) + " zł",
         "Przychód razem: " + kwota(ceny + kary) + " zł",
     };
+    if (od().isValid() && doDnia() >= od()) {
+        // Do tygodnia – te same dni tygodnia wcześniej, dłużej – tyle samo dni tuż przed okresem
+        const int dni = int(od().daysTo(doDnia())) + 1;
+        const int wstecz = dni <= 7 ? 7 : dni;
+        const QDate stareOd = od().addDays(-wstecz);
+        const QDate stareDo = doDnia().addDays(-wstecz);
+        const double przedtem = przychod(wypozyczalnia, stareOd, stareDo);
+        const double teraz = ceny + kary;
+        const QString okres = stareOd == stareDo ? stareOd.toString("dd.MM") : stareOd.toString("dd.MM") + " – " + stareDo.toString("dd.MM");
+        linie << QString("Poprzednio (%1): %2 zł").arg(okres, kwota(przedtem)) + (przedtem <= 0 ? QString()
+                     : QString(", teraz %1%").arg(QString::asprintf("%+.0f", (teraz - przedtem) / przedtem * 100.0)));
+    }
+    return linie;
+}
+
+std::vector<Raport::Slupek> RaportPrzychodu::wykres(const Wypozyczalnia& wypozyczalnia) const
+{
+    QDate pierwszy = od();
+    if (!pierwszy.isValid()) {
+        for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+            if (!w.cofniete() && (!pierwszy.isValid() || w.dataOd() < pierwszy)) pierwszy = w.dataOd();
+        }
+    }
+    const QDate ostatni = doDnia().isValid() ? doDnia() : wypozyczalnia.zegar().dzis();
+    if (!pierwszy.isValid() || pierwszy > ostatni) return {};
+
+    const QLocale polski(QLocale::Polish);
+    const qint64 dni = pierwszy.daysTo(ostatni) + 1;
+    std::vector<Slupek> slupki;
+    for (QDate start = pierwszy; start <= ostatni;) {
+        QDate nastepny = start.addDays(1);
+        QString etykieta = start.toString("d.MM");
+        QString opis = polski.toString(start, "dddd, d MMMM");
+        if (dni > 26 * 7) {
+            nastepny = QDate(start.year(), start.month(), 1).addMonths(1);
+            etykieta = start.toString("MM.yyyy");
+            opis = polski.standaloneMonthName(start.month()) + start.toString(" yyyy");
+        } else if (dni > 31) {
+            nastepny = start.addDays(8 - start.dayOfWeek());   // do niedzieli
+            opis = "tydzień " + start.toString("d.MM") + " – " + std::min(nastepny.addDays(-1), ostatni).toString("d.MM");
+        }
+        slupki.push_back({etykieta, opis, przychod(wypozyczalnia, start, std::min(nastepny.addDays(-1), ostatni))});
+        start = nastepny;
+    }
+    return slupki;
 }
 
 // ------------------------------------------------------------------ RaportPopularnosci

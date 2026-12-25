@@ -24,6 +24,8 @@ const char* PLIK_CENNIKA = "cennik.txt";
 const char* PLIK_KOMPLETOW = "komplety.txt";
 const char* PLIK_OPLAT = "oplaty.txt";
 const char* PLIK_ODDZIALOW = "oddzialy.txt";
+const char* PLIK_ZASAD = "zasady.txt";
+const char* PLIK_NAPRAW = "naprawy.txt";
 
 }  // namespace
 
@@ -45,7 +47,7 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad, const QString& oddzial)
         noweDane = noweDane && !QFile::exists(sciezka(nazwa));
     }
     // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
-    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ODDZIALOW, "firma.txt", "pracownicy.txt", PLIK_KLIENTOW};
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ZASAD, PLIK_NAPRAW, PLIK_ODDZIALOW, "firma.txt", "pracownicy.txt", PLIK_KLIENTOW};
     if (przykladDlaOddzialu(oddzial)) {
         pliki << PLIK_SPRZETU;
         if (noweDane) pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
@@ -94,6 +96,73 @@ bool RepozytoriumPlikowe::kopiujPrzyklad(const QString& plik, QString* blad) con
     if (!cel.open(QIODevice::WriteOnly) || cel.write(linie.join('\n').toUtf8()) < 0 || !cel.commit()) {
         if (blad) *blad = "nie można zapisać " + cel.fileName();
         return false;
+    }
+    return true;
+}
+
+bool RepozytoriumPlikowe::zrobKopie(const QDate& dzis, QString* blad) const
+{
+    const QDir kopie(QDir(m_folderDanych).filePath("kopie"));
+    for (const QString& nazwa : kopie.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QDate dzien = QDate::fromString(nazwa.left(10), Qt::ISODate);   // także „2026-12-25 przed 14.30.05”
+        if (dzien.isValid() && dzien.daysTo(dzis) > DNI_KOPII) QDir(kopie.filePath(nazwa)).removeRecursively();
+    }
+    const QString nazwa = dzis.toString(Qt::ISODate);
+    return QDir(kopie.filePath(nazwa)).exists() || skopiujDane(nazwa, blad);
+}
+
+bool RepozytoriumPlikowe::skopiujDane(const QString& nazwa, QString* blad) const
+{
+    const QDir kopie(QDir(m_folderDanych).filePath("kopie"));
+    const QString gotowa = kopie.filePath(nazwa);
+    // Najpierw pod inną nazwą: przerwane kopiowanie nie może udawać całej kopii
+    QDir robocza(gotowa + ".w-trakcie");
+    robocza.removeRecursively();
+    bool ok = QDir().mkpath(robocza.path());
+    for (const QString& plik : QDir(m_folderDanych).entryList({"*.txt"}, QDir::Files)) {
+        ok = ok && QFile::copy(sciezka(plik), robocza.filePath(plik));
+    }
+    ok = ok && QDir().rename(robocza.path(), gotowa);
+    if (!ok && blad) *blad = "nie zrobiono kopii danych w " + QDir::toNativeSeparators(kopie.absolutePath());
+    return ok;
+}
+
+QStringList RepozytoriumPlikowe::kopie() const
+{
+    QStringList wynik;
+    const QDir folder(QDir(m_folderDanych).filePath("kopie"));
+    for (const QString& nazwa : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed)) {
+        if (QDate::fromString(nazwa.left(10), Qt::ISODate).isValid() && !nazwa.endsWith(".w-trakcie")) wynik << nazwa;
+    }
+    return wynik;
+}
+
+bool RepozytoriumPlikowe::przywrocKopie(const QString& nazwa, QString* blad) const
+{
+    const QDir kopia(QDir(m_folderDanych).filePath("kopie/" + nazwa));
+    const QStringList pliki = kopia.entryList({"*.txt"}, QDir::Files);
+    if (!kopie().contains(nazwa) || pliki.isEmpty()) {
+        if (blad) *blad = "nie ma kopii " + nazwa;
+        return false;
+    }
+    if (!skopiujDane(QDateTime::currentDateTime().toString("yyyy-MM-dd 'przed' HH.mm.ss"), blad)) {
+        return false;
+    }
+    for (const QString& plik : pliki) {
+        if (plik == "kolejka_sync.txt") continue;   // co czeka na wysłanie, musi dojść na serwer
+        QFile zrodlo(kopia.filePath(plik));
+        QSaveFile cel(sciezka(plik));
+        if (!zrodlo.open(QIODevice::ReadOnly) || !cel.open(QIODevice::WriteOnly) || cel.write(zrodlo.readAll()) < 0 || !cel.commit()) {
+            if (blad) *blad = "nie można zapisać " + cel.fileName() + "; dane sprzed zmiany są w folderze kopie";
+            return false;
+        }
+    }
+    // Zapisy, których w dniu kopii jeszcze nie było (np. pierwsze płatności), też się cofają; ustawienia zostają
+    for (const char* plik : {PLIK_WYPOZYCZEN, PLIK_POZYCJI, "platnosci.txt", "odlozone.txt", "serwis.txt", "zamkniecia.txt", "notatka.txt"}) {
+        if (!pliki.contains(plik) && QFile::exists(sciezka(plik)) && !QFile::remove(sciezka(plik))) {
+            if (blad) *blad = "nie można usunąć " + sciezka(plik) + "; dane sprzed zmiany są w folderze kopie";
+            return false;
+        }
     }
     return true;
 }
@@ -152,7 +221,8 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
         if (blad) *blad = "brak cennika – plik " + sciezka(PLIK_CENNIKA) + " jest pusty albo go nie ma";
         return false;
     }
-    if (!wczytajKomplety(cennik, blad) || !wczytajOplaty(cennik, blad)) {
+    if (!wczytajKomplety(cennik, blad) || !wczytajOplaty(cennik, blad) || !wczytajZasady(cennik, blad)
+        || !wczytajNaprawy(cennik, blad)) {
         return false;
     }
     wynik = cennik;
@@ -184,6 +254,55 @@ bool RepozytoriumPlikowe::wczytajOplaty(Cennik& cennik, QString* blad) const
         }
     }
     cennik.ustawOplaty(oplaty);
+    return true;
+}
+
+bool RepozytoriumPlikowe::wczytajZasady(Cennik& cennik, QString* blad) const
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_ZASAD, {2}, rekordy, blad)) {
+        return false;
+    }
+    Cennik::Zasady zasady;
+    for (const Rekord& rekord : rekordy) {
+        const QString& nazwa = rekord.pola[0];
+        double wartosc = 0.0;
+        QString problem;
+        if (!liczba(rekord.pola[1], wartosc) || wartosc < 0 || wartosc > (nazwa == "staly_klient_rabat" ? 99 : 1000))
+                                                  problem = "niepoprawna wartość „" + rekord.pola[1] + "”";
+        else if (nazwa == "staly_klient_od")      zasady.stalyKlientOd = int(wartosc);
+        else if (nazwa == "staly_klient_rabat")   zasady.stalyKlientRabat = wartosc;
+        else if (nazwa == "przeglad_co")          zasady.przegladCo = int(wartosc);
+        else if (nazwa == "blokada_minut")        zasady.blokadaMinut = int(wartosc);
+        else                                      problem = "nieznana zasada „" + nazwa + "”";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_ZASAD, rekord, problem);
+            return false;
+        }
+    }
+    cennik.ustawZasady(zasady);
+    return true;
+}
+
+bool RepozytoriumPlikowe::wczytajNaprawy(Cennik& cennik, QString* blad) const
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_NAPRAW, {3}, rekordy, blad)) {
+        return false;
+    }
+    for (const Rekord& rekord : rekordy) {
+        Cennik::Naprawa naprawa{rekord.pola[0], rekord.pola[1], 0.0};
+        QString problem;
+        if (!cennik.zawiera(naprawa.typ))    problem = "brak typu „" + naprawa.typ + "” w cenniku";
+        else if (naprawa.nazwa.isEmpty())    problem = "brak nazwy naprawy";
+        else if (!liczba(rekord.pola[2], naprawa.kwota) || naprawa.kwota < 0)
+                                             problem = "niepoprawna kwota „" + rekord.pola[2] + "”";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_NAPRAW, rekord, problem);
+            return false;
+        }
+        cennik.dodajNaprawe(naprawa);
+    }
     return true;
 }
 

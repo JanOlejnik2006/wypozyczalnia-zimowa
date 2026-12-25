@@ -48,6 +48,27 @@ QStringList Raport::podsumowanie(const Wypozyczalnia& wypozyczalnia) const
     return {QString("Liczba pozycji: %1").arg(wiersze(wypozyczalnia).size())};
 }
 
+std::vector<Raport::Slupek> Raport::wykres(const Wypozyczalnia&) const
+{
+    return {};
+}
+
+bool Raport::maOkres() const
+{
+    return false;
+}
+
+void Raport::ustawOkres(const QDate& od, const QDate& doDnia)
+{
+    m_od = od;
+    m_do = doDnia;
+}
+
+bool Raport::wOkresie(const QDate& dzien) const
+{
+    return (!m_od.isValid() || dzien >= m_od) && (!m_do.isValid() || dzien <= m_do);
+}
+
 QString Raport::tekst(const Wypozyczalnia& wypozyczalnia) const
 {
     const Zegar& zegar = wypozyczalnia.zegar();
@@ -75,8 +96,12 @@ QString Raport::tekst(const Wypozyczalnia& wypozyczalnia) const
     QStringList linie;
     linie << tytul().toUpper()
           << "Oddział: " + wypozyczalnia.oddzial()
-          << "Data: " + data
-          << "";
+          << "Data: " + data;
+    if (maOkres()) {
+        const auto dzien = [](const QDate& d, const QString& brak) { return d.isValid() ? d.toString("dd.MM.yyyy") : brak; };
+        linie << "Okres: " + (m_od.isValid() || m_do.isValid() ? dzien(m_od, "początek") + " – " + dzien(m_do, "dziś") : "cały czas");
+    }
+    linie << "";
 
     const QString naglowek = linia(kolumny, szerokosci);
     linie << naglowek << QString(naglowek.size(), '-');
@@ -92,8 +117,36 @@ QString Raport::tekst(const Wypozyczalnia& wypozyczalnia) const
     return linie.join('\n') + '\n';
 }
 
-bool Raport::zapisz(const Wypozyczalnia& wypozyczalnia, const QString& folder,
-                    QString* sciezka, QString* blad) const
+QByteArray Raport::csv(const Wypozyczalnia& wypozyczalnia) const
+{
+    const QStringList kolumny = naglowki();
+    const auto pole = [&kolumny](QString tekst, int kolumna) {
+        if (kolumny[kolumna].contains("[zł]")) return tekst.replace('.', ',');
+        // Arkusz policzyłby taki tekst jak wzór, a nazwisko z konta na stronie wpisuje klient
+        if (!tekst.isEmpty() && QString("=+-@").contains(tekst[0])) tekst.prepend('\'');
+        return "\"" + tekst.replace("\"", "\"\"") + "\"";
+    };
+    QStringList linie{kolumny.join(';')};
+    for (const Wiersz& wiersz : wiersze(wypozyczalnia)) {
+        QStringList pola;
+        for (int i = 0; i < wiersz.komorki().size() && i < kolumny.size(); ++i) pola << pole(wiersz.komorki()[i], i);
+        linie << pola.join(';');
+    }
+    return "\xEF\xBB\xBF" + (linie.join("\r\n") + "\r\n").toUtf8();   // po tym znaczniku Excel rozpoznaje polskie litery
+}
+
+bool Raport::zapisz(const Wypozyczalnia& wypozyczalnia, const QString& folder, QString* sciezka, QString* blad) const
+{
+    return zapiszPlik(wypozyczalnia, tekst(wypozyczalnia).toUtf8(), "txt", folder, sciezka, blad);
+}
+
+bool Raport::zapiszCsv(const Wypozyczalnia& wypozyczalnia, const QString& folder, QString* sciezka, QString* blad) const
+{
+    return zapiszPlik(wypozyczalnia, csv(wypozyczalnia), "csv", folder, sciezka, blad);
+}
+
+bool Raport::zapiszPlik(const Wypozyczalnia& wypozyczalnia, const QByteArray& tresc, const QString& rozszerzenie,
+                        const QString& folder, QString* sciezka, QString* blad) const
 {
     if (!QDir().mkpath(folder)) {
         if (blad) *blad = "nie można utworzyć folderu " + folder;
@@ -101,18 +154,18 @@ bool Raport::zapisz(const Wypozyczalnia& wypozyczalnia, const QString& folder,
     }
 
     // Data wg zegara aplikacji (symulowany czas), godzina prawdziwa – żeby pliki się nie nadpisywały
-    const QString nazwa = QString("%1_%2_%3.txt")
+    const QString nazwa = QString("%1_%2_%3.%4")
                               .arg(nazwaPliku(),
                                    wypozyczalnia.zegar().dzis().toString("yyyy-MM-dd"),
-                                   QTime::currentTime().toString("HHmmss"));
+                                   QTime::currentTime().toString("HHmmss"), rozszerzenie);
     const QString plik = QDir(folder).filePath(nazwa);
 
     QSaveFile zapis(plik);
-    if (!zapis.open(QIODevice::WriteOnly | QIODevice::Text)) {
+    if (!zapis.open(rozszerzenie == "txt" ? QIODevice::WriteOnly | QIODevice::Text : QIODevice::WriteOnly)) {
         if (blad) *blad = "nie można zapisać pliku " + plik + ": " + zapis.errorString();
         return false;
     }
-    zapis.write(tekst(wypozyczalnia).toUtf8());
+    zapis.write(tresc);
     if (!zapis.commit()) {
         if (blad) *blad = "nie można zapisać pliku " + plik + ": " + zapis.errorString();
         return false;

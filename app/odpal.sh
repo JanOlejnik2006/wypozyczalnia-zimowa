@@ -31,7 +31,7 @@ if [[ ! -f build/CMakeCache.txt ]]; then
     [[ -n "$QT_SCIEZKA" ]] && opcje+=("-DCMAKE_PREFIX_PATH=$QT_SCIEZKA")
     cmake -S . -B build "${opcje[@]}"
 fi
-cmake --build build --parallel
+cmake --build build --parallel 4   # bez liczby make na Linuksie kompiluje wszystko naraz i zajmuje całą pamięć
 
 echo "Start aplikacji…"
 exec ./build/wypozyczalnia "$@"

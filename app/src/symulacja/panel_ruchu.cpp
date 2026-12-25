@@ -10,6 +10,7 @@
 #include <QTimer>
 #include <QVBoxLayout>
 
+#include "gui/kwota.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 #include "symulacja/symulacja_ruchu.h"
@@ -176,8 +177,8 @@ void PanelRuchu::odswiez()
         }
         if (oddane) ++zwrotow;
     }
-    m_dzis->setText(QString("Dzisiaj: wypożyczeń <b>%1</b>, zwrotów <b>%2</b>, przychód <b>%3 zł</b>")
-                        .arg(wypozyczen).arg(zwrotow).arg(przychod, 0, 'f', 2));
+    m_dzis->setText(QString("Dzisiaj: wypożyczeń <b>%1</b>, zwrotów <b>%2</b>, przychód <b>%3</b>")
+                        .arg(wypozyczen).arg(zwrotow).arg(zl(przychod)));
 }
 
 void PanelRuchu::dopisz(const ZdarzenieRuchu::Wpis& wpis)

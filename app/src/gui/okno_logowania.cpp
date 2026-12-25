@@ -15,10 +15,11 @@ const char* KOLOR_BLAD = "#cf222e";
 
 }  // namespace
 
-OknoLogowania::OknoLogowania(const std::vector<Pracownik>& pracownicy, const QString& zaznaczony, QWidget* rodzic)
-    : QDialog(rodzic), m_pracownicy(pracownicy)
+OknoLogowania::OknoLogowania(const std::vector<Pracownik>& pracownicy, const QString& zaznaczony, QWidget* rodzic,
+                             Rodzaj rodzaj)
+    : QDialog(rodzic), m_pracownicy(pracownicy), m_rodzaj(rodzaj)
 {
-    setWindowTitle("Logowanie pracownika");
+    setWindowTitle(rodzaj == Rodzaj::Blokada ? "Program zablokowany" : "Logowanie pracownika");
     setMinimumWidth(360);
 
     m_lista = new QComboBox;
@@ -35,7 +36,7 @@ OknoLogowania::OknoLogowania(const std::vector<Pracownik>& pracownicy, const QSt
     auto* przyciski = new QDialogButtonBox;
     QPushButton* zaloguj = przyciski->addButton("Zaloguj", QDialogButtonBox::AcceptRole);
     zaloguj->setDefault(true);
-    przyciski->addButton("Anuluj", QDialogButtonBox::RejectRole);
+    przyciski->addButton(rodzaj == Rodzaj::Blokada ? "Zamknij program" : "Anuluj", QDialogButtonBox::RejectRole);
 
     auto* uklad = new QFormLayout(this);
     uklad->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
@@ -46,7 +47,7 @@ OknoLogowania::OknoLogowania(const std::vector<Pracownik>& pracownicy, const QSt
     m_pin->setFocus();
 
     connect(przyciski, &QDialogButtonBox::accepted, this, &OknoLogowania::zaloguj);
-    connect(przyciski, &QDialogButtonBox::rejected, this, &QDialog::reject);
+    connect(przyciski, &QDialogButtonBox::rejected, this, [this] { done(QDialog::Rejected); });
     connect(m_lista, &QComboBox::currentIndexChanged, this, [this] {
         m_pin->clear();
         m_blad->clear();
@@ -59,10 +60,23 @@ const Pracownik& OknoLogowania::pracownik() const
     return m_pracownicy.at(static_cast<std::size_t>(m_lista->currentIndex()));
 }
 
+void OknoLogowania::reject()
+{
+    if (m_rodzaj != Rodzaj::Blokada) QDialog::reject();
+}
+
 void OknoLogowania::zaloguj()
 {
     // Okno zostaje otwarte, dopóki PIN jest zły
-    if (pracownik().pinPoprawny(m_pin->text())) {
+    int czyj = -1;
+    int pasujacych = 0;
+    for (std::size_t i = 0; i < m_pracownicy.size(); ++i) {
+        if (!m_pracownicy[i].pinPoprawny(m_pin->text())) continue;
+        ++pasujacych;
+        czyj = int(i);
+    }
+    if (pasujacych == 1) m_lista->setCurrentIndex(czyj);   // zmiana wyboru czyści pole, ale PIN jest już sprawdzony
+    if (pasujacych == 1 || pracownik().pinPoprawny(m_pin->text())) {
         accept();
         return;
     }

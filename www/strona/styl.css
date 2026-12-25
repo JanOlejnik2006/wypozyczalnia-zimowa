@@ -164,6 +164,10 @@ table .obrazek svg { width: 44px; height: 44px; margin: -4px 0; flex: none; }
 thead th { color: var(--szary); font-weight: 500; font-size: .9rem; }
 td.kwota, th.kwota { text-align: right; white-space: nowrap; }
 
+.zestaw { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 10px 16px; margin: 0 0 16px; }
+.komplet { margin: 0; }
+.komplet label { flex-basis: 180px; }
+
 /* Rezerwacja i konto */
 .suma { display: flex; justify-content: space-between; align-items: baseline; gap: 16px; margin: 14px 14px 2px; }
 .suma strong { font-size: 1.5rem; }
@@ -187,6 +191,10 @@ p + :is(.dwie, .karta) { margin-top: 18px; }
 .udalo { border-left: 4px solid var(--otwarte); }
 
 /* Dokumenty */
+.tekst details { padding: 14px 18px; }
+.tekst details + details { margin-top: 8px; }
+.tekst summary { font-weight: 600; }
+.tekst details p { margin: 10px 0 0; }
 .tekst h1 { margin-bottom: 8px; }
 .tekst { max-width: 760px; margin: 0 auto; padding: 28px 16px 0; }
 .tekst h2 { margin: 32px 0 8px; font-size: 1.15rem; }

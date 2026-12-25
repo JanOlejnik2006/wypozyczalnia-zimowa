@@ -113,13 +113,13 @@ bool Wypozyczalnia::zmienSprzet(const QString& uid, std::unique_ptr<Sprzet> popr
 
 // ------------------------------------------------------------------ klient
 
-bool Wypozyczalnia::sprawdzKlienta(QString& imie, QString& nazwisko, QString& telefon, QString* blad)
+bool Wypozyczalnia::sprawdzKlienta(QString& imie, QString& nazwisko, QString& telefon, bool grupa, QString* blad)
 {
     for (QString* pole : {&imie, &nazwisko, &telefon}) {
         *pole = pole->replace(';', ' ').simplified();   // średnik rozdziela pola w pliku
     }
-    if (imie.isEmpty() || nazwisko.isEmpty()) {
-        if (blad) *blad = "podaj imię i nazwisko";
+    if ((imie.isEmpty() && !grupa) || nazwisko.isEmpty()) {
+        if (blad) *blad = grupa ? "podaj nazwę grupy" : "podaj imię i nazwisko";
         return false;
     }
     static const QRegularExpression wzorTelefonu("^\\+?[0-9 -]{9,}$");
@@ -140,7 +140,7 @@ bool Wypozyczalnia::zapiszKlientow(std::vector<Klient> poprzedni, QString* blad)
 }
 
 bool Wypozyczalnia::zmienKlienta(const QString& id, const QString& imie, const QString& nazwisko, const QString& telefon,
-                                 QString* blad)
+                                 QString* blad, const Klient::Dodatki* dodatki)
 {
     Klient* klient = const_cast<Klient*>(znajdzKlienta(id));
     if (!klient) {
@@ -150,10 +150,12 @@ bool Wypozyczalnia::zmienKlienta(const QString& id, const QString& imie, const Q
     QString i = imie;
     QString n = nazwisko;
     QString t = telefon;
-    if (!sprawdzKlienta(i, n, t, blad)) {
+    const Klient::Dodatki d = dodatki ? czysteDodatki(*dodatki) : klient->dodatki();
+    if (!sprawdzKlienta(i, n, t, !d.opiekun.isEmpty(), blad)) {
         return false;
     }
     const std::vector<Klient> poprzedni = m_klienci;
+    klient->ustawDodatki(d);
     klient->ustawImie(i);
     klient->ustawNazwisko(n);
     klient->ustawTelefon(t);
@@ -161,6 +163,58 @@ bool Wypozyczalnia::zmienKlienta(const QString& id, const QString& imie, const Q
         return false;
     }
     // Inne oddziały widzą dane klienta przy sprzęcie, którego jeszcze nie oddał
+    for (const Wypozyczenie* w : otwarte()) {
+        if (w->idKlienta() == id) zglos("zmiana_stanu", QString(), {}, w);
+    }
+    return true;
+}
+
+Klient::Dodatki Wypozyczalnia::czysteDodatki(Klient::Dodatki dodatki)
+{
+    for (QString* pole : {&dodatki.but, &dodatki.din, &dodatki.opiekun}) {
+        *pole = pole->replace(';', ' ').simplified();   // średnik rozdziela pola w pliku
+    }
+    return dodatki;
+}
+
+bool Wypozyczalnia::polaczKlientow(const QString& idZostaje, const QString& idZnika, QString* blad)
+{
+    Klient* zostaje = const_cast<Klient*>(znajdzKlienta(idZostaje));
+    const Klient* znajdowany = znajdzKlienta(idZnika);
+    if (!zostaje || !znajdowany || zostaje == znajdowany) {
+        if (blad) *blad = "wybierz dwóch różnych klientów";
+        return false;
+    }
+    const Klient znika = *znajdowany;
+    if (!zostaje->konto().isEmpty() && !znika.konto().isEmpty()) {
+        if (blad) *blad = "obaj klienci mają konta na stronie, więc to mogą być różne osoby";
+        return false;
+    }
+    const std::vector<Klient> poprzedniKlienci = m_klienci;
+    const std::vector<Wypozyczenie> poprzednieWypozyczenia = m_wypozyczenia;
+
+    if (zostaje->telefon().isEmpty()) zostaje->ustawTelefon(znika.telefon());
+    if (zostaje->konto().isEmpty()) zostaje->ustawKonto(znika.konto());
+    Klient::Dodatki d = zostaje->dodatki();
+    if (d.wzrost == 0) d.wzrost = znika.dodatki().wzrost;
+    if (d.but.isEmpty()) d.but = znika.dodatki().but;
+    if (d.din.isEmpty()) d.din = znika.dodatki().din;
+    zostaje->ustawDodatki(d);
+    const QString id = zostaje->id();
+    for (Wypozyczenie& w : m_wypozyczenia) {
+        if (w.idKlienta() == znika.id()) w.ustawKlienta(id);
+    }
+    m_klienci.erase(std::remove_if(m_klienci.begin(), m_klienci.end(),
+                                   [&znika](const Klient& k) { return k.id() == znika.id(); }), m_klienci.end());
+
+    // Najpierw wypożyczenia: gdyby drugi zapis się nie udał, w plikach nadal jest klient, na którego wskazują
+    if (!m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, blad) || !m_repozytorium.zapiszKlientow(m_klienci, blad)) {
+        m_klienci = poprzedniKlienci;
+        m_wypozyczenia = poprzednieWypozyczenia;
+        m_repozytorium.zapiszWypozyczenia(m_wypozyczenia, nullptr);
+        return false;
+    }
+    m_kroki.clear();
     for (const Wypozyczenie* w : otwarte()) {
         if (w->idKlienta() == id) zglos("zmiana_stanu", QString(), {}, w);
     }
@@ -208,6 +262,7 @@ bool Wypozyczalnia::usunKlienta(const QString& id, QString* blad)
     if (!klient) {
         return false;
     }
+    m_kroki.clear();   // cofnięty zwrot wskazywałby na nieistniejącą osobę
     const std::vector<Klient> poprzedni = m_klienci;
     const auto miejsce = m_klienci.begin() + (klient - m_klienci.data());
     if (terminyDanych().contains(klient->id())) {

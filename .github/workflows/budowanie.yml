@@ -85,7 +85,7 @@ jobs:
 
       - name: Budowanie
         working-directory: app
-        run: cmake --build build --parallel
+        run: cmake --build build --parallel 4
 
       - name: Testy jednostkowe
         working-directory: app

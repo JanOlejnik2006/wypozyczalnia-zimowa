@@ -1,0 +1,13 @@
+# typ;nazwa;kwota
+# drobne naprawy do wyboru przy zwrocie uszkodzonego sprzętu
+narty;Ostrzenie krawędzi;40.00
+narty;Zalanie rys w ślizgu;60.00
+narty;Regulacja albo naprawa wiązania;80.00
+snowboard;Ostrzenie krawędzi;40.00
+snowboard;Zalanie rys w ślizgu;60.00
+snowboard;Naprawa wiązania;80.00
+buty;Wymiana klamry;30.00
+buty;Wymiana sznurowadeł;20.00
+kask;Wymiana paska;25.00
+kijki;Wymiana talerzyka;15.00
+kijki;Wymiana paska;15.00

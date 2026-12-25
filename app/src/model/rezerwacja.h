@@ -1,10 +1,10 @@
-// Rezerwacja sprzętu ze strony WWW. Klient rezerwuje rodzaj i rozmiar, a konkretną sztukę wydaje oddział.
+// Rezerwacja sprzętu ze strony WWW albo przez telefon. Klient rezerwuje rodzaj i rozmiar, a konkretną sztukę wydaje oddział.
 //
 // Wymagania prowadzącego:
-//   - KLASA WEWNĘTRZNA – Rezerwacja::Pozycja (jedna rzecz: rodzaj sprzętu i rozmiar);
+//   - KLASY WEWNĘTRZNE – Rezerwacja::Pozycja (jedna rzecz: rodzaj sprzętu i rozmiar), Rezerwacja::Dane;
 //   - POLIMORFIZM      – rodzaj i rozmiar odczytuje z Sprzet&, nie wiedząc, co to za sprzęt.
 //
-// Rezerwacje są w bazie na serwerze (tabela rezerwacje, db/schema.sql): zakłada je strona WWW, wydaje aplikacja.
+// Rezerwacje są w bazie na serwerze (tabela rezerwacje, db/schema.sql): zakłada je strona WWW albo aplikacja, a wydaje aplikacja.
 // Rezerwacja jest bezpłatna; umowę i zapłatę załatwia się w oddziale przy odbiorze.
 
 #pragma once
@@ -14,6 +14,7 @@
 #include <QJsonObject>
 #include <QList>
 #include <QString>
+#include <QTime>
 #include <vector>
 
 #include "model/klient.h"
@@ -43,6 +44,15 @@ public:
         bool operator==(const Pozycja& inna) const { return rodzaj == inna.rodzaj && rozmiar == inna.rozmiar; }
     };
 
+    // Klasa wewnętrzna: to, co wpisuje obsługa przy rezerwacji przez telefon albo zmianie terminu; cenę liczy program
+    struct Dane {
+        Klient klient;           // przy zmianie bez znaczenia
+        QDate od;
+        QDate doDnia;
+        QTime godzina;           // niepoprawna = klient nie wie
+        QList<Pozycja> pozycje;
+    };
+
     // Buty narciarskie i snowboardowe to w programie jeden typ – różnią się nazwą
     static QString rodzaj(const QString& typ, const QString& nazwa);
     static Pozycja pozycjaSprzetu(const Sprzet& sztuka);
@@ -57,6 +67,7 @@ public:
     QString oddzial() const { return m_oddzial; }
     QDate dataOd() const { return m_od; }                   // dzień odbioru
     QDate dataDo() const { return m_do; }                   // dzień zwrotu
+    QTime godzina() const { return m_godzina; }             // o której klient chce przyjść; niepoprawna = nie wie
     int liczbaDni() const { return int(m_od.daysTo(m_do)); }
     const QList<Pozycja>& pozycje() const { return m_pozycje; }
     QString taryfa() const { return m_taryfa; }             // klucz StrategiaCeny – najtańsza dla tego terminu
@@ -74,6 +85,7 @@ private:
     QString m_oddzial;
     QDate m_od;
     QDate m_do;
+    QTime m_godzina;
     QList<Pozycja> m_pozycje;
     QString m_taryfa;
     double m_cena = 0.0;

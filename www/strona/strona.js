@@ -1,16 +1,27 @@
 // Wspólna część strony (dane z serwera, wybory klienta, oddziały) oraz sekcje: główna, stany magazynowe, cennik.
 // Mapa jest w mapa.js, rezerwacja i konto w konto.js – wczytują się tylko tam, gdzie są potrzebne.
+// Dobieranie całego zestawu – komplet.js.
+
+import { komplet } from './komplet.js';
 
 // id – jak w danych z serwera i w adresie (/stany/narty), typ – jak w cenniku,
-// pasuje – od ilu do ilu cm dla podanego wzrostu
-const RODZAJE = [
-  { id: 'narty', nazwa: 'Narty', jeden: 'Narty', typ: 'narty', pasuje: w => [w - 15, w - 5] },
-  { id: 'snowboard', nazwa: 'Snowboard', jeden: 'Snowboard', typ: 'snowboard', pasuje: w => [w * .85, w * .9] },
-  { id: 'buty-narciarskie', nazwa: 'Buty narciarskie', jeden: 'Buty narciarskie', typ: 'buty' },
-  { id: 'buty-snowboardowe', nazwa: 'Buty snowboardowe', jeden: 'Buty snowboardowe', typ: 'buty' },
-  { id: 'kask', nazwa: 'Kaski', jeden: 'Kask', typ: 'kask' },
-  { id: 'kijki', nazwa: 'Kijki', jeden: 'Kijki', typ: 'kijki', pasuje: w => [w * .68, w * .72] },
+// cm – rozmiar to długość, pasuje – od jakiego do jakiego rozmiaru dla wpisanej miary (DOBOR)
+export const GLOWA = { XS: [50, 52], S: [52, 55], M: [55, 59], L: [59, 62], XL: [62, 65] };   // kaski: obwód głowy w cm
+const but = stopa => [1.5 * stopa + 1, 1.5 * stopa + 2];
+export const RODZAJE = [
+  { id: 'narty', nazwa: 'Narty', jeden: 'Narty', typ: 'narty', cm: true, dobor: 'wzrost', pasuje: w => [w - 15, w - 5] },
+  { id: 'snowboard', nazwa: 'Snowboard', jeden: 'Snowboard', typ: 'snowboard', cm: true, dobor: 'wzrost', pasuje: w => [w * .85, w * .9] },
+  { id: 'buty-narciarskie', nazwa: 'Buty narciarskie', jeden: 'Buty narciarskie', typ: 'buty', dobor: 'stopa', pasuje: but },
+  { id: 'buty-snowboardowe', nazwa: 'Buty snowboardowe', jeden: 'Buty snowboardowe', typ: 'buty', dobor: 'stopa', pasuje: but },
+  { id: 'kask', nazwa: 'Kaski', jeden: 'Kask', typ: 'kask', dobor: 'glowa' },
+  { id: 'kijki', nazwa: 'Kijki', jeden: 'Kijki', typ: 'kijki', cm: true, dobor: 'wzrost', pasuje: w => [w * .68, w * .72] },
 ];
+// Miary, po których strona zaznacza pasujące rozmiary; od, ile – jakie wartości mają sens
+const DOBOR = {
+  wzrost: { etykieta: 'Twój wzrost w cm', przyklad: '178', od: 80, ile: 230, opis: (v, a) => `Przy wzroście ${v} cm pasuje długość od ${a[0]} do ${a.at(-1)} cm.` },
+  stopa: { etykieta: 'Długość stopy w cm', przyklad: '27', od: 14, ile: 34, opis: (v, a) => `Przy stopie ${v} cm pasuje rozmiar ${a.join(' albo ')}.` },
+  glowa: { etykieta: 'Obwód głowy w cm', przyklad: '57', od: 48, ile: 66, opis: (v, a) => `Przy obwodzie ${v} cm pasuje rozmiar ${a.join(' albo ')}.` },
+};
 const LITERY = ['XXS', 'XS', 'S', 'M', 'L', 'XL', 'XXL'];
 const DNI = ['pn', 'wt', 'śr', 'cz', 'pt', 'sb', 'nd'];
 const W_DNIU = ['w poniedziałek', 'we wtorek', 'w środę', 'w czwartek', 'w piątek', 'w sobotę', 'w niedzielę'];
@@ -18,7 +29,7 @@ const TYPY = { narty: 'Narty', snowboard: 'Snowboard', buty: 'Buty narciarskie i
 
 export let dane = null;   // ostatnia odpowiedź /api/stany
 // Wybory klienta; zostają po odświeżeniu strony, znikają z zamknięciem karty (opisane na stronie /cookies)
-export const stan = { gdzie: '', od: '', dni: 1, wzrost: '', koszyk: [] };
+export const stan = { gdzie: '', od: '', dni: 1, wzrost: '', koszyk: [], stopa: '', glowa: '' };
 try { Object.assign(stan, JSON.parse(sessionStorage.wybor)); } catch { /* pierwsze wejście */ }
 
 const [, sekcja] = location.pathname.split('/');
@@ -84,13 +95,13 @@ export async function pobierz() {
 // ------------------------------------------------------------------ sprzęt
 
 const rodzaj = id => RODZAJE.find(r => r.id === id);
-export const opisRzeczy = p => `${rodzaj(p.rodzaj)?.jeden || p.rodzaj} ${p.rozmiar}${rodzaj(p.rodzaj)?.pasuje ? ' cm' : ''}`;
+export const opisRzeczy = p => `${rodzaj(p.rodzaj)?.jeden || p.rodzaj} ${p.rozmiar}${rodzaj(p.rodzaj)?.cm ? ' cm' : ''}`;
 const cena = typ => dane.cennik[typ] || { dzien: 0, kaucja: 0 };
-const wolne = (id, rozmiar, oddzial) => dane.sprzet
+export const wolne = (id, rozmiar, oddzial) => dane.sprzet
   .filter(s => s.rodzaj === id && (!rozmiar || s.rozmiar === rozmiar) && (!oddzial || s.oddzial === oddzial))
   .reduce((suma, s) => suma + s.wolne, 0);
 
-function rozmiary(id) {
+export function rozmiary(id) {
   const numer = r => LITERY.includes(r) ? LITERY.indexOf(r) : Number(r);
   return [...new Set(dane.sprzet.filter(s => s.rodzaj === id).map(s => s.rozmiar))].sort((a, b) => numer(a) - numer(b) || a.localeCompare(b));
 }
@@ -100,6 +111,17 @@ function najblizsze(id, rozmiar, oddzial) {
   const lista = rozmiary(id), i = lista.indexOf(rozmiar), jest = r => wolne(id, r, oddzial);
   const obok = [lista.slice(0, i).reverse().find(jest), lista.slice(i + 1).find(jest)].filter(Boolean);
   return obok.length ? 'najbliższe wolne: ' + obok.join(' i ') : 'innych rozmiarów też nie ma';
+}
+
+// Cena podanych rzeczy w wybranym terminie, z rabatem; null, gdy serwer nie odpowiada. To samo pytanie idzie raz.
+let ostatniaWycena = {};
+export function wycenRzeczy(pozycje) {
+  const pytanie = { oddzial: stan.gdzie, od: stan.od || dane.dzis, dni: stan.dni, pozycje }, klucz = JSON.stringify(pytanie);
+  if (!ostatniaWycena[klucz]) {
+    if (Object.keys(ostatniaWycena).length > 20) ostatniaWycena = {};
+    ostatniaWycena[klucz] = wyslij('/api/wycena', pytanie).catch(() => { delete ostatniaWycena[klucz]; return null; });
+  }
+  return ostatniaWycena[klucz];
 }
 
 // ------------------------------------------------------------------ oddziały
@@ -116,7 +138,7 @@ function teraz() {
 const minuty = godzina => { const [h, m] = godzina.split(':'); return h * 60 + Number(m); };
 const dzienTygodnia = dzien => (data(dzien).getDay() + 6) % 7;   // 0 = poniedziałek
 const swieto = (o, dzien) => [dzien, dzien.slice(5)].find(klucz => klucz in o.swieta);
-const godziny = (o, dzien) => swieto(o, dzien) ? o.swieta[swieto(o, dzien)] : o.godziny[dzienTygodnia(dzien)];   // null = zamknięte
+export const godziny = (o, dzien) => swieto(o, dzien) ? o.swieta[swieto(o, dzien)] : o.godziny[dzienTygodnia(dzien)];   // null = zamknięte
 
 // „otwarte do 18:00” albo „zamknięte, otwieramy jutro o 8:00”
 function czyOtwarte(o) {
@@ -182,6 +204,21 @@ export function wyborTerminu(zmiana, zOddzialem = true) {
   return el('div', { className: 'wybor' }, zOddzialem ? el('label', {}, 'Oddział', oddzial) : '', el('label', {}, 'Odbiór', od), el('label', {}, 'Na ile', dni));
 }
 
+export function otwartyWTerminie(id) {
+  const o = dane.oddzialy.find(x => x.id === id);
+  return !o.godziny || Boolean(godziny(o, dane.od) && godziny(o, dodajDni(dane.od, dane.dni)));
+}
+// Oddział zamknięty w dniu odbioru albo zwrotu – od razu przy terminie, zanim klient cokolwiek wybierze
+export function zamkniete() {
+  const ktore = dane.oddzialy.filter(o => !stan.gdzie || o.id === stan.gdzie);
+  const uwagi = [['odbioru', dane.od], ['zwrotu', dodajDni(dane.od, dane.dni)]].flatMap(([czego, dzien]) => {
+    const zamkniete = ktore.filter(o => o.godziny && !godziny(o, dzien));
+    return zamkniete.length ? [`W dniu ${czego} (${dzienSlownie(dzien)}) ${zamkniete.length === dane.oddzialy.length && zamkniete.length > 1
+      ? 'wszystkie oddziały są zamknięte' : 'zamknięte: ' + zamkniete.map(krotko).join(', ')}.`] : [];
+  });
+  return uwagi.length ? el('p', { className: 'blad', role: 'status' }, uwagi.join(' ') + ' Zmień termin' + (ktore.length < dane.oddzialy.length ? ' albo oddział.' : '.')) : '';
+}
+
 // ------------------------------------------------------------------ strona główna
 
 function glowna() {
@@ -197,7 +234,7 @@ function glowna() {
 // ------------------------------------------------------------------ stany magazynowe
 
 const kiedySlownie = () => (stan.od ? dzienSlownie(stan.od) : 'dziś') + ', na ' + ileDni(stan.dni);
-const wKoszyku = (id, r) => stan.koszyk.filter(x => x.rodzaj === id && x.rozmiar === r).length;
+export const wKoszyku = (id, r) => stan.koszyk.filter(x => x.rodzaj === id && x.rozmiar === r).length;
 
 function stanDanych() {
   const kiedy = new Date(dane.pobrano).toLocaleTimeString('pl-PL', { hour: '2-digit', minute: '2-digit' });
@@ -214,8 +251,11 @@ async function zmienTermin(odSerwera) {
 function stany() {
   const r = rodzaj(ekran);
   if (r) return kategoria(r);
+  if (ekran === 'komplet') return komplet([wyborTerminu(zmienTermin), zamkniete()]);
   return [el('div', { className: 'tytul' }, el('h1', { tabIndex: -1 }, 'Stany magazynowe'), stanDanych()),
-    wyborTerminu(zmienTermin),
+    wyborTerminu(zmienTermin), zamkniete(),
+    el('p', { className: 'karta zestaw' }, el('span', {}, el('b', {}, 'Potrzebujesz całego zestawu? '), 'Podaj wzrost i rozmiar buta, resztę dobierzemy.'),
+      el('a', { className: 'glowny maly', href: '/stany/komplet' }, 'Dobierz zestaw')),
     el('div', { className: 'kafle' }, ...RODZAJE.map(k => {
       const ile = wolne(k.id, '', stan.gdzie);
       return el('a', { href: '/stany/' + k.id }, el('b', {}, k.nazwa), el('span', { className: 'szary' }, ile ? `wolne: ${ile}` : 'brak wolnych'), rysunek(k.id));
@@ -223,7 +263,7 @@ function stany() {
 }
 
 function kategoria(r) {
-  const c = cena(r.typ), jednostka = r.pasuje ? ' cm' : '', lista = rozmiary(r.id);
+  const c = cena(r.typ), jednostka = r.cm ? ' cm' : '', lista = rozmiary(r.id);
   if (!lista.includes(rozmiar)) rozmiar = '';   // np. ze starego linku
 
   const siatka = el('div', { className: 'rozmiary' }, ...lista.map(x => {
@@ -231,19 +271,20 @@ function kategoria(r) {
     return el('button', { className: ile ? '' : 'brak', value: x, ariaPressed: String(x === rozmiar), onclick: () => wybierzRozmiar(x) },
       el('b', {}, x || '?'), el('small', {}, ile ? `${ile} szt.` : 'brak'));
   }));
-  const naglowek = el('div', { className: 'naglowek' }, el('h2', {}, r.pasuje ? 'Długość w cm' : 'Rozmiar')), uwaga = el('p', { className: 'szary' });
-  if (r.pasuje) {
-    const pole = el('input', { className: 'pole', inputMode: 'numeric', maxLength: 3, value: stan.wzrost, placeholder: '178' });
-    const zaznacz = () => {
-      stan.wzrost = pole.value;
-      const wzrost = Number(pole.value), [od, ile] = r.pasuje(wzrost).map(Math.round), dobry = wzrost >= 80 && wzrost <= 230;
-      for (const b of siatka.children) b.classList.toggle('pasuje', dobry && Number(b.value) >= od && Number(b.value) <= ile);
-      uwaga.textContent = dobry ? `Przy wzroście ${wzrost} cm pasuje długość od ${od} do ${ile} cm. Ostatecznie dobiera ją obsługa.` : '';
-    };
-    pole.oninput = () => { zaznacz(); zapisz(); };
-    zaznacz();
-    naglowek.append(el('label', {}, 'Twój wzrost', pole));
-  }
+  const naglowek = el('div', { className: 'naglowek' }, el('h2', {}, r.cm ? 'Długość w cm' : 'Rozmiar')), uwaga = el('p', { className: 'szary' });
+  const miara = DOBOR[r.dobor], pole = el('input', { className: 'pole', inputMode: 'decimal', maxLength: 4, value: stan[r.dobor] || '', placeholder: miara.przyklad });
+  const zaznacz = () => {
+    stan[r.dobor] = pole.value;
+    const v = Number(pole.value.replace(',', '.')), dobra = v >= miara.od && v <= miara.ile;
+    const przedzial = r.pasuje?.(v).map(x => r.cm ? Math.round(x) : x);
+    const pasuje = x => przedzial ? Number(x) >= przedzial[0] && Number(x) <= przedzial[1] : GLOWA[x] && v >= GLOWA[x][0] && v <= GLOWA[x][1];
+    for (const b of siatka.children) b.classList.toggle('pasuje', Boolean(dobra && pasuje(b.value)));
+    const dobre = r.cm ? przedzial : przedzial ? lista.filter(pasuje) : Object.keys(GLOWA).filter(pasuje);
+    uwaga.textContent = !dobra ? '' : (dobre.length ? miara.opis(pole.value, dobre) : 'Takiego rozmiaru nie mamy na stronie, zadzwoń do oddziału.') + ' Ostatecznie dobiera go obsługa.';
+  };
+  pole.oninput = () => { zaznacz(); zapisz(); };
+  zaznacz();
+  naglowek.append(el('label', {}, miara.etykieta, pole));
 
   // Najpierw wybrany oddział, potem te, które mają wolną sztukę
   const kolejnosc = o => (o.id === stan.gdzie ? 0 : 2) + (wolne(r.id, rozmiar, o.id) ? 0 : 1);
@@ -256,7 +297,7 @@ function kategoria(r) {
   return [el('a', { className: 'wroc', href: '/stany' }, '‹ Cały sprzęt'),
     el('div', { className: 'baner' }, el('h1', { tabIndex: -1 }, r.nazwa),
       el('p', {}, `${zl(c.dzien)} za dzień, kaucja ${zl(c.kaucja)}. `, el('a', { href: '/cennik' }, 'Cały cennik')), rysunek(r.id)),
-    wyborTerminu(zmienTermin),
+    wyborTerminu(zmienTermin), zamkniete(),
     el('div', { className: 'dwie' }, el('div', {}, naglowek, lista.length ? siatka : el('p', {}, 'Nie mamy teraz tego sprzętu.'), uwaga, el('p', { className: 'przyciski' }, stanDanych())), prawa)];
 }
 
@@ -325,7 +366,7 @@ export function rysuj() {
   const wynik = SEKCJE[sekcja]();
   if (wynik) $('widok').replaceChildren(...wynik);   // strona główna i kontakt są w HTML-u, tu tylko się uzupełniają
   if (sekcja === 'stany') {
-    document.title = `${rodzaj(ekran)?.nazwa || 'Stany magazynowe'} – Wypożyczalnia zimowa`;
+    document.title = `${rodzaj(ekran)?.nazwa || (ekran ? 'Dobierz zestaw' : 'Stany magazynowe')} – Wypożyczalnia zimowa`;
     pasek();
   }
   if (wybrane >= 0) pola()[wybrane]?.focus({ preventScroll: true });
@@ -336,7 +377,9 @@ function pasek() {
   document.querySelector('.pasek')?.remove();
   document.body.classList.toggle('z-paskiem', stan.koszyk.length > 0);
   if (!stan.koszyk.length) return;
-  document.body.append(el('div', { className: 'pasek' }, el('div', { className: 'szer' }, el('span', {}, `W rezerwacji: ${ileRzeczy(stan.koszyk.length)}`, el('br'),
+  const cena = el('b');
+  wycenRzeczy(stan.koszyk).then(w => { if (w) cena.textContent = `, ${zl(w.cena)}`; });
+  document.body.append(el('div', { className: 'pasek' }, el('div', { className: 'szer' }, el('span', {}, `W rezerwacji: ${ileRzeczy(stan.koszyk.length)}`, cena, el('br'),
     el('span', { className: 'szary' }, kiedySlownie())), el('a', { className: 'glowny', href: '/rezerwacja' }, 'Dalej'))));
 }
 
@@ -358,7 +401,7 @@ async function odswiez() {
 
 function zAdresu() {
   const [, , id = '', reszta = ''] = location.pathname.split('/');
-  ekran = rodzaj(id) ? id : '';
+  ekran = rodzaj(id) || id === 'komplet' ? id : '';
   try { rozmiar = decodeURIComponent(reszta); } catch { rozmiar = ''; }
   otwarty = ekran ? '' : stan.gdzie;
 }

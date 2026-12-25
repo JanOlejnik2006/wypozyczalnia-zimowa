@@ -3,7 +3,6 @@
 
 #include "raporty/raporty.h"
 
-#include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -14,16 +13,12 @@ QString kwota(double wartosc)
     return QString::number(wartosc, 'f', 2);
 }
 
-// Kara za spóźnienie niezwróconych sztuk, gdyby oddano je dziś
+// Kara za spóźnienie niezwróconych sztuk, gdyby oddano je teraz
 double karaDoDzis(const Wypozyczalnia& wypozyczalnia, const Wypozyczenie& w)
 {
-    const int dni = w.dniSpoznienia(wypozyczalnia.zegar().dzis());
     double kara = 0.0;
     for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
-        const Sprzet* sztuka = wypozyczalnia.znajdzSprzet(p.uid());
-        if (!p.zwrocona() && sztuka) {
-            kara += wypozyczalnia.strategia(w.taryfa()).karaZaSpoznienie(*sztuka, dni);
-        }
+        if (!p.zwrocona()) kara += wypozyczalnia.kosztZwrotu(p.uid(), StanSprzetu::Dostepny).karaSpoznienie;
     }
     return kara;
 }
@@ -42,12 +37,12 @@ QString RaportPrzeterminowanych::nazwaPliku() const
 
 QStringList RaportPrzeterminowanych::naglowki() const
 {
-    return {"Wypożyczenie", "Klient", "Telefon", "Termin", "Dni spóźnienia", "Sprzęt", "Kara [zł]"};
+    return {"Wypożyczenie", "Klient", "Telefon", "Termin", "Spóźnienie", "Sprzęt", "Kara [zł]"};
 }
 
 std::vector<Raport::Wiersz> RaportPrzeterminowanych::wiersze(const Wypozyczalnia& wypozyczalnia) const
 {
-    const QDate dzis = wypozyczalnia.zegar().dzis();
+    const QDateTime teraz = wypozyczalnia.zegar().teraz();
     std::vector<Wiersz> wynik;
     for (const Wypozyczenie* w : wypozyczalnia.przeterminowane()) {
         const Klient* klient = wypozyczalnia.znajdzKlienta(w->idKlienta());
@@ -64,7 +59,7 @@ std::vector<Raport::Wiersz> RaportPrzeterminowanych::wiersze(const Wypozyczalnia
             klient ? klient->pelneNazwisko() : w->idKlienta(),
             klient ? klient->telefon() : QString(),
             w->opisTerminu(),
-            QString::number(w->dniSpoznienia(dzis)),
+            w->opisSpoznienia(teraz),
             sprzet.join(", "),
             kwota(karaDoDzis(wypozyczalnia, *w)),
         });
