@@ -31,11 +31,16 @@ public:
     bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
     bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) override;
     bool wczytajPlatnosci(std::vector<Platnosc>& wynik, QString* blad = nullptr) override;
+    bool wczytajTabele(Tabela tabela, std::vector<QStringList>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;
     bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) override;
     bool zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad = nullptr) override;
+    bool zapiszCennik(const Cennik& cennik, QString* blad = nullptr) override;
+    bool zapiszPracownikow(const std::vector<Pracownik>& pracownicy, QString* blad = nullptr) override;
+    bool zapiszOddzialy(const std::vector<Oddzial>& oddzialy, QString* blad = nullptr) override;
+    bool zapiszTabele(Tabela tabela, const std::vector<QStringList>& wiersze, QString* blad = nullptr) override;
 
 private:
     Repozytorium& m_prawdziwe;

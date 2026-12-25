@@ -8,8 +8,8 @@
 //   - znajdzWypozyczenie(): otwarte wypożyczenie zeskanowanej sztuki, zrobione w innym oddziale;
 //   - pobierzDostepne(), pobierzZamowienia(): ekran Inne oddziały;
 //   - pobierzRezerwacje(), szukajKont(): rezerwacje i konta klientów ze strony WWW.
-// Zmiany zapisuje Wypozyczalnia, a na serwer wysyła je KolejkaSync + SerwerSupabase. Wyjątek: anulujRezerwacje()
-// idzie od razu, bo klient może w tej samej chwili zmieniać tę rezerwację na stronie.
+// Zmiany zapisuje Wypozyczalnia, a na serwer wysyła je KolejkaSync + SerwerSupabase. Wyjątek: rezerwacje (dodanie,
+// zmiana, anulowanie) idą od razu, bo klient może w tej samej chwili zmieniać je na stronie.
 
 #pragma once
 
@@ -57,6 +57,11 @@ public:
     void pobierzRezerwacje(QObject* kontekst, const WynikRezerwacji& wynik);
     using WynikAnulowania = std::function<void(const QString& blad)>;   // pusty = anulowana
     void anulujRezerwacje(const QString& id, QObject* kontekst, const WynikAnulowania& wynik);
+    // Klient zadzwonił: nowa rezerwacja bez konta albo inny termin, godzina i sprzęt w tej, która czeka.
+    // Cena według obecnego cennika. id – numer zapisanej rezerwacji
+    using WynikZapisu = std::function<void(const QString& id, const QString& blad)>;
+    void dodajRezerwacje(const Rezerwacja::Dane& dane, QObject* kontekst, const WynikZapisu& wynik);
+    void zmienRezerwacje(const Rezerwacja& stara, const Rezerwacja::Dane& dane, QObject* kontekst, const WynikZapisu& wynik);
     // Potwierdzone konta ze strony po początku nazwiska; Klient bez ID, z kontem
     using WynikKont = std::function<void(const std::vector<Klient>& konta, const QString& blad)>;
     void szukajKont(const QString& nazwisko, QObject* kontekst, const WynikKont& wynik);
@@ -73,6 +78,7 @@ private:
     void pobierzWszystko(const QString& sciezka, QObject* kontekst, const WynikPobrania& wynik, const QJsonArray& dotad = {});
     // PATCH – zmienia wskazane wiersze i oddaje je po zmianie
     void zmien(const QString& sciezka, const QJsonObject& zmiany, QObject* kontekst, const WynikPobrania& wynik);
+    QJsonObject wierszRezerwacji(const Rezerwacja::Dane& dane) const;   // termin, sprzęt i cena
     void wyslij(const QByteArray& metoda, const QString& sciezka, const QByteArray& tresc, QObject* kontekst,
                 const WynikPobrania& wynik);
 

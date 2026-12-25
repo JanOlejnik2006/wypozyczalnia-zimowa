@@ -6,6 +6,7 @@
 #include <QVBoxLayout>
 
 #include "gui/kwota.h"
+#include "gui/wyglad.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -25,8 +26,6 @@ EkranPrzeterminowane::EkranPrzeterminowane(Wypozyczalnia& wypozyczalnia, QWidget
     m_tabela = new QTableWidget(0, LiczbaKolumn);
     m_tabela->setHorizontalHeaderLabels(
         {"Wypożyczenie", "Klient", "Telefon", "Termin", "Spóźnienie", "Sprzęt", "Kara do dziś"});
-    m_tabela->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_tabela->horizontalHeader()->setSectionResizeMode(KolSprzet, QHeaderView::Stretch);
     m_tabela->verticalHeader()->hide();
     m_tabela->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tabela->setSelectionBehavior(QAbstractItemView::SelectRows);
@@ -82,6 +81,8 @@ void EkranPrzeterminowane::odswiez()
         m_tabela->setItem(wiersz, KolSprzet, new QTableWidgetItem(sprzet.join(", ")));
         m_tabela->setItem(wiersz, KolKara, new QTableWidgetItem(zl(kara)));
     }
+
+    Wyglad::dopasujKolumny(m_tabela, "przeterminowane", KolSprzet);
 
     if (lista.empty()) {
         m_podsumowanie->setText("Brak przeterminowanych wypożyczeń.");

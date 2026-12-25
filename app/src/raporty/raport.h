@@ -2,9 +2,9 @@
 //
 // Wymagania prowadzącego:
 //   - KLASA ABSTRAKCYJNA – tytul(), nazwaPliku(), naglowki(), wiersze() czysto wirtualne;
-//   - KLASA WEWNĘTRZNA   – Raport::Wiersz (jeden wiersz tabeli raportu);
+//   - KLASY WEWNĘTRZNE   – Raport::Wiersz (jeden wiersz tabeli raportu), Raport::Slupek (jeden słupek wykresu);
 //   - DZIEDZICZENIE      – RaportWypozyczen, RaportPrzeterminowanych, RaportPrzychodu,
-//                          RaportPopularnosci, RaportStanuMagazynu (raporty.h);
+//                          RaportPopularnosci, RaportStanuMagazynu i pozostałe z raporty.h;
 //   - POLIMORFIZM        – GUI trzyma listę std::unique_ptr<Raport> i woła zapisz() dla wybranego;
 //   - RAPORT Z DZIAŁANIA PROGRAMU DO PLIKU TEKSTOWEGO – zapisz().
 //
@@ -33,6 +33,13 @@ public:
         QStringList m_komorki;
     };
 
+    // Klasa wewnętrzna: jeden słupek wykresu
+    struct Slupek {
+        QString etykieta;   // krótka, pod słupkiem: "24.12"
+        QString opis;       // pełna, w podpowiedzi: "czwartek, 24 grudnia"
+        double wartosc = 0.0;
+    };
+
     virtual ~Raport() = default;
 
     virtual QString tytul() const = 0;          // "Aktualne wypożyczenia"
@@ -42,6 +49,9 @@ public:
 
     // Linie pod tabelą, np. "Razem: 1250.00 zł"; domyślnie liczba wierszy
     virtual QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const;
+
+    // Wykres nad podglądem w programie (kwoty w zł); pusty = ten raport go nie ma
+    virtual std::vector<Slupek> wykres(const Wypozyczalnia& wypozyczalnia) const;
 
     // Raport za wybrany czas, np. przychód; nieważna data = bez ograniczenia z tej strony
     virtual bool maOkres() const;
@@ -60,6 +70,8 @@ public:
 
 protected:
     bool wOkresie(const QDate& dzien) const;
+    QDate od() const { return m_od; }
+    QDate doDnia() const { return m_do; }
 
 private:
     bool zapiszPlik(const Wypozyczalnia& wypozyczalnia, const QByteArray& tresc, const QString& rozszerzenie,

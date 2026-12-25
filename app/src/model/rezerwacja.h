@@ -1,7 +1,7 @@
 // Rezerwacja sprzętu ze strony WWW albo przez telefon. Klient rezerwuje rodzaj i rozmiar, a konkretną sztukę wydaje oddział.
 //
 // Wymagania prowadzącego:
-//   - KLASA WEWNĘTRZNA – Rezerwacja::Pozycja (jedna rzecz: rodzaj sprzętu i rozmiar);
+//   - KLASY WEWNĘTRZNE – Rezerwacja::Pozycja (jedna rzecz: rodzaj sprzętu i rozmiar), Rezerwacja::Dane;
 //   - POLIMORFIZM      – rodzaj i rozmiar odczytuje z Sprzet&, nie wiedząc, co to za sprzęt.
 //
 // Rezerwacje są w bazie na serwerze (tabela rezerwacje, db/schema.sql): zakłada je strona WWW albo aplikacja, a wydaje aplikacja.
@@ -42,6 +42,15 @@ public:
         QString opis() const;   // "Narty 170 cm", "Buty snowboardowe 43"
         bool pasuje(const Sprzet& sztuka) const;
         bool operator==(const Pozycja& inna) const { return rodzaj == inna.rodzaj && rozmiar == inna.rozmiar; }
+    };
+
+    // Klasa wewnętrzna: to, co wpisuje obsługa przy rezerwacji przez telefon albo zmianie terminu; cenę liczy program
+    struct Dane {
+        Klient klient;           // przy zmianie bez znaczenia
+        QDate od;
+        QDate doDnia;
+        QTime godzina;           // niepoprawna = klient nie wie
+        QList<Pozycja> pozycje;
     };
 
     // Buty narciarskie i snowboardowe to w programie jeden typ – różnią się nazwą

@@ -104,12 +104,17 @@ bool RepozytoriumPlikowe::zrobKopie(const QDate& dzis, QString* blad) const
 {
     const QDir kopie(QDir(m_folderDanych).filePath("kopie"));
     for (const QString& nazwa : kopie.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
-        const QDate dzien = QDate::fromString(nazwa, Qt::ISODate);
+        const QDate dzien = QDate::fromString(nazwa.left(10), Qt::ISODate);   // także „2026-12-25 przed 14.30.05”
         if (dzien.isValid() && dzien.daysTo(dzis) > DNI_KOPII) QDir(kopie.filePath(nazwa)).removeRecursively();
     }
-    const QString gotowa = kopie.filePath(dzis.toString(Qt::ISODate));
-    if (QDir(gotowa).exists()) return true;
+    const QString nazwa = dzis.toString(Qt::ISODate);
+    return QDir(kopie.filePath(nazwa)).exists() || skopiujDane(nazwa, blad);
+}
 
+bool RepozytoriumPlikowe::skopiujDane(const QString& nazwa, QString* blad) const
+{
+    const QDir kopie(QDir(m_folderDanych).filePath("kopie"));
+    const QString gotowa = kopie.filePath(nazwa);
     // Najpierw pod inną nazwą: przerwane kopiowanie nie może udawać całej kopii
     QDir robocza(gotowa + ".w-trakcie");
     robocza.removeRecursively();
@@ -120,6 +125,46 @@ bool RepozytoriumPlikowe::zrobKopie(const QDate& dzis, QString* blad) const
     ok = ok && QDir().rename(robocza.path(), gotowa);
     if (!ok && blad) *blad = "nie zrobiono kopii danych w " + QDir::toNativeSeparators(kopie.absolutePath());
     return ok;
+}
+
+QStringList RepozytoriumPlikowe::kopie() const
+{
+    QStringList wynik;
+    const QDir folder(QDir(m_folderDanych).filePath("kopie"));
+    for (const QString& nazwa : folder.entryList(QDir::Dirs | QDir::NoDotAndDotDot, QDir::Name | QDir::Reversed)) {
+        if (QDate::fromString(nazwa.left(10), Qt::ISODate).isValid() && !nazwa.endsWith(".w-trakcie")) wynik << nazwa;
+    }
+    return wynik;
+}
+
+bool RepozytoriumPlikowe::przywrocKopie(const QString& nazwa, QString* blad) const
+{
+    const QDir kopia(QDir(m_folderDanych).filePath("kopie/" + nazwa));
+    const QStringList pliki = kopia.entryList({"*.txt"}, QDir::Files);
+    if (!kopie().contains(nazwa) || pliki.isEmpty()) {
+        if (blad) *blad = "nie ma kopii " + nazwa;
+        return false;
+    }
+    if (!skopiujDane(QDateTime::currentDateTime().toString("yyyy-MM-dd 'przed' HH.mm.ss"), blad)) {
+        return false;
+    }
+    for (const QString& plik : pliki) {
+        if (plik == "kolejka_sync.txt") continue;   // co czeka na wysłanie, musi dojść na serwer
+        QFile zrodlo(kopia.filePath(plik));
+        QSaveFile cel(sciezka(plik));
+        if (!zrodlo.open(QIODevice::ReadOnly) || !cel.open(QIODevice::WriteOnly) || cel.write(zrodlo.readAll()) < 0 || !cel.commit()) {
+            if (blad) *blad = "nie można zapisać " + cel.fileName() + "; dane sprzed zmiany są w folderze kopie";
+            return false;
+        }
+    }
+    // Zapisy, których w dniu kopii jeszcze nie było (np. pierwsze płatności), też się cofają; ustawienia zostają
+    for (const char* plik : {PLIK_WYPOZYCZEN, PLIK_POZYCJI, "platnosci.txt", "odlozone.txt", "serwis.txt", "zamkniecia.txt", "notatka.txt"}) {
+        if (!pliki.contains(plik) && QFile::exists(sciezka(plik)) && !QFile::remove(sciezka(plik))) {
+            if (blad) *blad = "nie można usunąć " + sciezka(plik) + "; dane sprzed zmiany są w folderze kopie";
+            return false;
+        }
+    }
+    return true;
 }
 
 QString RepozytoriumPlikowe::opis() const

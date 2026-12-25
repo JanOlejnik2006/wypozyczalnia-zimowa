@@ -1,12 +1,8 @@
 #include "dokumenty/dokument.h"
 
-#include <QDesktopServices>
 #include <QDir>
-#include <QPageSize>
-#include <QPdfWriter>
-#include <QTextDocument>
-#include <QUrl>
 
+#include "dokumenty/pdf.h"
 #include "gui/kwota.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
@@ -68,18 +64,7 @@ QString Dokument::html() const
 
 bool Dokument::zapiszPdf(const QString& plik, QString* blad) const
 {
-    QTextDocument dokument;
-    dokument.setHtml(html());
-    QPdfWriter pdf(plik);
-    pdf.setPageSize(QPageSize(QPageSize::A4));
-    pdf.setPageMargins(QMarginsF(0, 0, 0, 0));   // 2 cm marginesu dodaje sam QTextDocument::print
-    pdf.setTitle(tytul());
-    dokument.print(&pdf);
-    if (QFileInfo(plik).size() > 0) {
-        return true;
-    }
-    if (blad) *blad = "nie można zapisać pliku " + QDir::toNativeSeparators(plik);
-    return false;
+    return zapiszHtmlJakoPdf(html(), tytul(), plik, blad);
 }
 
 std::unique_ptr<Dokument> Dokument::utworz(const Wypozyczalnia& wypozyczalnia, const Wypozyczenie& wypozyczenie,
@@ -102,14 +87,7 @@ bool Dokument::pokaz(const Wypozyczalnia& wypozyczalnia, const QString& idWypozy
     firma.wczytaj("dane/firma.txt");   // brak pliku = puste miejsca do wpisania
     const std::unique_ptr<Dokument> dokument = utworz(wypozyczalnia, *w, firma);
     const QString plik = QDir::temp().filePath((w->otwarte() ? "umowa_" : "rozliczenie_") + w->id() + ".pdf");
-    if (!dokument->zapiszPdf(plik, blad)) {
-        return false;
-    }
-    if (!QDesktopServices::openUrl(QUrl::fromLocalFile(plik))) {
-        if (blad) *blad = "nie ma programu do otwierania PDF; plik: " + QDir::toNativeSeparators(plik);
-        return false;
-    }
-    return true;
+    return dokument->zapiszPdf(plik, blad) && otworzPdf(plik, blad);
 }
 
 // ------------------------------------------------------------------ umowa

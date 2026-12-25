@@ -32,6 +32,7 @@
 #include "gui/pasek_platnosci.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 
 namespace {
@@ -396,7 +397,12 @@ void EkranWypozyczenie::zacznijRezerwacje(const Rezerwacja& rezerwacja)
     m_taryfa->setCurrentIndex(std::max(0, m_taryfa->findData(rezerwacja.taryfa())));
     m_okres->setValue(int(m_wypozyczalnia.zegar().dzis().daysTo(rezerwacja.dataDo())));
     pokazKlienta(id);
-    emit komunikat("Zeskanuj sprzęt z rezerwacji " + rezerwacja.id(), false);
+    for (const QString& uid : m_wypozyczalnia.zaplecze().odlozone(rezerwacja.id())) {
+        if (m_wypozyczalnia.sprzetDoWypozyczenia(uid)) m_uidy.append(uid);
+    }
+    odswiezSprzet();
+    emit komunikat(m_uidy.isEmpty() ? "Zeskanuj sprzęt z rezerwacji " + rezerwacja.id()
+                                    : QString("Odłożony sprzęt jest już na liście (%1 szt.)").arg(m_uidy.size()), false);
 }
 
 void EkranWypozyczenie::odswiezRezerwacje(const QDate& zwrot)
@@ -438,6 +444,12 @@ void EkranWypozyczenie::obsluzTag(const QString& uid)
         const QStringList podobne = m_wypozyczalnia.podobneWolne(u);
         if (!podobne.isEmpty()) blad += ". Podobne wolne: " + podobne.join(", ");
         emit komunikat(blad, true);
+        return;
+    }
+    const QString czeka = m_wypozyczalnia.zaplecze().dlaKogo(u);
+    if (!czeka.isEmpty() && !(m_rezerwacja && m_rezerwacja->id() == czeka)) {
+        emit komunikat(sztuka->nazwa() + " czeka na klienta z rezerwacji " + czeka
+                           + ". Zdejmiesz ją w zakładce Rezerwacje, przycisk „Odłóż sprzęt…”", true);
         return;
     }
     for (const Zaczete& z : m_zaczete) {

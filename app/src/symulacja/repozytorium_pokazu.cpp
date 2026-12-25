@@ -89,6 +89,11 @@ bool RepozytoriumPokazu::wczytajPlatnosci(std::vector<Platnosc>& wynik, QString*
     return m_prawdziwe.wczytajPlatnosci(wynik, blad);
 }
 
+bool RepozytoriumPokazu::wczytajTabele(Tabela tabela, std::vector<QStringList>& wynik, QString* blad)
+{
+    return m_prawdziwe.wczytajTabele(tabela, wynik, blad);
+}
+
 // ------------------------------------------------------------------ zapis: w czasie pokazu udaje, że się udało
 
 bool RepozytoriumPokazu::zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad)
@@ -109,4 +114,24 @@ bool RepozytoriumPokazu::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wyp
 bool RepozytoriumPokazu::zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad)
 {
     return pokaz() || m_prawdziwe.zapiszPlatnosci(platnosci, blad);
+}
+
+bool RepozytoriumPokazu::zapiszCennik(const Cennik& cennik, QString* blad)
+{
+    return pokaz() || m_prawdziwe.zapiszCennik(cennik, blad);
+}
+
+bool RepozytoriumPokazu::zapiszPracownikow(const std::vector<Pracownik>& pracownicy, QString* blad)
+{
+    return pokaz() || m_prawdziwe.zapiszPracownikow(pracownicy, blad);
+}
+
+bool RepozytoriumPokazu::zapiszOddzialy(const std::vector<Oddzial>& oddzialy, QString* blad)
+{
+    return pokaz() || m_prawdziwe.zapiszOddzialy(oddzialy, blad);
+}
+
+bool RepozytoriumPokazu::zapiszTabele(Tabela tabela, const std::vector<QStringList>& wiersze, QString* blad)
+{
+    return pokaz() || m_prawdziwe.zapiszTabele(tabela, wiersze, blad);
 }

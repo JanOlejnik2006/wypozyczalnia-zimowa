@@ -28,6 +28,7 @@
 #include "logika/obce_wypozyczenie.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 
 namespace {
@@ -594,6 +595,7 @@ void EkranZwrot::zwroc()
             break;   // wcześniejsze sztuki są już przyjęte
         }
         const QString usterka = m_usterki.take(uid);
+        if (uszkodzony) m_wypozyczalnia.zaplecze().dodajWpis(uid, "usterka", usterka.isEmpty() ? "uszkodzony przy zwrocie, do sprawdzenia" : usterka);
         linie << liniaSztuki(nazwa, !uszkodzony ? "zwrócony"
                                     : usterka.isEmpty() ? "zwrócony uszkodzony" : "zwrócony uszkodzony: " + usterka.toHtmlEscaped(), wynik);
         ostatni = wynik;
@@ -691,6 +693,7 @@ void EkranZwrot::wymien()
         emit komunikat(blad, true);
         return;
     }
+    if (okno.niesprawna()) m_wypozyczalnia.zaplecze().dodajWpis(stary, "usterka", "niesprawny, wymieniony klientowi na inny");
     m_doZwrotu.remove(stary);
     m_uszkodzone.remove(stary);
     m_obnizone.remove(stary);
