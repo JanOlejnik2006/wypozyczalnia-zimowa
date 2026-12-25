@@ -9,6 +9,7 @@
 
 #pragma once
 
+#include <QSet>
 #include <QWidget>
 
 class QComboBox;
@@ -41,6 +42,7 @@ private:
     void dodajSprzet(const QString& uid = QString());
     void poprawSprzet();
     void pokazKarte();   // dane i historia sztuki
+    void otworzSerwis();
 
     Wypozyczalnia& m_wypozyczalnia;
 
@@ -48,6 +50,8 @@ private:
     QComboBox* m_filtrStanu = nullptr;
     QTableWidget* m_tabela = nullptr;
     QLabel* m_podsumowanie = nullptr;
+    QSet<QString> m_spisane;   // zeskanowane w inwentaryzacji
+    QPushButton* m_serwis = nullptr;
     QPushButton* m_karta = nullptr;
     QPushButton* m_zmienStan = nullptr;
     QPushButton* m_popraw = nullptr;

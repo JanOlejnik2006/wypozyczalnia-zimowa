@@ -2,13 +2,19 @@
 
 #include <QGridLayout>
 #include <QGroupBox>
+#include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLocale>
+#include <QMessageBox>
+#include <QPushButton>
 #include <QVBoxLayout>
 
 #include "gui/kwota.h"
+#include "gui/okno_zamkniecia.h"
 #include "gui/tabela.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 
 namespace {
@@ -41,7 +47,7 @@ EkranDzis::EkranDzis(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     m_podsumowanie = new QLabel;
     m_podsumowanie->setWordWrap(true);
 
-    m_wydania = nowaTabela({"Klient", "Telefon", "Sprzęt"}, 2);
+    m_wydania = nowaTabela({"Godzina", "Klient", "Telefon", "Sprzęt"}, 3);
     m_zwroty = nowaTabela({"Klient", "Telefon", "Godzina", "Sprzęt"}, 3);
     m_spoznione = nowaTabela({"Klient", "Telefon", "Spóźnienie", "Sprzęt"}, 3);
     m_grupaWydania = grupa(m_wydania);
@@ -54,8 +60,20 @@ EkranDzis::EkranDzis(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     tabele->addWidget(m_grupaSpoznione, 1, 0, 1, 2);
 
     auto* uklad = new QVBoxLayout(this);
-    uklad->addWidget(m_naglowek);
+    auto* gora = new QHBoxLayout;
+    gora->addWidget(m_naglowek, 1);
+    auto* notatka = new QPushButton("Notatka dla następnej zmiany…");
+    auto* zamkniecie = new QPushButton("Zamknięcie dnia…");
+    gora->addWidget(notatka);
+    gora->addWidget(zamkniecie);
+    m_notatka = new QLabel;
+    m_notatka->setWordWrap(true);
+    m_notatka->setStyleSheet("border: 1px solid #bf8700; border-radius: 4px; background: rgba(191, 135, 0, 40); padding: 8px;");
+    uklad->addLayout(gora);
     uklad->addWidget(m_podsumowanie);
+    uklad->addWidget(m_notatka);
+    connect(notatka, &QPushButton::clicked, this, &EkranDzis::zmienNotatke);
+    connect(zamkniecie, &QPushButton::clicked, this, &EkranDzis::zamknijDzien);
     uklad->addLayout(tabele, 1);
     uklad->addWidget(new QLabel("Zeskanuj sprzęt: wolny otworzy wypożyczenie, wypożyczony otworzy zwrot. Dwuklik na liście robi to samo bez skanu."));
 
@@ -118,8 +136,15 @@ void EkranDzis::odswiez()
     m_wydania->setRowCount(0);
     for (const Rezerwacja& r : m_wypozyczalnia.rezerwacje()) {
         if (r.dataOd() != teraz.date()) continue;
-        dodajWiersz(m_wydania, {r.klient().pelneNazwisko(), r.klient().telefon(), r.opisSprzetu()}, r.id());
+        dodajWiersz(m_wydania, {r.godzina().isValid() ? r.godzina().toString("HH:mm") : "–", r.klient().pelneNazwisko(),
+                                r.klient().telefon(), r.opisSprzetu()}, r.id());
     }
+    m_wydania->sortItems(0);   // „–” zaraz po godzinach
+    const Zaplecze::Notatka& notatka = m_wypozyczalnia.zaplecze().notatka();
+    m_notatka->setVisible(!notatka.tekst.isEmpty());
+    m_notatka->setText(QString("<b>Notatka</b> (%1, %2)<br>%3")
+                           .arg(m_wypozyczalnia.zaplecze().nazwaPracownika(notatka.pracownik).toHtmlEscaped(), notatka.czas.toString("dd.MM HH:mm"),
+                                notatka.tekst.toHtmlEscaped().replace('\n', "<br>")));
     m_zwroty->setRowCount(0);
     m_spoznione->setRowCount(0);
     for (const Wypozyczenie* w : m_wypozyczalnia.otwarte()) {
@@ -136,6 +161,25 @@ void EkranDzis::odswiez()
     m_grupaWydania->setTitle(QString("Rezerwacje do wydania: %1").arg(m_wydania->rowCount()));
     m_grupaZwroty->setTitle(QString("Mają dziś wrócić: %1").arg(m_zwroty->rowCount()));
     m_grupaSpoznione->setTitle(QString("Po terminie: %1").arg(m_spoznione->rowCount()));
+}
+
+void EkranDzis::zmienNotatke()
+{
+    bool ok = false;
+    const QString tekst = QInputDialog::getMultiLineText(this, "Notatka dla następnej zmiany", "Co trzeba wiedzieć? Puste pole usuwa notatkę.",
+                                                         m_wypozyczalnia.zaplecze().notatka().tekst, &ok);
+    if (!ok) return;
+    QString blad;
+    if (!m_wypozyczalnia.zaplecze().ustawNotatke(tekst, &blad)) QMessageBox::warning(this, "Notatka", blad);
+    odswiez();
+}
+
+void EkranDzis::zamknijDzien()
+{
+    OknoZamkniecia okno(m_wypozyczalnia.zaplecze(), this);
+    if (okno.exec() != QDialog::Accepted) return;
+    const double roznica = m_wypozyczalnia.zaplecze().zamkniecia().back().roznica();
+    emit komunikat("Zamknięto dzień" + (qAbs(roznica) < 0.005 ? QString(", kasa się zgadza") : ", różnica w kasie: " + zl(roznica)), false);
 }
 
 void EkranDzis::showEvent(QShowEvent* zdarzenie)

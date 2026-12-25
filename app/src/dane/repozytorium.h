@@ -10,6 +10,7 @@
 #pragma once
 
 #include <QString>
+#include <QStringList>
 #include <memory>
 #include <vector>
 
@@ -20,6 +21,9 @@
 #include "model/pracownik.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
+
+// Proste listy zaplecza (logika/zaplecze.h): wiersz = lista pól, kolumny opisane w repozytorium_plikowe_zaplecze.cpp
+enum class Tabela { Odlozone, Serwis, Zamkniecia, Notatka };
 
 class Repozytorium {
 public:
@@ -37,10 +41,15 @@ public:
     virtual bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) = 0;        // dla strony WWW
 
     virtual bool wczytajPlatnosci(std::vector<Platnosc>& wynik, QString* blad = nullptr) = 0;
+    virtual bool wczytajTabele(Tabela tabela, std::vector<QStringList>& wynik, QString* blad = nullptr) = 0;
 
-    // Zapis – całe kolekcje (cennik, pracownicy i oddziały tylko do odczytu)
+    // Zapis – całe kolekcje
     virtual bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) = 0;
     virtual bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) = 0;
     virtual bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) = 0;
     virtual bool zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad = nullptr) = 0;
+    virtual bool zapiszCennik(const Cennik& cennik, QString* blad = nullptr) = 0;
+    virtual bool zapiszPracownikow(const std::vector<Pracownik>& pracownicy, QString* blad = nullptr) = 0;
+    virtual bool zapiszOddzialy(const std::vector<Oddzial>& oddzialy, QString* blad = nullptr) = 0;
+    virtual bool zapiszTabele(Tabela tabela, const std::vector<QStringList>& wiersze, QString* blad = nullptr) = 0;
 };

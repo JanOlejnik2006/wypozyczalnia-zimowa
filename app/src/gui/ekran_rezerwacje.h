@@ -1,4 +1,5 @@
-// Ekran Rezerwacje: co klienci zarezerwowali na stronie WWW w tym oddziale, wydanie sprzętu, anulowanie.
+// Ekran Rezerwacje: co klienci zarezerwowali na stronie WWW albo przez telefon w tym oddziale. Wydanie, odłożenie sztuk,
+// zmiana terminu, anulowanie, kalendarz wolnego sprzętu i lista do przygotowania na jutro.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -44,6 +45,10 @@ private:
     const Rezerwacja* zaznaczona() const;
     void wydajZaznaczona();
     void anulujZaznaczona();
+    void dodajTelefoniczna();
+    void zmienZaznaczona();
+    void odlozSprzet();
+    void poZapisie(const QString& id, const QString& blad, const QString& opis);
 
     Wypozyczalnia& m_wypozyczalnia;
     SiecOddzialow* m_siec = nullptr;
@@ -52,6 +57,9 @@ private:
     QLabel* m_stan = nullptr;
     QLineEdit* m_szukaj = nullptr;
     QTableWidget* m_tabela = nullptr;
+    QPushButton* m_nowa = nullptr;
+    QPushButton* m_zmien = nullptr;
+    QPushButton* m_odloz = nullptr;
     QPushButton* m_anuluj = nullptr;
     QPushButton* m_wydaj = nullptr;
 };

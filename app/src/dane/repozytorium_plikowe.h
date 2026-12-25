@@ -51,6 +51,10 @@ public:
     // żeby dane usuniętego klienta nie zostawały w nich na zawsze. Wołać po udanym wczytaniu.
     bool zrobKopie(const QDate& dzis, QString* blad = nullptr) const;
     static constexpr int DNI_KOPII = 14;
+    QStringList kopie() const;   // nazwy folderów z kopiami, najnowsza pierwsza
+    // Kopiuje pliki z kopii na miejsce obecnych, a obecne odkłada najpierw do osobnej kopii. Kolejka na serwer
+    // zostaje obecna. Potem trzeba wczytać dane od nowa.
+    bool przywrocKopie(const QString& nazwa, QString* blad = nullptr) const;
 
     QString opis() const override;
 
@@ -61,11 +65,16 @@ public:
     bool wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad = nullptr) override;
     bool wczytajOddzialy(std::vector<Oddzial>& wynik, QString* blad = nullptr) override;
     bool wczytajPlatnosci(std::vector<Platnosc>& wynik, QString* blad = nullptr) override;
+    bool wczytajTabele(Tabela tabela, std::vector<QStringList>& wynik, QString* blad = nullptr) override;
 
     bool zapiszSprzet(const std::vector<std::unique_ptr<Sprzet>>& sprzet, QString* blad = nullptr) override;
     bool zapiszKlientow(const std::vector<Klient>& klienci, QString* blad = nullptr) override;
     bool zapiszWypozyczenia(const std::vector<Wypozyczenie>& wypozyczenia, QString* blad = nullptr) override;
     bool zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad = nullptr) override;
+    bool zapiszCennik(const Cennik& cennik, QString* blad = nullptr) override;
+    bool zapiszPracownikow(const std::vector<Pracownik>& pracownicy, QString* blad = nullptr) override;
+    bool zapiszOddzialy(const std::vector<Oddzial>& oddzialy, QString* blad = nullptr) override;
+    bool zapiszTabele(Tabela tabela, const std::vector<QStringList>& wiersze, QString* blad = nullptr) override;
 
 private:
     // Klasa wewnętrzna: jeden rekord pliku – pola rozdzielone ';' i numer linii (do komunikatów o błędach)
@@ -75,6 +84,7 @@ private:
     };
 
     QString sciezka(const QString& plik) const;   // folderDanych/plik
+    bool skopiujDane(const QString& nazwa, QString* blad) const;   // obecne pliki do kopie/<nazwa>
 
     // Rekordy pliku (bez pustych linii i komentarzy), pola przycięte.
     // Brak pliku = brak rekordów (true). liczbyPol: pierwsza = obecny format, kolejne = starsze,

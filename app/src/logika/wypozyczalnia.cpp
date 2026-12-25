@@ -13,6 +13,7 @@
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium.h"
 #include "logika/strategia_ceny.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 
 Wypozyczalnia::Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, const QString& oddzial)
@@ -24,9 +25,10 @@ Wypozyczalnia::Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, con
     m_strategie.push_back(std::make_unique<CenaGodzinowa>(m_cennik));
     m_strategie.push_back(std::make_unique<CenaWeekendowa>(m_cennik));
     m_strategie.push_back(std::make_unique<CenaTygodniowa>(m_cennik));
+    m_zaplecze = std::make_unique<Zaplecze>(*this, m_repozytorium);
 }
 
-// Destruktor tutaj, bo w nagłówku StrategiaCeny jest tylko zapowiedziana (unique_ptr musi znać pełny typ)
+// Destruktor tutaj, bo w nagłówku StrategiaCeny i Zaplecze są tylko zapowiedziane (unique_ptr musi znać pełny typ)
 Wypozyczalnia::~Wypozyczalnia() = default;
 
 // ------------------------------------------------------------------ wczytanie
@@ -45,7 +47,8 @@ bool Wypozyczalnia::wczytaj(QString* blad)
         || !m_repozytorium.wczytajSprzet(sprzet, blad)
         || !m_repozytorium.wczytajKlientow(klienci, blad)
         || !m_repozytorium.wczytajWypozyczenia(wypozyczenia, blad)
-        || !m_repozytorium.wczytajPlatnosci(platnosci, blad)) {
+        || !m_repozytorium.wczytajPlatnosci(platnosci, blad)
+        || !m_zaplecze->wczytaj(blad)) {
         return false;
     }
 
@@ -87,6 +90,20 @@ bool Wypozyczalnia::wczytaj(QString* blad)
     m_kroki.clear();
     m_cennik = cennik;   // strategie trzymają referencję do m_cennik, więc widzą nowy cennik
     m_wczytane = true;
+    return true;
+}
+
+Zaplecze& Wypozyczalnia::zaplecze() const
+{
+    return *m_zaplecze;
+}
+
+bool Wypozyczalnia::zmienCennik(const Cennik& nowy, QString* blad)
+{
+    if (!moznaDodawac(blad) || !m_repozytorium.zapiszCennik(nowy, blad)) {
+        return false;
+    }
+    m_cennik = nowy;
     return true;
 }
 
@@ -513,6 +530,7 @@ bool Wypozyczalnia::wypozycz(const QString& idKlienta, const QStringList& uidy, 
         krok.sprzet.push_back({uid, StanSprzetu::Dostepny, m_oddzial, StanSprzetu::Wypozyczony});
     }
     zapamietaj(std::move(krok));
+    m_zaplecze->zdejmij(czyste);   // wydane, więc już nie odłożone; błąd zapisu nic tu nie zmienia
     const QString idRezerwacji = rezerwacja ? rezerwacja->id() : QString();
     zglos("wypozyczenie", czyste.size() == 1 ? czyste.first() : QString(), czyste, &m_wypozyczenia.back(), idRezerwacji);
     m_rezerwacje.removeIf([&idRezerwacji](const Rezerwacja& r) { return r.id() == idRezerwacji; });   // odebrana

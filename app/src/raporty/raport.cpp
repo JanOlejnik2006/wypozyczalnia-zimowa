@@ -48,6 +48,11 @@ QStringList Raport::podsumowanie(const Wypozyczalnia& wypozyczalnia) const
     return {QString("Liczba pozycji: %1").arg(wiersze(wypozyczalnia).size())};
 }
 
+std::vector<Raport::Slupek> Raport::wykres(const Wypozyczalnia&) const
+{
+    return {};
+}
+
 bool Raport::maOkres() const
 {
     return false;

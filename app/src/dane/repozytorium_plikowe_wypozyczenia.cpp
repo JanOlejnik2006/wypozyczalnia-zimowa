@@ -11,7 +11,7 @@
 //   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi
 //   platnosci.txt     czas;wypozyczenie;kwota;forma;opis;pracownik
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi     data_zwrotu pusta = niezwrócona
-//   pracownicy.txt    login;imie;nazwisko;skrot_pin
+//   pracownicy.txt    login;imie;nazwisko;skrot_pin;rola      rola: kierownik albo puste
 
 #include "dane/repozytorium_plikowe.h"
 
@@ -92,7 +92,7 @@ bool RepozytoriumPlikowe::zapiszKlientow(const std::vector<Klient>& klienci, QSt
 bool RepozytoriumPlikowe::wczytajPracownikow(std::vector<Pracownik>& wynik, QString* blad)
 {
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_PRACOWNIKOW, {4}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_PRACOWNIKOW, {5, 4}, rekordy, blad)) {
         return false;
     }
 
@@ -107,12 +107,14 @@ bool RepozytoriumPlikowe::wczytajPracownikow(std::vector<Pracownik>& wynik, QStr
         else if (rekord.pola[2].isEmpty())         problem = "brak nazwiska";
         else if (!wzorSkrotu.match(rekord.pola[3]).hasMatch())
                                                    problem = "niepoprawny skrót PIN-u (SHA-256, 64 znaki)";
+        else if (!rekord.pola[4].isEmpty() && rekord.pola[4] != "kierownik")
+                                                   problem = "nieznana rola „" + rekord.pola[4] + "”";
         if (!problem.isEmpty()) {
             if (blad) *blad = opisBledu(PLIK_PRACOWNIKOW, rekord, problem);
             return false;
         }
         loginy.insert(login);
-        pracownicy.emplace_back(login, rekord.pola[1], rekord.pola[2], rekord.pola[3]);
+        pracownicy.emplace_back(login, rekord.pola[1], rekord.pola[2], rekord.pola[3], !rekord.pola[4].isEmpty());
     }
     if (pracownicy.empty()) {
         if (blad) *blad = "brak pracowników – plik " + sciezka(PLIK_PRACOWNIKOW) + " jest pusty albo go nie ma";

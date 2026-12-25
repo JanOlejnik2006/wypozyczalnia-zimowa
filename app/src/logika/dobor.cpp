@@ -4,6 +4,7 @@
 #include <cmath>
 
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 
 std::pair<int, int> Dobor::dlugosc(const QString& rodzaj, int wzrost)
 {
@@ -30,7 +31,8 @@ std::vector<const Sprzet*> Dobor::wolne(const Wypozyczalnia& wypozyczalnia, cons
     for (const std::unique_ptr<Sprzet>& s : wypozyczalnia.sprzet()) {
         const Rezerwacja::Pozycja p = Rezerwacja::pozycjaSprzetu(*s);
         const double rozmiar = p.rozmiar.toDouble();
-        if (p.rodzaj != rodzaj || rozmiar < od || rozmiar > ile || !wypozyczalnia.sprzetDoWypozyczenia(s->uid())) continue;
+        if (p.rodzaj != rodzaj || rozmiar < od || rozmiar > ile || !wypozyczalnia.sprzetDoWypozyczenia(s->uid())
+            || !wypozyczalnia.zaplecze().dlaKogo(s->uid()).isEmpty()) continue;
         pasujace.emplace_back(std::abs(rozmiar - najlepszy), s.get());
     }
     std::stable_sort(pasujace.begin(), pasujace.end(), [](const auto& a, const auto& b) { return a.first < b.first; });

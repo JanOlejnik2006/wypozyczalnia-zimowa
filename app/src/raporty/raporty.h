@@ -35,7 +35,8 @@ public:
     bool maOkres() const override;
     QStringList naglowki() const override;
     std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
-    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // sumy
+    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // sumy i porównanie z poprzednim okresem
+    std::vector<Slupek> wykres(const Wypozyczalnia& wypozyczalnia) const override;   // dniami, tygodniami albo miesiącami
 };
 
 // Popularność: każda sztuka – ile razy wypożyczona i ile przyniosła (cena + kary), od najpopularniejszej;
@@ -58,4 +59,45 @@ public:
     QStringList naglowki() const override;
     std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
     QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;
+};
+
+// Czego nikt nie bierze: sztuki bez wypożyczenia w wybranym okresie, od najdłużej leżących
+class RaportNieuzywanych : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "nieuzywany"
+    bool maOkres() const override;
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+};
+
+// Jakich rozmiarów najczęściej brakuje: przez ile dni wszystkie sztuki danego rozmiaru były u klientów
+class RaportBrakow : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "brakujace_rozmiary"
+    bool maOkres() const override;
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+    QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;
+};
+
+// Kto ile obsłużył: wydane wypożyczenia i przyjęte zwroty każdego pracownika
+class RaportPracownikow : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "pracownicy"
+    bool maOkres() const override;
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
+};
+
+// Zamknięcia dnia: ile powinno być w kasie, ile było i jaka wyszła różnica
+class RaportKasy : public Raport {
+public:
+    QString tytul() const override;
+    QString nazwaPliku() const override;        // "zamkniecia_dnia"
+    bool maOkres() const override;
+    QStringList naglowki() const override;
+    std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
 };

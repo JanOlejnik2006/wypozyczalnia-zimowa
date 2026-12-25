@@ -46,6 +46,7 @@ class QJsonArray;
 class QJsonObject;
 class Repozytorium;
 class StrategiaCeny;
+class Zaplecze;
 class Zegar;
 
 class Wypozyczalnia {
@@ -119,6 +120,8 @@ public:
     QString oddzial() const;
     const Zegar& zegar() const;
     const Cennik& cennik() const;
+    bool zmienCennik(const Cennik& nowy, QString* blad = nullptr);   // obowiązuje od następnego wypożyczenia
+    Zaplecze& zaplecze() const;   // odłożone, serwis, kasa, notatka, pracownicy – logika/zaplecze.h
     // Taryfa o podanym kluczu ("dzienna", "godzinowa", …); nieznany klucz = dzienna
     const StrategiaCeny& strategia(const QString& klucz = "dzienna") const;
     std::vector<const StrategiaCeny*> dostepneStrategie() const;   // do wyboru przy wypożyczeniu
@@ -240,12 +243,16 @@ public:
     const QList<Rezerwacja>& rezerwacje() const;
     // Klient z konta na stronie: ten, który ma już to konto, albo ta sama osoba bez konta, albo nowy.
     // Imię, nazwisko i telefon bierze z konta – klient sam je tam poprawia.
+    // Rezerwacja przez telefon nie ma konta: ta sama osoba z listy (jej dane się nie zmieniają) albo nowa.
     bool klientZKonta(const Klient& konto, QString* idKlienta = nullptr, QString* blad = nullptr);
+    // Ile sztuk tego rodzaju i rozmiaru zostaje wolnych w kolejnych dniach od podanego, po odjęciu rezerwacji (ujemne = brakuje)
+    QList<int> wolneWDniach(const Rezerwacja::Pozycja& pozycja, const QDate& od, int dni, const QString& pomin = {}) const;
     // ID rezerwacji, dla których zabraknie sprzętu, np. coś się zepsuło albo nie wróciło na czas.
     // wydawane – sztuki, które mają teraz wyjść do dnia doDnia (sprawdza wtedy tylko te rodzaje i rozmiary);
     // pomin – rezerwacja, którą właśnie wydajemy
     QStringList zagrozoneRezerwacje(const QStringList& wydawane = {}, const QDate& doDnia = {},
                                     const QString& pomin = {}) const;
+    QList<Rezerwacja::Pozycja> rodzajeIRozmiary() const;   // co oddział w ogóle ma, bez powtórzeń, po kolei
 
     // --- Listy (także dla raportów) ---
     const std::vector<Wypozyczenie>& wypozyczenia() const;
@@ -270,6 +277,9 @@ private:
     };
     void zapamietaj(Krok krok);   // tylko w trakcie Operacja
 
+    // Od którego dnia mamy każdą sztukę: dostępną od dziś, wypożyczoną – dzień po terminie zwrotu
+    // (może wrócić dopiero wieczorem). Spóźnione, zepsute i w drodze się nie liczą.
+    QList<QDate> odKiedyWolne(const Rezerwacja::Pozycja& pozycja, const QStringList& wydawane, const QDate& doDnia) const;
     const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej
     // Ceny sztuk za okres liczony od podanego dnia, z rabatami za komplety
     Wycena policz(const QStringList& uidy, const QDate& od, int ile, const StrategiaCeny& strategia) const;
@@ -325,4 +335,5 @@ private:
     std::size_t m_platnosciPo = 0;         // …do tej (bez niej)
     QMap<QString, int> m_zostaloPo;        // wypożyczenie → ile sztuk miał klient po operacji
     QList<Rezerwacja> m_rezerwacje;
+    std::unique_ptr<Zaplecze> m_zaplecze;
 };

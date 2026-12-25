@@ -14,6 +14,7 @@
 #include <QUrl>
 #include <QVBoxLayout>
 
+#include "gui/wykres_slupkowy.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -77,6 +78,8 @@ EkranRaporty::EkranRaporty(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
 
     auto* prawa = new QVBoxLayout;
     prawa->addWidget(m_okresRaportu);
+    m_wykres = new WykresSlupkowy;
+    prawa->addWidget(m_wykres);
     prawa->addWidget(new QLabel("Podgląd (tak będzie wyglądał plik):"));
     prawa->addWidget(m_podglad, 1);
     prawa->addLayout(przyciski);
@@ -144,6 +147,7 @@ void EkranRaporty::pokazPodglad()
     m_okresRaportu->setVisible(raport && raport->maOkres());
     m_excel->setEnabled(raport != nullptr);
     m_zapisz->setEnabled(raport != nullptr);
+    m_wykres->ustaw(raport ? raport->wykres(m_wypozyczalnia) : std::vector<Raport::Slupek>());
     m_podglad->setPlainText(raport ? raport->tekst(m_wypozyczalnia) : QString());
 }
 

@@ -47,6 +47,7 @@ public:
     bool pusty() const;                     // nie wybrano klienta ani sprzętu
 
     void wyczysc();
+    void odswiez() { odswiezSprzet(); }   // np. po zmianie cennika
 
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna

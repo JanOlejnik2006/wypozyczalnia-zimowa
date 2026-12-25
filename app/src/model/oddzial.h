@@ -41,6 +41,7 @@ public:
 
     // "pn-pt 8:00-18:00, sb 9:00-14:00, 25.12 zamkniete"; false = niepoprawny zapis (godziny bez zmian)
     bool ustawGodziny(const QString& tekst);
+    QString zapisGodzin() const;                    // tekst podany w ustawGodziny()
     bool maGodziny() const;                         // choć jeden dzień tygodnia otwarty
     Godziny godziny(int dzien) const;               // 1 = poniedziałek … 7 = niedziela (jak QDate::dayOfWeek)
     Godziny godziny(const QDate& dzien) const;      // w tym dniu, ze świętami
@@ -52,6 +53,7 @@ private:
     bool m_maPolozenie = false;
     double m_szerokosc = 0.0;
     double m_dlugosc = 0.0;
+    QString m_zapisGodzin;
     std::array<Godziny, 7> m_tydzien;      // od poniedziałku
     QMap<QString, Godziny> m_swieta;
 };

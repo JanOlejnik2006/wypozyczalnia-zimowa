@@ -7,6 +7,7 @@
 #include "gui/kwota.h"
 #include "gui/tabela.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 
 OknoKartySprzetu::OknoKartySprzetu(const Wypozyczalnia& wypozyczalnia, const Sprzet& sztuka, QWidget* rodzic)
     : QDialog(rodzic)
@@ -36,10 +37,19 @@ OknoKartySprzetu::OknoKartySprzetu(const Wypozyczalnia& wypozyczalnia, const Spr
                                 .arg(sztuka.nazwa().toHtmlEscaped(), sztuka.typ(), sztuka.opisCech(), sztuka.uid(),
                                      stanDoWyswietlenia(sztuka.stan()), sztuka.lokalizacja())
                                 .arg(razy).arg(zl(przychod)));
+    QStringList serwis;
+    for (const Zaplecze::WpisSerwisu& w : wypozyczalnia.zaplecze().wpisy(sztuka.uid())) {
+        if (serwis.size() == 5) break;   // najnowsze
+        serwis << w.data.toString("dd.MM.yyyy") + "  " + w.rodzaj + (w.opis.isEmpty() ? QString() : ": " + w.opis);
+    }
+    auto* ksiazka = new QLabel("Serwis:\n" + serwis.join('\n'));
+    ksiazka->setTextFormat(Qt::PlainText);
+    ksiazka->setVisible(!serwis.isEmpty());
     auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Close);
     auto* uklad = new QVBoxLayout(this);
     uklad->addWidget(opis);
     uklad->addWidget(historia, 1);
+    uklad->addWidget(ksiazka);
     uklad->addWidget(przyciski);
     connect(przyciski, &QDialogButtonBox::rejected, this, &QDialog::reject);
 }

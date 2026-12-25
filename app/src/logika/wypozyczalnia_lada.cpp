@@ -7,6 +7,7 @@
 
 #include "dane/repozytorium.h"
 #include "logika/strategia_ceny.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 
 // ------------------------------------------------------------------ rabat i podpowiedzi
@@ -61,7 +62,8 @@ QStringList Wypozyczalnia::podobneWolne(const QString& uid) const
     std::vector<std::pair<double, QString>> wolne;
     for (const std::unique_ptr<Sprzet>& s : m_sprzet) {
         const Rezerwacja::Pozycja p = Rezerwacja::pozycjaSprzetu(*s);
-        if (s.get() == wzor || p.rodzaj != szukana.rodzaj || !sprzetDoWypozyczenia(s->uid())) continue;
+        if (s.get() == wzor || p.rodzaj != szukana.rodzaj || !sprzetDoWypozyczenia(s->uid())
+            || !m_zaplecze->dlaKogo(s->uid()).isEmpty()) continue;
         if (odleglosc(p) < NIE_LICZBA) wolne.emplace_back(odleglosc(p), s->nazwa());
     }
     std::sort(wolne.begin(), wolne.end());

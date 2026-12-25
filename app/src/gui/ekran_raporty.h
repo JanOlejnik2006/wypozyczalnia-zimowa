@@ -22,6 +22,7 @@ class QDateEdit;
 class QListWidget;
 class QPlainTextEdit;
 class QPushButton;
+class WykresSlupkowy;
 class Wypozyczalnia;
 
 class EkranRaporty : public QWidget {
@@ -51,6 +52,7 @@ private:
     std::vector<std::unique_ptr<Raport>> m_raporty;
 
     QListWidget* m_lista = nullptr;
+    WykresSlupkowy* m_wykres = nullptr;
     QPlainTextEdit* m_podglad = nullptr;
     QWidget* m_okresRaportu = nullptr;
     QComboBox* m_okres = nullptr;

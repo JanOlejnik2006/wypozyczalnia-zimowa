@@ -98,7 +98,12 @@ private slots:
         // To samo nazwisko, ale inny telefon albo inne konto = inna osoba
         QVERIFY(m_w->klientZKonta(konto("Piotr", "Kowalski", "999 888 777", "inne-konto"), &id));
         QCOMPARE(m_w->klienci().size(), ilu + 1);
-        QVERIFY(!m_w->klientZKonta(Klient(QString(), "Jan", "Bezkonta", "600700800"), &id));
+        // Rezerwacja przez telefon nie ma konta: znana osoba bez zmian w danych, nieznana dopisana
+        QVERIFY(m_w->klientZKonta(Klient(QString(), "", "Kowalski", "999888777"), &id));
+        QCOMPARE(m_w->znajdzKlienta(id)->pelneNazwisko(), QString("Piotr Kowalski"));
+        QCOMPARE(m_w->znajdzKlienta(id)->konto(), QString("inne-konto"));
+        QVERIFY(m_w->klientZKonta(Klient(QString(), "Jan", "Bezkonta", "600700801"), &id));
+        QCOMPARE(m_w->klienci().size(), ilu + 2);
 
         // Średnik rozdziela pola w pliku – złe dane z serwera nie mogą go uszkodzić
         QVERIFY(!m_w->klientZKonta(konto("Ewa", " ; ", "600700800", "trzecie-konto"), &id));

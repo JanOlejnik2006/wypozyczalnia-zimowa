@@ -81,9 +81,15 @@ signals:
     void ekranZmieniony(OknoGlowne::Ekran ekran);
     void trybDebugZmieniony(bool wlaczony);
     void zmianaPracownika();                   // menu Plik → Zmień pracownika
+    void blokowanie();                         // Plik → Zablokuj
+    void przywracanieKopii();                  // Plik → Przywróć dane z kopii
+    void zmianaCennika();                      // Ustawienia → Cennik i godziny otwarcia
+    void listaPracownikow();                   // Ustawienia → Pracownicy
+    void skan();                               // każdy odczytany tag, także przy otwartym okienku
 
 private:
     void zbudujMenu();
+    void zbudujMenuWygladu(QMenu* ustawienia);
     void zbudujZakladki();
     QWidget* zbudujPanelCzytnika();
     void zbudujPasekStanu();

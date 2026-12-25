@@ -6,8 +6,12 @@
 
 #include <QApplication>
 #include <QDir>
+#include <QInputDialog>
+#include <QLocale>
 #include <QLockFile>
 #include <QMessageBox>
+#include <QPushButton>
+#include <QSettings>
 #include <QTimer>
 #include <memory>
 
@@ -15,6 +19,7 @@
 #include "dane/repozytorium_plikowe.h"
 #include "dane/serwer_supabase.h"
 #include "dane/siec_oddzialow.h"
+#include "gui/blokada.h"
 #include "gui/ekran_dzis.h"
 #include "gui/ekran_klienci.h"
 #include "gui/ekran_oddzialy.h"
@@ -25,11 +30,15 @@
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/kierunek_skanu.h"
+#include "gui/okno_cennika.h"
 #include "gui/okno_glowne.h"
 #include "gui/okno_logowania.h"
+#include "gui/okno_pracownikow.h"
 #include "gui/polskie_przyciski.h"
+#include "gui/wyglad.h"
 #include "konfiguracja.h"
 #include "logika/wypozyczalnia.h"
+#include "logika/zaplecze.h"
 #include "logika/zegar.h"
 #include "raporty/raporty.h"
 #include "symulacja/pokaz.h"
@@ -40,6 +49,8 @@ int main(int argc, char* argv[])
     QApplication aplikacja(argc, argv);
     PolskiePrzyciski przyciski;
     aplikacja.installTranslator(&przyciski);
+    QLocale::setDefault(QLocale(QLocale::Polish, QLocale::Poland));   // daty i kwoty po polsku także na obcojęzycznym systemie
+    Wyglad::zastosuj();
 
     Konfiguracja konfiguracja;
     QString bladKonfiguracji;
@@ -88,10 +99,11 @@ int main(int argc, char* argv[])
     const int usunietych = zrzut ? 0 : wypozyczalnia.usunStareDane(&bladDanych);
 
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
-    std::vector<Pracownik> pracownicy;
+    const Zaplecze& zaplecze = wypozyczalnia.zaplecze();
     QString nazwaPracownika;
     if (!zrzut) {
         QString bladPracownikow;
+        std::vector<Pracownik> pracownicy;
         if (!repozytorium.wczytajPracownikow(pracownicy, &bladPracownikow)) {
             QMessageBox::critical(nullptr, "Logowanie", "Nie można wczytać pracowników:\n" + bladPracownikow);
             return 1;
@@ -111,13 +123,16 @@ int main(int argc, char* argv[])
     if (!nazwaPracownika.isEmpty()) {
         okno.ustawPracownika(nazwaPracownika);
     }
-    QObject::connect(&okno, &OknoGlowne::zmianaPracownika, &okno, [&okno, &wypozyczalnia, &pracownicy] {
-        if (pracownicy.empty()) return;
-        OknoLogowania logowanie(pracownicy, wypozyczalnia.pracownik(), &okno);
-        if (logowanie.exec() != QDialog::Accepted) return;   // zostaje poprzedni pracownik
+    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze](OknoLogowania::Rodzaj rodzaj) {
+        OknoLogowania logowanie(zaplecze.pracownicy(), wypozyczalnia.pracownik(), &okno, rodzaj);
+        if (logowanie.exec() != QDialog::Accepted) return false;   // zostaje poprzedni pracownik
         wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
         okno.ustawPracownika(logowanie.pracownik().pelneNazwisko());
         okno.pokazKomunikat("Zalogowano: " + logowanie.pracownik().pelneNazwisko());
+        return true;
+    };
+    QObject::connect(&okno, &OknoGlowne::zmianaPracownika, &okno, [zaloguj, &zaplecze] {
+        if (!zaplecze.pracownicy().empty()) zaloguj(OknoLogowania::Rodzaj::Logowanie);
     });
 
     // Synchronizacja z serwerem: każda zmiana trafia do kolejki (plik), serwer wysyła ją, gdy jest internet
@@ -167,6 +182,7 @@ int main(int argc, char* argv[])
     // Gotowe ekrany zamiast zaślepek
     auto* ekranDzis = new EkranDzis(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Dzis, ekranDzis);
+    QObject::connect(ekranDzis, &EkranDzis::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
     auto* ekranWypozyczenie = new EkranWypozyczenie(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Wypozyczenie, ekranWypozyczenie);
@@ -253,6 +269,10 @@ int main(int argc, char* argv[])
     ekranRaporty->dodajRaport(std::make_unique<RaportPrzychodu>());
     ekranRaporty->dodajRaport(std::make_unique<RaportPopularnosci>());
     ekranRaporty->dodajRaport(std::make_unique<RaportStanuMagazynu>());
+    ekranRaporty->dodajRaport(std::make_unique<RaportNieuzywanych>());
+    ekranRaporty->dodajRaport(std::make_unique<RaportBrakow>());
+    ekranRaporty->dodajRaport(std::make_unique<RaportPracownikow>());
+    ekranRaporty->dodajRaport(std::make_unique<RaportKasy>());
     okno.ustawEkran(OknoGlowne::Ekran::Raporty, ekranRaporty);
     QObject::connect(ekranRaporty, &EkranRaporty::komunikat, &okno, &OknoGlowne::pokazKomunikat);
 
@@ -275,6 +295,88 @@ int main(int argc, char* argv[])
         ekranWypozyczenie->wyczysc();   // zaczęte formularze dotyczą poprzednich danych
         ekranZwrot->wyczysc();
         odswiezStanSerwera();
+    });
+
+    // Blokada: ręczna i po kilku minutach bez ruchu. Dane klientów znikają z ekranu, program działa dalej.
+    bool zablokowany = false;
+    const auto zablokuj = [&] {
+        if (zablokowany || zaplecze.pracownicy().empty() || pokaz->trwa()) return;
+        zablokowany = true;
+        okno.centralWidget()->hide();
+        // Otwartych okienek nie można schować, bo by się zamknęły – na czas blokady są przezroczyste
+        QWidgetList okienka;
+        for (QWidget* o : QApplication::topLevelWidgets()) {
+            if (o != &okno && o->isVisible()) okienka << o;
+        }
+        for (QWidget* o : std::as_const(okienka)) o->setWindowOpacity(0.0);
+        const bool wrocil = zaloguj(OknoLogowania::Rodzaj::Blokada);
+        for (QWidget* o : std::as_const(okienka)) o->setWindowOpacity(1.0);
+        zablokowany = false;
+        if (wrocil) {
+            okno.centralWidget()->show();
+        } else {
+            QCoreApplication::exit(0);   // „Zamknij program”; okienka otwarte pod blokadą też się zamykają
+        }
+    };
+    Blokada blokadaProgramu([&]() -> qint64 { return zrzut ? 0 : wypozyczalnia.cennik().zasady().blokadaMinut * 60'000LL; });
+    QObject::connect(&blokadaProgramu, &Blokada::bezczynnosc, &okno, zablokuj);
+    QObject::connect(&okno, &OknoGlowne::blokowanie, &okno, zablokuj);
+    QObject::connect(&okno, &OknoGlowne::skan, &blokadaProgramu, &Blokada::ruch);
+
+    // Tylko dla kierownika: cennik, pracownicy, powrót do kopii danych
+    const auto kierownik = [&] {
+        if (zaplecze.kierownik()) return true;
+        QMessageBox::information(&okno, "Tylko dla kierownika", "To może zmienić tylko kierownik. Zaloguj się jako on: Plik → Zmień pracownika.");
+        return false;
+    };
+    QObject::connect(&okno, &OknoGlowne::zmianaCennika, &okno, [&] {
+        if (!kierownik() || OknoCennika(wypozyczalnia, &okno).exec() != QDialog::Accepted) return;
+        ekranWypozyczenie->odswiez();
+        okno.pokazKomunikat("Zapisano cennik i godziny otwarcia");
+    });
+    QObject::connect(&okno, &OknoGlowne::listaPracownikow, &okno, [&] {
+        if (!kierownik()) return;
+        OknoPracownikow(wypozyczalnia.zaplecze(), &okno).exec();
+        okno.ustawPracownika(zaplecze.nazwaPracownika(wypozyczalnia.pracownik()));
+    });
+    QObject::connect(&okno, &OknoGlowne::przywracanieKopii, &okno, [&] {
+        const QString tytul = "Przywracanie danych z kopii";
+        const QStringList kopie = pliki.kopie();
+        if (pokaz->trwa() || kopie.isEmpty()) {
+            QMessageBox::information(&okno, tytul, kopie.isEmpty() ? "Nie ma jeszcze żadnej kopii." : "Najpierw zakończ pokaz.");
+            return;
+        }
+        if (!kierownik()) return;
+        bool ok = false;
+        const QString nazwa = QInputDialog::getItem(&okno, tytul, "Kopia z początku dnia (albo sprzed poprzedniego przywracania):", kopie, 0, false, &ok);
+        if (!ok) return;
+        QMessageBox pytanie(QMessageBox::Warning, tytul,
+                            "Wrócić do danych z kopii " + nazwa + "?\n\nWszystko, co zapisano na tym komputerze później, zniknie z programu: "
+                            "wypożyczenia, zwroty, klienci, płatności. Obecne dane zostaną najpierw odłożone jako osobna kopia, więc da się do nich wrócić. "
+                            "Na serwerze nic się nie cofa.",
+                            QMessageBox::NoButton, &okno);
+        const QPushButton* tak = pytanie.addButton("Przywróć", QMessageBox::AcceptRole);
+        pytanie.addButton("Anuluj", QMessageBox::RejectRole);
+        pytanie.exec();
+        if (pytanie.clickedButton() != tak) return;
+        QString blad;
+        const bool skopiowane = pliki.przywrocKopie(nazwa, &blad);
+        if (!skopiowane || !wypozyczalnia.wczytaj(&blad)) {
+            // Najnowsza „przed” to dane sprzed tej próby; w pamięci dalej są one
+            QMessageBox::critical(&okno, tytul, "Nie udało się: " + blad);
+            const QStringList obecne = pliki.kopie().filter("przed");
+            if (obecne.size() > kopie.filter("przed").size()) pliki.przywrocKopie(obecne.first());
+            return;
+        }
+        ekranWypozyczenie->wyczysc();
+        ekranZwrot->wyczysc();
+        for (const std::function<void()>& odswiez : {std::function<void()>([=] { ekranZwrot->odswiez(); }), std::function<void()>([=] { ekranSprzet->odswiez(); }),
+                                                     std::function<void()>([=] { ekranKlienci->odswiez(); }), std::function<void()>([=] { ekranRaporty->pokazPodglad(); }),
+                                                     std::function<void()>(odswiezDzis)}) {
+            odswiez();
+        }
+        okno.pokazKomunikat("Przywrócono dane z kopii " + nazwa);
+        if (zaplecze.nazwaPracownika(wypozyczalnia.pracownik()) == wypozyczalnia.pracownik()) zablokuj();   // nie ma go już na liście
     });
 
     // Zmiany zrobione przez inne oddziały – po każdej udanej synchronizacji
@@ -309,6 +411,12 @@ int main(int argc, char* argv[])
                             + (usunietych ? QString(". Usunięto dane klientów sprzed ponad %1 lat: %2")
                                                 .arg(Wypozyczalnia::LATA_DANYCH).arg(usunietych)
                                           : QString()));
+    }
+    if (!zrzut) {
+        okno.restoreGeometry(Wyglad::ustawienia().value("okno").toByteArray());
+        QObject::connect(&aplikacja, &QCoreApplication::aboutToQuit, &okno, [&okno] {
+            Wyglad::ustawienia().setValue("okno", okno.saveGeometry());
+        });
     }
     okno.show();
 
