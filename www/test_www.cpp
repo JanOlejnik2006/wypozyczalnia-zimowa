@@ -286,6 +286,12 @@ private slots:
         QCOMPARE(get("/regulamin/nie-ma").kod, 404);
         QVERIFY(m_udawana->zapytania.isEmpty());
 
+        // Motyw ustawia się przed stylami, inaczej ciemna strona błyskałaby na jasno
+        const QByteArray start = get("/").tresc;
+        QVERIFY(start.contains("<select id=\"motyw\""));
+        QVERIFY(start.contains("src=\"/motyw.js\"") && start.indexOf("/motyw.js") < start.indexOf("/styl.css"));
+        QCOMPARE(get("/motyw.js").kod, 200);
+
         // Skrypty i style: przeglądarka pyta tylko, czy plik się zmienił
         const Wynik styl = get("/styl.css");
         QCOMPARE(styl.kod, 200);
