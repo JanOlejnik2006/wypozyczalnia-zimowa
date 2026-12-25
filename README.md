@@ -44,9 +44,21 @@ Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem ht
 Zanim strona trafi do klientów:
 - `dane/firma.txt` – dane firmy do stopki i dokumentów, `dane/oddzialy.txt` – telefony, położenie i godziny otwarcia, także w święta (wzory w `dane_przykladowe/`)
 - `config.txt` – adres strony (https, np. przez Caddy) i skrzynka, z której idą wiadomości; `secrets.txt` – hasło do skrzynki i klucz tajny Supabase (`sb_secret_…`)
-- Supabase, SQL Editor: `db/aktualizacja-1.6.0.sql` włącza konta i rezerwacje; `db/zamkniecie-dostepu.sql` zamyka bazę dla klucza publicznego, gdy wszystkie komputery mają już wersję 1.6.0 i klucz tajny
+- Supabase, SQL Editor: `db/aktualizacja-1.6.0.sql` włącza konta i rezerwacje, `db/aktualizacja-1.7.0.sql` rezerwacje przez telefon i godzinę odbioru; `db/zamkniecie-dostepu.sql` zamyka bazę dla klucza publicznego, gdy wszystkie komputery mają już wersję 1.6.0 i klucz tajny
 
 ## Historia wersji
+
+### 1.7.0 (2026-12-25)
+- wypożyczenie: najtańsza taryfa i kwoty przed zapisem, kilka zaczętych naraz, dobór rozmiaru, podpowiedź tańszego kompletu, rabat z powodem i rabat stałego klienta, umowa PDF
+- zwrot: wymiana sprzętu, seria zwrotów od różnych klientów, cennik drobnych napraw, przedłużanie kilku wypożyczeń, cofnięcie ostatniej operacji
+- płatności gotówką i kartą, kalkulator reszty, wpłaty i kary klienta w jednym miejscu, zamknięcie dnia z rozliczeniem kasy
+- zakładka „Dziś” z notatką dla następnej zmiany; skan z dowolnej zakładki otwiera właściwy ekran
+- rezerwacje: przez telefon, zmiana terminu, godzina odbioru, odkładanie sprzętu skanem, kalendarz na tydzień, lista na jutro
+- sprzęt: karta i historia, inwentaryzacja, stan wielu sztuk naraz, serwis i przypomnienie o przeglądzie
+- raporty: przychód z wykresem i porównaniem, nieużywany sprzęt, brakujące rozmiary, pracownicy, zamknięcia dnia
+- cennik, godziny otwarcia i pracownicy zmieniane w programie, rola kierownika, blokada po bezczynności
+- codzienna kopia danych i jej przywracanie; wielkość liter, ciemny motyw, zapamiętane okno i kolumny
+- strona WWW: cały zestaw na jednym ekranie, rozmiar z długości stopy, godzina odbioru, pytania i odpowiedzi
 
 ### 1.6.0 (2026-12-24)
 - nowa strona WWW: stany magazynowe, cennik, mapa oddziałów z godzinami otwarcia, konta klientów i rezerwacje, regulamin i polityka prywatności
