@@ -13,6 +13,7 @@
 #include <QTextStream>
 
 #include "czytnik/czytnik.h"
+#include "dane/szyfrowanie_plikow.h"
 
 namespace {
 
@@ -492,6 +493,15 @@ bool RepozytoriumPlikowe::wczytajRekordy(const QString& plik, const QList<int>& 
         for (const QString& pole : linia.split(';')) {
             rekord.pola.append(pole.trimmed());
         }
+        for (QString& pole : rekord.pola) {
+            if (!Szyfr::zaszyfrowane(pole)) continue;
+            const std::optional<QString> tekst = m_szyfr ? m_szyfr->odszyfruj(pole) : std::nullopt;
+            if (!tekst) {
+                if (blad) *blad = opisBledu(plik, rekord, "nie można odszyfrować danych – brak klucza, inny klucz albo zmieniony plik");
+                return false;
+            }
+            pole = *tekst;
+        }
         if (!liczbyPol.contains(rekord.pola.size())) {
             if (blad) *blad = opisBledu(plik, rekord, QString("jest %1 pól, powinno być %2")
                                                            .arg(rekord.pola.size()).arg(liczbyPol.first()));
@@ -521,11 +531,17 @@ bool RepozytoriumPlikowe::zapiszRekordy(const QString& plik, const QString& kolu
 
     QTextStream strumien(&wyjscie);
     strumien << "# " << kolumny << "\n";
+    const QList<int> poufne = SzyfrowaniePlikow::poufneKolumny(plik);
     for (const QStringList& pola : rekordy) {
         QStringList czyste;
         for (QString pole : pola) {
             pole.replace(';', ' ').replace('\n', ' ').replace('\r', ' ');
             czyste.append(pole.trimmed());
+        }
+        if (m_szyfr) {
+            for (int k : poufne) {
+                if (k < czyste.size()) czyste[k] = m_szyfr->zaszyfruj(czyste[k]);
+            }
         }
         strumien << czyste.join(';') << "\n";
     }

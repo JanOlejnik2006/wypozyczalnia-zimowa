@@ -30,12 +30,14 @@
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
 #include "gui/kierunek_skanu.h"
+#include "gui/klucz_danych.h"
 #include "gui/okno_cennika.h"
 #include "gui/okno_glowne.h"
 #include "gui/okno_logowania.h"
 #include "gui/okno_pracownikow.h"
 #include "gui/polskie_przyciski.h"
 #include "gui/wyglad.h"
+#include "dane/sejf_kluczy.h"
 #include "konfiguracja.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zaplecze.h"
@@ -80,7 +82,15 @@ int main(int argc, char* argv[])
     RepozytoriumPokazu repozytorium(pliki);   // poza pokazem (symulacja/pokaz.h) przekazuje wszystko do plików
     Wypozyczalnia wypozyczalnia(repozytorium, zegar, konfiguracja.oddzial());
     QString bladDanych;
-    if (!pliki.przygotuj(&bladDanych, konfiguracja.oddzial()) || !wypozyczalnia.wczytaj(&bladDanych)) {
+    // Dane osobowe w plikach są zaszyfrowane kluczem, który trzyma system
+    KluczDanych::Wynik klucz;
+    const auto odczytajKlucz = [&] {
+        klucz = KluczDanych::przygotuj(*SejfKluczy::systemowy(), "dane", !zrzut);
+        bladDanych = klucz.blad;
+        if (klucz.szyfr) pliki.ustawSzyfr(*klucz.szyfr);
+        return klucz.blad.isEmpty();
+    };
+    if (!pliki.przygotuj(&bladDanych, konfiguracja.oddzial()) || !odczytajKlucz() || !wypozyczalnia.wczytaj(&bladDanych)) {
         // Z pustymi listami nie ma jak pracować – najpierw trzeba poprawić plik
         const QString opis = "Nie można wczytać danych:\n" + bladDanych + "\n\nPopraw dane w folderze "
                              + QDir::toNativeSeparators(QDir("dane").absolutePath())
@@ -137,6 +147,7 @@ int main(int argc, char* argv[])
 
     // Synchronizacja z serwerem: każda zmiana trafia do kolejki (plik), serwer wysyła ją, gdy jest internet
     KolejkaSync kolejka("dane/kolejka_sync.txt", konfiguracja.oddzial());
+    if (klucz.szyfr) kolejka.ustawSzyfr(*klucz.szyfr);
     QString bladKolejki;
     const bool jestKolejka = kolejka.wczytaj(&bladKolejki);
     if (jestKolejka) {
@@ -339,6 +350,23 @@ int main(int argc, char* argv[])
         OknoPracownikow(wypozyczalnia.zaplecze(), &okno).exec();
         okno.ustawPracownika(zaplecze.nazwaPracownika(wypozyczalnia.pracownik()));
     });
+    QObject::connect(&okno, &OknoGlowne::kodZapasowy, &okno, [&] {
+        if (!kierownik()) return;
+        if (!klucz.szyfr) {
+            QMessageBox::information(&okno, "Kod zapasowy do danych", "Dane na tym komputerze nie są zaszyfrowane, więc nie ma kodu.");
+            return;
+        }
+        // Program mógł zostać otwarty bez opieki, a kod otwiera dane wszystkich klientów – stąd jeszcze raz PIN
+        bool ok = false;
+        const QString pin = QInputDialog::getText(&okno, "Kod zapasowy do danych", "Twój PIN:", QLineEdit::Password, {}, &ok);
+        if (!ok) return;
+        const std::vector<Pracownik>& znani = zaplecze.pracownicy();
+        if (std::any_of(znani.begin(), znani.end(), [&](const Pracownik& p) { return p.login() == wypozyczalnia.pracownik() && p.pinPoprawny(pin); })) {
+            KluczDanych::pokazKod(*klucz.szyfr, &okno);
+        } else {
+            QMessageBox::warning(&okno, "Kod zapasowy do danych", "Zły PIN.");
+        }
+    });
     QObject::connect(&okno, &OknoGlowne::przywracanieKopii, &okno, [&] {
         const QString tytul = "Przywracanie danych z kopii";
         const QStringList kopie = pliki.kopie();
@@ -419,6 +447,11 @@ int main(int argc, char* argv[])
         });
     }
     okno.show();
+    if (!klucz.ostrzezenie.isEmpty()) {
+        QTimer::singleShot(0, &okno, [&] { QMessageBox::warning(&okno, "Szyfrowanie danych klientów", klucz.ostrzezenie); });
+    } else if (klucz.szyfr && !zrzut && zaplecze.kierownik() && !KluczDanych::kodZapisany(*klucz.szyfr)) {
+        QTimer::singleShot(0, &okno, [&] { KluczDanych::pokazKod(*klucz.szyfr, &okno); });   // zaraz po zalogowaniu PIN-em
+    }
 
     if (zrzut) {
         const QString plik = argv[2];
