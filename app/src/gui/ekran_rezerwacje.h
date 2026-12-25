@@ -1,5 +1,5 @@
 // Ekran Rezerwacje: co klienci zarezerwowali na stronie WWW albo przez telefon w tym oddziale. Wydanie, odłożenie sztuk,
-// zmiana terminu, anulowanie, kalendarz wolnego sprzętu i lista do przygotowania na jutro.
+// zmiana terminu, anulowanie (także kilku naraz), kalendarz wolnego sprzętu i lista do przygotowania na jutro.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -42,9 +42,10 @@ private:
     void pokaz();
     void filtruj();   // wiersze pasujące do pola „Szukaj”
     void odswiezPrzyciski();
-    const Rezerwacja* zaznaczona() const;
+    QList<Rezerwacja> zaznaczone() const;       // tylko widoczne wiersze
+    const Rezerwacja* zaznaczona() const;       // gdy zaznaczona jest dokładnie jedna
     void wydajZaznaczona();
-    void anulujZaznaczona();
+    void anulujZaznaczone();
     void dodajTelefoniczna();
     void zmienZaznaczona();
     void odlozSprzet();

@@ -89,7 +89,8 @@ void PocztaSmtp::wyslij(const QString& adres, const QString& temat, const QStrin
             const QByteArray linia = gniazdo->readLine().trimmed();
             if (linia.size() > 3 && linia[3] == '-') continue;   // „250-…” – odpowiedź ma dalsze linie
             if (!linia.startsWith(kroki->first().first)) {
-                qWarning("Poczta: wiadomość niewysłana, serwer odpowiedział %s", linia.constData());
+                // Sam kod: dalej serwer często powtarza adres klienta, a dziennik nie jest miejscem na dane
+                qWarning("Poczta: wiadomość niewysłana, serwer odpowiedział %s", linia.left(3).constData());
                 gniazdo->abort();
                 gniazdo->deleteLater();
                 return;

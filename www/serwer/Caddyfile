@@ -1,0 +1,21 @@
+# Program od https przed stroną: sam załatwia i odnawia certyfikat, a http przekierowuje na https.
+# ADRES_STRONY podmienia zainstaluj.sh.
+{
+	servers {
+		timeouts {
+			read_header 10s
+			read_body 10s
+			idle 1m
+		}
+	}
+}
+
+ADRES_STRONY {
+	encode gzip
+	request_body {
+		max_size 16KB
+	}
+	# Sam dopisuje X-Forwarded-For i X-Forwarded-Proto; tych od klienta nie przepuszcza
+	reverse_proxy 127.0.0.1:8080
+	header -Server
+}

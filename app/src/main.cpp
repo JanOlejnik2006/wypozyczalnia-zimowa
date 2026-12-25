@@ -9,6 +9,7 @@
 #include <QInputDialog>
 #include <QLocale>
 #include <QLockFile>
+#include <QFile>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSettings>
@@ -158,12 +159,19 @@ int main(int argc, char* argv[])
     const QString kluczSerwera = sekrety.wartosc("supabase_klucz");
     std::unique_ptr<SerwerSupabase> serwer;
     std::unique_ptr<SiecOddzialow> siec;   // inne oddziały – tylko online
-    if (jestKolejka && !konfiguracja.serwerUrl().isEmpty() && !kluczSerwera.isEmpty()) {
+#ifndef Q_OS_WIN
+    // Inne konta na tym komputerze nie zajrzą do klucza ani do danych (na Windowsie pilnuje tego folder użytkownika)
+    const auto tylkoWlasciciel = QFile::ReadOwner | QFile::WriteOwner;
+    if (QFile::exists(konfiguracja.plikKlucza())) QFile::setPermissions(konfiguracja.plikKlucza(), tylkoWlasciciel);
+    if (!zrzut) QFile::setPermissions("dane", tylkoWlasciciel | QFile::ExeOwner);
+#endif
+    const bool nieszyfrowany = !konfiguracja.serwerUrl().isEmpty() && !konfiguracja.serwerSzyfrowany();
+    if (jestKolejka && !nieszyfrowany && !konfiguracja.serwerUrl().isEmpty() && !kluczSerwera.isEmpty()) {
         serwer = std::make_unique<SerwerSupabase>(konfiguracja.serwerUrl(), kluczSerwera, kolejka);
         siec = std::make_unique<SiecOddzialow>(konfiguracja.serwerUrl(), kluczSerwera, wypozyczalnia, kolejka);
     }
     std::unique_ptr<Pokaz> pokaz;
-    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, &pokaz, jestKolejka, &bladKolejki] {
+    auto odswiezStanSerwera = [&okno, &kolejka, &serwer, &pokaz, jestKolejka, nieszyfrowany, &bladKolejki] {
         if (pokaz && pokaz->trwa()) {
             okno.ustawStanSerwera("Serwer: odłączony na czas pokazu", false, "Dane pokazu nie idą na serwer");
             return;
@@ -173,6 +181,11 @@ int main(int argc, char* argv[])
             return;
         }
         const QString wKolejce = kolejka.pusta() ? QString() : QString(" · w kolejce: %1").arg(kolejka.rozmiar());
+        if (nieszyfrowany) {
+            okno.ustawStanSerwera("Serwer: adres bez https" + wKolejce, true,
+                                  "serwer_url w config.txt musi zaczynać się od https:// – inaczej dane klientów szłyby siecią otwarcie");
+            return;
+        }
         if (!serwer) {
             okno.ustawStanSerwera("Serwer: wyłączony" + wKolejce, false,
                                   "Brak serwer_url w config.txt albo supabase_klucz w secrets.txt – "

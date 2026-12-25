@@ -1,0 +1,16 @@
+[Unit]
+Description=Adres strony w DuckDNS
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+User=strona
+Group=strona
+ExecStart=/usr/local/bin/strona-duckdns
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+NoNewPrivileges=yes
+CapabilityBoundingSet=

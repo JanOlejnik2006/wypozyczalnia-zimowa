@@ -8,12 +8,14 @@
 #include <QFile>
 #include <QJsonArray>
 #include <QJsonDocument>
+#include <QRegularExpression>
 #include <QTcpServer>
 #include <QTcpSocket>
 #include <QTemporaryDir>
 #include <QUrlQuery>
 
 #include "dane/kolejka_sync.h"
+#include "konfiguracja.h"
 #include "dane/repozytorium_plikowe.h"
 #include "dane/serwer_supabase.h"
 #include "dane/siec_oddzialow.h"
@@ -414,6 +416,67 @@ private slots:
         QCOMPARE(m_szczyrk->w->sprzet().size(), std::size_t(1));
         QCOMPARE(m_szczyrk->w->znajdzSprzet(NARTY)->nazwa(), QString("Narty allmountain 170"));
         QCOMPARE(m_szczyrk->ostatnia().dane["sprzet"].toArray().at(0)["nazwa"].toString(), QString("Narty allmountain 170"));
+    }
+
+    // Wpisany tekst jest zawsze tylko wartością: nie dopisze warunku, nie zmieni tabeli ani nie wyjdzie do SQL
+    void wstrzykiwanieDoZapytan()
+    {
+        UdawanySerwer serwer;
+        SiecOddzialow siec(QString("http://127.0.0.1:%1").arg(serwer.serverPort()), "klucz", *m_zakopane->w, *m_zakopane->kolejka);
+        const QStringList ataki{"' or '1'='1", "x'; drop table konta;--", "x&uid=neq.x", "x&or=(uid.neq.x)", "x#", "x?select=*",
+                                "../konta?select=*", "x),uid.neq.(x", "x%26uid=neq.x", "x\r\nHost: zly"};
+        for (const QString& atak : ataki) {
+            int odpowiedzi = 0;
+            serwer.sciezki.clear();
+            siec.znajdzWypozyczenie(atak, this, [&](std::unique_ptr<ObceWypozyczenie>, const QString&) { ++odpowiedzi; });
+            siec.szukajKont(atak, this, [&](const std::vector<Klient>&, const QString&) { ++odpowiedzi; });
+            siec.anulujRezerwacje({atak}, this, [&](const QStringList&, const QString&) { ++odpowiedzi; });
+            QTRY_COMPARE(odpowiedzi, 3);
+            QCOMPARE(serwer.sciezki.size(), 3);
+            const QStringList pozycje = serwer.sciezki.filter(QRegularExpression("^pozycje_wypozyczenia\\?"));
+            const QStringList konta = serwer.sciezki.filter(QRegularExpression("^konta\\?"));
+            const QStringList rezerwacje = serwer.sciezki.filter(QRegularExpression("^rezerwacje\\?"));
+            QVERIFY2(pozycje.size() == 1 && konta.size() == 1 && rezerwacje.size() == 1, qPrintable(serwer.sciezki.join('\n')));
+            QCOMPARE(QUrlQuery(pozycje[0].section('?', 1)).queryItems().size(), 3);
+            QCOMPARE(QUrlQuery(konta[0].section('?', 1)).queryItems().size(), 5);
+            QCOMPARE(QUrlQuery(rezerwacje[0].section('?', 1)).queryItems().size(), 3);
+            QCOMPARE(QUrlQuery(pozycje[0].section('?', 1)).queryItemValue("uid", QUrl::FullyDecoded), "eq." + atak.trimmed().toUpper());
+        }
+
+        // Same znaki wzorca nie wypiszą wszystkich kont
+        serwer.sciezki.clear();
+        for (const char* wzorzec : {"*", "%", "_", " %* ", ""}) {
+            siec.szukajKont(wzorzec, this, [](const std::vector<Klient>& konta, const QString&) { QVERIFY(konta.empty()); });
+        }
+        QTest::qWait(50);
+        QVERIFY(serwer.sciezki.isEmpty());
+
+        // Oddział z config.txt stoi wewnątrz or=(…)
+        const std::unique_ptr<Stanowisko> dziwny = stanowisko("X,uid.neq.x\")");
+        SiecOddzialow dziwna(QString("http://127.0.0.1:%1").arg(serwer.serverPort()), "klucz", *dziwny->w, *dziwny->kolejka);
+        bool koniec = false;
+        dziwna.pobierzZamowienia(this, [&](const std::vector<Zamowienie>&, const QString&) { koniec = true; });
+        QTRY_VERIFY(koniec);
+        QCOMPARE(QUrlQuery(serwer.sciezki.last().section('?', 1)).queryItemValue("or", QUrl::FullyDecoded),
+                 QString("(z_oddzialu.eq.\"X,UID.NEQ.X\\\")\",do_oddzialu.eq.\"X,UID.NEQ.X\\\")\")"));
+    }
+
+    // Klucz i dane klientów tylko szyfrowanym połączeniem
+    void serwerTylkoPrzezHttps()
+    {
+        QTemporaryDir folder;
+        const auto szyfrowany = [&folder](const QByteArray& adres) {
+            QFile plik(folder.filePath("config.txt"));
+            if (plik.open(QIODevice::WriteOnly)) plik.write("serwer_url=" + adres + "\n");
+            plik.close();
+            Konfiguracja konfiguracja;
+            return konfiguracja.wczytaj(plik.fileName()) && konfiguracja.serwerSzyfrowany();
+        };
+        QVERIFY(szyfrowany("https://projekt.supabase.co"));
+        QVERIFY(szyfrowany("http://127.0.0.1:8099"));
+        QVERIFY(!szyfrowany("http://projekt.supabase.co"));
+        QVERIFY(!szyfrowany("http://127.0.0.1.zly.pl"));
+        QVERIFY(!szyfrowany("projekt.supabase.co"));
     }
 
     // Supabase oddaje najwyżej 1000 wierszy naraz – większa wypożyczalnia nie może gubić reszty

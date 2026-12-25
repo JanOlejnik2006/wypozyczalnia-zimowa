@@ -43,6 +43,8 @@ Strona WWW (z folderu `app/`, po zbudowaniu): `./build/www/strona_www`, potem ht
 
 Zanim strona trafi do klientów:
 - `dane/firma.txt` – dane firmy do stopki i dokumentów, `dane/oddzialy.txt` – telefony, położenie i godziny otwarcia, także w święta (wzory w `dane_przykladowe/`)
+- serwer z Ubuntu 26.04 i domeną: `sudo www/serwer/zainstaluj.sh adres-strony.pl` (może być darmowy `nazwa.duckdns.org`) buduje stronę i ustawia https (Caddy) oraz autostart; to samo polecenie po `git pull` wgrywa nową wersję
+- bez skrzynki pocztowej publiczna strona działa, ale konta i rezerwacje są wyłączone; logowanie kluczem dostępu (passkey) włącza `db/aktualizacja-1.8.0.sql`
 - `config.txt` – adres strony (https, np. przez Caddy) i skrzynka, z której idą wiadomości; `secrets.txt` – hasło do skrzynki i klucz tajny Supabase (`sb_secret_…`)
 - Supabase, SQL Editor: `db/aktualizacja-1.6.0.sql` włącza konta i rezerwacje, `db/aktualizacja-1.7.0.sql` rezerwacje przez telefon i godzinę odbioru; `db/zamkniecie-dostepu.sql` zamyka bazę dla klucza publicznego, gdy wszystkie komputery mają już wersję 1.6.0 i klucz tajny
 

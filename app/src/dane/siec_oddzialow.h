@@ -55,8 +55,9 @@ public:
     // Rezerwacje ze strony WWW, które czekają w tym oddziale na odbiór – od najbliższej
     using WynikRezerwacji = std::function<void(const QList<Rezerwacja>& rezerwacje, const QString& blad)>;
     void pobierzRezerwacje(QObject* kontekst, const WynikRezerwacji& wynik);
-    using WynikAnulowania = std::function<void(const QString& blad)>;   // pusty = anulowana
-    void anulujRezerwacje(const QString& id, QObject* kontekst, const WynikAnulowania& wynik);
+    // Jedna albo kilka naraz; anulowane – które naprawdę (resztę ktoś mógł przed chwilą wydać albo anulować)
+    using WynikAnulowania = std::function<void(const QStringList& anulowane, const QString& blad)>;
+    void anulujRezerwacje(const QStringList& id, QObject* kontekst, const WynikAnulowania& wynik);
     // Klient zadzwonił: nowa rezerwacja bez konta albo inny termin, godzina i sprzęt w tej, która czeka.
     // Cena według obecnego cennika. id – numer zapisanej rezerwacji
     using WynikZapisu = std::function<void(const QString& id, const QString& blad)>;

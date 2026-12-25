@@ -34,8 +34,8 @@ OknoKartySprzetu::OknoKartySprzetu(const Wypozyczalnia& wypozyczalnia, const Spr
 
     auto* opis = new QLabel(QString("<h3>%1</h3>%2, %3 &nbsp;·&nbsp; naklejka %4<br>Stan: <b>%5</b>, oddział %6"
                                     "<br>Wypożyczeń: <b>%7</b> &nbsp;·&nbsp; przychód: <b>%8</b>")
-                                .arg(sztuka.nazwa().toHtmlEscaped(), sztuka.typ(), sztuka.opisCech(), sztuka.uid(),
-                                     stanDoWyswietlenia(sztuka.stan()), sztuka.lokalizacja())
+                                .arg(sztuka.nazwa().toHtmlEscaped(), sztuka.typ().toHtmlEscaped(), sztuka.opisCech().toHtmlEscaped(), sztuka.uid().toHtmlEscaped(),
+                                     stanDoWyswietlenia(sztuka.stan()), sztuka.lokalizacja().toHtmlEscaped())
                                 .arg(razy).arg(zl(przychod)));
     QStringList serwis;
     for (const Zaplecze::WpisSerwisu& w : wypozyczalnia.zaplecze().wpisy(sztuka.uid())) {

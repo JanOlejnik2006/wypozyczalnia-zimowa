@@ -250,19 +250,26 @@ private slots:
         QTRY_VERIFY(blad.contains("aktualizacja-1.6.0.sql"));
         kod = "200";
 
-        // Anulowanie: tylko czekającej; pusta odpowiedź = klient był szybszy
+        // Anulowanie kilku naraz: tylko czekających; brak numeru w odpowiedzi = klient był szybszy
+        QStringList anulowane;
         const auto anuluj = [&] {
             blad = "-";
-            siec.anulujRezerwacje("R-100001", this, [&](const QString& b) { blad = b; });
+            siec.anulujRezerwacje({"R-100001", "R-100002"}, this, [&](const QStringList& ktore, const QString& b) {
+                anulowane = ktore;
+                blad = b;
+            });
         };
         odpowiedz = {QJsonObject{{"id", "R-100001"}}};
         anuluj();
         QTRY_COMPARE(blad, QString());
-        QCOMPARE(zapytanie, QString("PATCH /rest/v1/rezerwacje?select=id&status=eq.nowa&id=eq.R-100001"));
+        QCOMPARE(anulowane, QStringList{"R-100001"});
+        QCOMPARE(QUrl::fromPercentEncoding(zapytanie.toUtf8()),
+                 QString("PATCH /rest/v1/rezerwacje?select=id&status=eq.nowa&id=in.(\"R-100001\",\"R-100002\")"));
         QCOMPARE(tresc, QByteArray("{\"status\":\"anulowana\"}"));
         odpowiedz = {};
         anuluj();
-        QTRY_VERIFY(blad.contains("nie czeka"));
+        QTRY_COMPARE(blad, QString());
+        QVERIFY(anulowane.isEmpty());
 
         // Konta po nazwisku
         odpowiedz = {QJsonObject{{"id", KONTO}, {"imie", "Ewa"}, {"nazwisko", "Zając"}, {"telefon", "700800900"}}};

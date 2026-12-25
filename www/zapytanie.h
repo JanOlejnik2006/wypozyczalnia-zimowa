@@ -2,7 +2,7 @@
 //
 // Wymagania prowadzącego:
 //   - KLASA ABSTRAKCYJNA – Obsluga (obsluz() czysto wirtualna);
-//   - DZIEDZICZENIE      – Strony, Stany, Konta, Rezerwacje, Mapa : Obsluga;
+//   - DZIEDZICZENIE      – Strony, Stany, Konta, Passkey, Rezerwacje, Mapa : Obsluga;
 //   - POLIMORFIZM        – SerwerWww pyta po kolei każdą Obsluga&, nie wiedząc, która odpowie.
 
 #pragma once

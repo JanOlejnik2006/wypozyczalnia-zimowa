@@ -256,3 +256,7 @@ mark { background: #ffe2b8; color: #3d2200; border-radius: 3px; padding: 0 3px; 
 }
 @media (prefers-reduced-motion: reduce) { .kafle svg { transition: none; } }
 @media print { .gora, footer, .pokaz, .przeskocz { display: none; } body { background: none; } .tekst { max-width: none; } }
+
+/* Logowanie kluczem dostępu pod zwykłym */
+.bez-hasla { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--linia); }
+.bez-hasla .drugi { margin-top: 10px; }
