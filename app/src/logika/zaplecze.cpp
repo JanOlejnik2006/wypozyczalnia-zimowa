@@ -232,13 +232,14 @@ const std::vector<Pracownik>& Zaplecze::pracownicy() const
 bool Zaplecze::zmienPracownikow(const std::vector<Pracownik>& nowi, QString* blad)
 {
     const auto szef = [](const Pracownik& p) { return p.kierownik(); };
+    // Po powrocie do starej kopii zalogowanego może już nie być na liście
+    const auto zalogowany = [this](const Pracownik& p) { return p.login() == m_wypozyczalnia.pracownik(); };
     QString problem;
     if (nowi.empty()) {
         problem = "na liście musi zostać choć jeden pracownik";
     } else if (std::none_of(nowi.begin(), nowi.end(), szef) && std::any_of(m_pracownicy.begin(), m_pracownicy.end(), szef)) {
         problem = "na liście musi zostać choć jeden kierownik";
-    } else if (std::none_of(nowi.begin(), nowi.end(), [this](const Pracownik& p) { return p.login() == m_wypozyczalnia.pracownik(); })
-               && !m_wypozyczalnia.pracownik().isEmpty()) {
+    } else if (std::none_of(nowi.begin(), nowi.end(), zalogowany) && std::any_of(m_pracownicy.begin(), m_pracownicy.end(), zalogowany)) {
         problem = "nie można usunąć osoby, która jest teraz zalogowana";
     }
     if (!problem.isEmpty()) {
@@ -254,12 +255,13 @@ bool Zaplecze::zmienPracownikow(const std::vector<Pracownik>& nowi, QString* bla
 
 bool Zaplecze::kierownik() const
 {
-    bool jestJakis = false;
-    for (const Pracownik& p : m_pracownicy) {
-        if (p.kierownik() && p.login() == m_wypozyczalnia.pracownik()) return true;
-        jestJakis = jestJakis || p.kierownik();
-    }
-    return !jestJakis;
+    return std::any_of(m_pracownicy.begin(), m_pracownicy.end(),
+                       [this](const Pracownik& p) { return p.kierownik() && p.login() == m_wypozyczalnia.pracownik(); });
+}
+
+bool Zaplecze::jestKierownik() const
+{
+    return std::any_of(m_pracownicy.begin(), m_pracownicy.end(), [](const Pracownik& p) { return p.kierownik(); });
 }
 
 QString Zaplecze::nazwaPracownika(const QString& login) const

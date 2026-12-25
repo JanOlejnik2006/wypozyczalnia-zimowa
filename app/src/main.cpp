@@ -34,6 +34,7 @@
 #include "gui/klucz_danych.h"
 #include "gui/okno_cennika.h"
 #include "gui/okno_glowne.h"
+#include "gui/okno_kierownika.h"
 #include "gui/okno_logowania.h"
 #include "gui/okno_pracownikow.h"
 #include "gui/polskie_przyciski.h"
@@ -112,6 +113,10 @@ int main(int argc, char* argv[])
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     const Zaplecze& zaplecze = wypozyczalnia.zaplecze();
     QString nazwaPracownika;
+    // Kierownik ma dostęp do wszystkiego, więc musi być ktoś konkretny i z własnym PIN-em
+    const auto zmienilLatwyPin = [&wypozyczalnia](const Pracownik& p, QWidget* rodzic) {
+        return !p.kierownik() || !p.maLatwyPin() || OknoKierownika(wypozyczalnia.zaplecze(), p.login(), rodzic).exec() == QDialog::Accepted;
+    };
     if (!zrzut) {
         QString bladPracownikow;
         std::vector<Pracownik> pracownicy;
@@ -121,8 +126,11 @@ int main(int argc, char* argv[])
         }
         // Zamknięcie okna logowania (jedynego w tej chwili) nie może zakończyć aplikacji
         aplikacja.setQuitOnLastWindowClosed(false);
-        OknoLogowania logowanie(pracownicy);
-        if (logowanie.exec() != QDialog::Accepted) {
+        if (!zaplecze.jestKierownik() && OknoKierownika(wypozyczalnia.zaplecze()).exec() != QDialog::Accepted) {
+            return 0;
+        }
+        OknoLogowania logowanie(zaplecze.pracownicy());
+        if (logowanie.exec() != QDialog::Accepted || !zmienilLatwyPin(logowanie.pracownik(), nullptr)) {
             return 0;
         }
         aplikacja.setQuitOnLastWindowClosed(true);
@@ -134,9 +142,9 @@ int main(int argc, char* argv[])
     if (!nazwaPracownika.isEmpty()) {
         okno.ustawPracownika(nazwaPracownika);
     }
-    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze](OknoLogowania::Rodzaj rodzaj) {
+    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze, zmienilLatwyPin](OknoLogowania::Rodzaj rodzaj) {
         OknoLogowania logowanie(zaplecze.pracownicy(), wypozyczalnia.pracownik(), &okno, rodzaj);
-        if (logowanie.exec() != QDialog::Accepted) return false;   // zostaje poprzedni pracownik
+        if (logowanie.exec() != QDialog::Accepted || !zmienilLatwyPin(logowanie.pracownik(), &okno)) return false;   // zostaje poprzedni pracownik
         wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
         okno.ustawPracownika(logowanie.pracownik().pelneNazwisko());
         okno.pokazKomunikat("Zalogowano: " + logowanie.pracownik().pelneNazwisko());
@@ -417,6 +425,12 @@ int main(int argc, char* argv[])
             odswiez();
         }
         okno.pokazKomunikat("Przywrócono dane z kopii " + nazwa);
+        if (!zaplecze.jestKierownik()) {   // kopia z czasu bez ról; zalogowany właśnie był kierownikiem
+            if (OknoKierownika(wypozyczalnia.zaplecze(), {}, &okno).exec() != QDialog::Accepted) {
+                QCoreApplication::exit(0);
+                return;
+            }
+        }
         if (zaplecze.nazwaPracownika(wypozyczalnia.pracownik()) == wypozyczalnia.pracownik()) zablokuj();   // nie ma go już na liście
     });
 

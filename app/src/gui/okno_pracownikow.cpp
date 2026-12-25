@@ -9,7 +9,6 @@
 #include <QLineEdit>
 #include <QMessageBox>
 #include <QPushButton>
-#include <QRegularExpression>
 #include <QVBoxLayout>
 
 #include "gui/tabela.h"
@@ -26,7 +25,7 @@ OknoPracownikow::OknoPracownikow(Zaplecze& zaplecze, QWidget* rodzic)
     auto* zmien = przyciski->addButton("Zmień…", QDialogButtonBox::ActionRole);
     auto* usun = przyciski->addButton("Usuń…", QDialogButtonBox::ActionRole);
     przyciski->addButton("Zamknij", QDialogButtonBox::RejectRole);
-    auto* opis = new QLabel("Kierownik zmienia cennik, listę pracowników i przywraca kopie danych. Dopóki nikt nim nie jest, może to każdy.");
+    auto* opis = new QLabel("Kierownik zmienia cennik, listę pracowników i przywraca kopie danych.");
     opis->setWordWrap(true);
     auto* uklad = new QVBoxLayout(this);
     uklad->addWidget(m_tabela, 1);
@@ -74,15 +73,14 @@ std::optional<Pracownik> OknoPracownikow::formularz(const Pracownik* zmieniany)
     uklad->addRow(przyciski);
     connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
     connect(przyciski, &QDialogButtonBox::accepted, &okno, [&] {
-        static const QRegularExpression wzorLoginu("^[a-z0-9._-]{2,20}$");
-        static const QRegularExpression wzorPinu("^[0-9]{4,12}$");
         const std::vector<Pracownik>& znani = m_zaplecze.pracownicy();
         QString problem;
         if (nazwisko->text().trimmed().isEmpty()) problem = "Podaj nazwisko.";
-        else if (!zmieniany && !wzorLoginu.match(login->text()).hasMatch()) problem = "Login: od 2 do 20 małych liter bez polskich znaków albo cyfr.";
+        else if (!zmieniany && !Pracownik::loginPoprawny(login->text())) problem = "Login: od 2 do 20 małych liter bez polskich znaków albo cyfr.";
         else if (!zmieniany && std::any_of(znani.begin(), znani.end(), [&](const Pracownik& p) { return p.login() == login->text(); }))
             problem = "Taki login już jest.";
-        else if ((!zmieniany || !pin->text().isEmpty()) && !wzorPinu.match(pin->text()).hasMatch()) problem = "PIN: od 4 do 12 cyfr.";
+        else if (!zmieniany || !pin->text().isEmpty()) problem = Pracownik::problemPinu(pin->text(), kierownik->isChecked());
+        else if (kierownik->isChecked() && zmieniany->maLatwyPin()) problem = "Dotychczasowy PIN jest zbyt łatwy dla kierownika. Wpisz nowy.";
         if (problem.isEmpty()) okno.accept();
         else QMessageBox::information(&okno, okno.windowTitle(), problem);
     });

@@ -83,8 +83,9 @@ public:
     const std::vector<Pracownik>& pracownicy() const;
     // Musi zostać choć jeden pracownik i, jeśli rola jest używana, choć jeden kierownik
     bool zmienPracownikow(const std::vector<Pracownik>& nowi, QString* blad = nullptr);
-    // Czy zalogowana osoba może zmieniać cennik, pracowników i przywracać kopie. Bez żadnego kierownika na liście – każda.
+    // Czy zalogowana osoba może zmieniać cennik, pracowników i przywracać kopie
     bool kierownik() const;
+    bool jestKierownik() const;   // na liście; stary plik bez ról nie ma żadnego – wtedy ustawia go okno przy starcie
     // --- Informacje o tym oddziale dla klientów (oddzialy.txt): telefon, miejsce na mapie, godziny ---
     Oddzial oddzial() const;   // bez wpisu w pliku – sam identyfikator
     bool zmienOddzial(const Oddzial& oddzial, QString* blad = nullptr);

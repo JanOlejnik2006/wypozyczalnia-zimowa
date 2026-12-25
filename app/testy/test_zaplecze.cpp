@@ -26,6 +26,7 @@
 #include "gui/okno_cennika.h"
 #include "gui/okno_inwentaryzacji.h"
 #include "gui/okno_kalendarza.h"
+#include "gui/okno_kierownika.h"
 #include "gui/okno_logowania.h"
 #include "gui/okno_odkladania.h"
 #include "gui/okno_rezerwacji.h"
@@ -344,13 +345,67 @@ private slots:
         QCOMPARE(okno.result(), int(QDialog::Accepted));
         QCOMPARE(okno.pracownik().login(), QString("ola"));
 
-        // Stary plik bez kolumny z rolą: każdy jest kierownikiem
+        // Stary plik bez kolumny z rolą: nikt nie ma uprawnień, dopóki nie ustawi się kierownika
         QFile plik(m_folder->filePath("pracownicy.txt"));
         QVERIFY(plik.open(QIODevice::WriteOnly));
         plik.write(("marek;Marek;Halny;" + Pracownik::skrot("marek", "1") + "\n").toUtf8());
         plik.close();
         wczytajOdNowa();
         m_w->ustawPracownika("marek");
+        QVERIFY(!zaplecze().kierownik());
+        QVERIFY(!zaplecze().jestKierownik());
+
+        // Okno ustawiania: łatwy PIN i literówka nie przechodzą
+        m_w->ustawPracownika({});
+        OknoKierownika ustaw(zaplecze());
+        ustaw.open();
+        QList<QLineEdit*> hasla;
+        for (QLineEdit* pole : ustaw.findChildren<QLineEdit*>()) {
+            if (pole->echoMode() == QLineEdit::Password) hasla << pole;
+        }
+        QCOMPARE(hasla.size(), 2);
+        for (const auto& [pin, powtorzony] : {std::pair<QString, QString>{"1111", "1111"}, {"58", "58"}, {"5802", "5803"}}) {
+            hasla[0]->setText(pin);
+            hasla[1]->setText(powtorzony);
+            przycisk(ustaw, "Zapisz")->click();
+            QVERIFY(ustaw.isVisible());
+            QVERIFY(!zaplecze().jestKierownik());
+        }
+        hasla[1]->setText("5802");
+        przycisk(ustaw, "Zapisz")->click();
+        QCOMPARE(ustaw.result(), int(QDialog::Accepted));
+        wczytajOdNowa();
+        QVERIFY(!zaplecze().kierownik());   // anna, której nie ma na liście
+        m_w->ustawPracownika("marek");
+        QVERIFY(zaplecze().kierownik());
+        QVERIFY(zaplecze().pracownicy()[0].pinPoprawny("5802"));
+    }
+
+    void nowyKierownikPrzyStarcie()
+    {
+        std::vector<Pracownik> lista = zaplecze().pracownicy();
+        QVERIFY(lista[0].kierownik() && lista[0].maLatwyPin());   // przykładowa anna 1111
+        QFile plik(m_folder->filePath("pracownicy.txt"));
+        QVERIFY(plik.open(QIODevice::WriteOnly));
+        plik.write(("anna;Anna;Zawadzka;" + lista[0].skrotPin() + "\n").toUtf8());
+        plik.close();
+        wczytajOdNowa();
+        m_w->ustawPracownika("dawny");   // jak po powrocie do kopii, w której go jeszcze nie było
+        OknoKierownika ustaw(zaplecze());
+        ustaw.open();
+        auto* kto = ustaw.findChild<QComboBox*>();
+        kto->setCurrentIndex(kto->count() - 1);   // nowa osoba
+        const QList<QLineEdit*> pola = ustaw.findChildren<QLineEdit*>();
+        QCOMPARE(pola.size(), 5);
+        for (int i = 0; i < 5; ++i) pola[i]->setText(QStringList{"Jan", "Serwis", "anna", "5802", "5802"}[i]);
+        przycisk(ustaw, "Zapisz")->click();
+        QVERIFY(ustaw.isVisible());   // login zajęty
+        pola[2]->setText("serwis");
+        przycisk(ustaw, "Zapisz")->click();
+        QCOMPARE(ustaw.result(), int(QDialog::Accepted));
+        wczytajOdNowa();
+        QVERIFY(!zaplecze().kierownik());   // anna dalej jest zwykłym pracownikiem
+        m_w->ustawPracownika("serwis");
         QVERIFY(zaplecze().kierownik());
     }
 

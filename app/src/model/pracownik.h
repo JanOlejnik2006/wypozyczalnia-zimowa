@@ -24,8 +24,11 @@ public:
     QString skrotPin() const;
     bool kierownik() const;
     bool pinPoprawny(const QString& pin) const;
+    bool maLatwyPin() const;                  // np. przykładowy 1111
 
     static QString skrot(const QString& login, const QString& pin);   // 64 znaki HEX
+    static bool loginPoprawny(const QString& login);
+    static QString problemPinu(const QString& pin, bool kierownik);   // puste = PIN może być; kierownik nie może mieć łatwego
 
 private:
     QString m_login;

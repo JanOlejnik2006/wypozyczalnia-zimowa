@@ -50,6 +50,10 @@ Zanim strona trafi do klientów:
 
 ## Historia wersji
 
+### 1.8.1 (2026-12-25) – hotfix
+- zwykły pracownik nie ma już uprawnień kierownika, gdy na liście nie ma żadnego; program przy starcie każe go wtedy ustawić
+- kierownik musi mieć własny PIN, nie przykładowy ani łatwy do odgadnięcia
+
 ### 1.8.0 (2026-12-25)
 - dane klientów w plikach zaszyfrowane; klucz w sejfie systemu (Windows, macOS, Linux), kod zapasowy dla kierownika
 - rezerwacje: anulowanie kilku zaznaczonych naraz
