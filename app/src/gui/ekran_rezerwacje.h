@@ -13,6 +13,7 @@
 #include <QWidget>
 
 class QLabel;
+class QLineEdit;
 class QPushButton;
 class QTableWidget;
 class Rezerwacja;
@@ -38,6 +39,7 @@ protected:
 
 private:
     void pokaz();
+    void filtruj();   // wiersze pasujące do pola „Szukaj”
     void odswiezPrzyciski();
     const Rezerwacja* zaznaczona() const;
     void wydajZaznaczona();
@@ -48,6 +50,7 @@ private:
     QTime m_pobrano;   // kiedy przyszła lista
 
     QLabel* m_stan = nullptr;
+    QLineEdit* m_szukaj = nullptr;
     QTableWidget* m_tabela = nullptr;
     QPushButton* m_anuluj = nullptr;
     QPushButton* m_wydaj = nullptr;

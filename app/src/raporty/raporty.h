@@ -27,11 +27,12 @@ public:
     QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // suma kar
 };
 
-// Przychód: każde wypożyczenie – data, id, za wypożyczenie, kary, razem
+// Przychód: każde wypożyczenie zaczęte w wybranym okresie – data, id, za wypożyczenie, kary, razem
 class RaportPrzychodu : public Raport {
 public:
     QString tytul() const override;
     QString nazwaPliku() const override;        // "przychod"
+    bool maOkres() const override;
     QStringList naglowki() const override;
     std::vector<Wiersz> wiersze(const Wypozyczalnia& wypozyczalnia) const override;
     QStringList podsumowanie(const Wypozyczalnia& wypozyczalnia) const override;   // sumy

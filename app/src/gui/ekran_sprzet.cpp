@@ -11,6 +11,8 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
+#include "gui/kwota.h"
+#include "gui/okno_karty_sprzetu.h"
 #include "gui/okno_sprzetu.h"
 #include "logika/wypozyczalnia.h"
 
@@ -74,12 +76,14 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
 
     // --- Akcje ---
     m_podsumowanie = new QLabel;
+    m_karta = new QPushButton("Karta i historia…");
     m_zmienStan = new QPushButton("Zmień stan…");
     m_popraw = new QPushButton("Popraw dane…");
     auto* dodaj = new QPushButton("Dodaj sprzęt…");
 
     auto* akcje = new QHBoxLayout;
     akcje->addWidget(m_podsumowanie, 1);
+    akcje->addWidget(m_karta);
     akcje->addWidget(m_zmienStan);
     akcje->addWidget(m_popraw);
     akcje->addWidget(dodaj);
@@ -92,10 +96,12 @@ EkranSprzet::EkranSprzet(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_szukaj, &QLineEdit::textChanged, this, &EkranSprzet::odswiez);
     connect(m_filtrStanu, &QComboBox::currentIndexChanged, this, &EkranSprzet::odswiez);
     connect(m_tabela, &QTableWidget::itemSelectionChanged, this, [this] {
+        m_karta->setEnabled(!zaznaczonyUid().isEmpty());
         m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
         m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
     });
-    connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranSprzet::zmienStan);
+    connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranSprzet::pokazKarte);
+    connect(m_karta, &QPushButton::clicked, this, &EkranSprzet::pokazKarte);
     connect(m_zmienStan, &QPushButton::clicked, this, &EkranSprzet::zmienStan);
     connect(m_popraw, &QPushButton::clicked, this, &EkranSprzet::poprawSprzet);
     connect(dodaj, &QPushButton::clicked, this, [this] { dodajSprzet(); });
@@ -149,6 +155,7 @@ void EkranSprzet::odswiez()
                                 .arg(dostepnych)
                                 .arg(m_tabela->rowCount()));
     zaznacz(poprzedni);
+    m_karta->setEnabled(!zaznaczonyUid().isEmpty());
     m_zmienStan->setEnabled(!zaznaczonyUid().isEmpty());
     m_popraw->setEnabled(!zaznaczonyUid().isEmpty());
 }
@@ -247,8 +254,8 @@ void EkranSprzet::oddajRoznice(const QString& uid)
     bool ok = false;
     const double kwota = QInputDialog::getDouble(
         this, "Po naprawie",
-        QString("%1 (%2) – opłata za uszkodzenie: %3 zł.\n%4\n\nIle oddać klientowi, bo naprawa kosztowała mniej? [zł]")
-            .arg(kto, id).arg(najwyzej, 0, 'f', 2)
+        QString("%1 (%2) – opłata za uszkodzenie: %3.\n%4\n\nIle oddać klientowi, bo naprawa kosztowała mniej? [zł]")
+            .arg(kto, id, zl(najwyzej))
             .arg(w->otwarte() ? "Klient ma jeszcze resztę sprzętu, różnica wróci do niego z kaucją." : "Wypożyczenie jest już rozliczone."),
         0.0, 0.0, najwyzej, 2, &ok);
     if (!ok || kwota <= 0) return;
@@ -258,18 +265,28 @@ void EkranSprzet::oddajRoznice(const QString& uid)
         QMessageBox::warning(this, "Po naprawie", "Nie zapisano: " + blad);
         return;
     }
-    emit komunikat(QString("%1 – do oddania klientowi: %2 zł").arg(id).arg(kwota, 0, 'f', 2), false);
+    emit komunikat(id + " – do oddania klientowi: " + zl(kwota), false);
 }
 
 void EkranSprzet::dodajSprzet(const QString& uid)
 {
     OknoSprzetu okno(m_wypozyczalnia, uid, this);
-    if (okno.exec() != QDialog::Accepted) {
+    okno.exec();
+    const QStringList dodane = okno.dodane();
+    if (dodane.isEmpty()) {
         return;
     }
     odswiez();
-    zaznacz(okno.uid());
-    emit komunikat("Dodano sprzęt " + okno.uid(), false);
+    zaznacz(dodane.last());
+    emit komunikat(dodane.size() == 1 ? "Dodano sprzęt " + dodane.first()
+                                      : QString("Dodano sprzęt: %1 szt.").arg(dodane.size()), false);
+}
+
+void EkranSprzet::pokazKarte()
+{
+    if (const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(zaznaczonyUid())) {
+        OknoKartySprzetu(m_wypozyczalnia, *sztuka, this).exec();
+    }
 }
 
 void EkranSprzet::poprawSprzet()

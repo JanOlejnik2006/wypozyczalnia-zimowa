@@ -95,10 +95,12 @@ public:
 
     // Przeterminowane = otwarte, dzis > dataDo i jest choć jedna niezwrócona sztuka
     bool przeterminowane(const QDate& dzis) const;
+    bool przeterminowane(const QDateTime& teraz) const;   // także po godzinie zwrotu tego samego dnia (taryfa godzinowa)
     int dniSpoznienia(const QDate& dzis) const;        // 0, gdy w terminie
     // Rozpoczęte godziny po terminie w dniu zwrotu (0 do 15 min po terminie, przy wypożyczeniu na dni
     // i następnego dnia – wtedy liczy się dniSpoznienia)
     int godzinySpoznienia(const QDateTime& teraz) const;
+    QString opisSpoznienia(const QDateTime& teraz) const;   // "3 dni", "2 godz."
 
     double sumaCen() const;
     double sumaKar() const;

@@ -2,17 +2,13 @@
 
 #include <algorithm>
 
+#include "gui/kwota.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 #include "symulacja/dane_pokazu.h"
 
 namespace {
-
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + QChar(QChar::Nbsp) + "zł";   // kwota nie łamie się w panelu
-}
 
 // Równowaga przy ZAJETE. O każdy procent mniej u klientów tyle samo częściej ktoś wypożycza i rzadziej oddaje.
 int wagaRuchu(double odchylenie)

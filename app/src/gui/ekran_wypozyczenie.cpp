@@ -288,7 +288,12 @@ void EkranWypozyczenie::dodajKlienta()
         return;
     }
     pokazKlienta(okno.idKlienta());
-    emit komunikat("Dodano klienta " + okno.idKlienta(), false);
+    emit komunikat((okno.istnial() ? "Klient był już na liście: " : "Dodano klienta ") + okno.idKlienta(), false);
+}
+
+bool EkranWypozyczenie::pusty() const
+{
+    return m_idKlienta.isEmpty() && m_uidy.isEmpty() && !m_rezerwacja;
 }
 
 void EkranWypozyczenie::pokazKlienta(const QString& id)

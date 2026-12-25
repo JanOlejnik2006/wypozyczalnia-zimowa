@@ -24,6 +24,8 @@ public:
 
 signals:
     void komunikat(const QString& tekst, bool blad);   // do paska stanu okna
+    void otworz(const QString& idWypozyczenia);        // dwuklik na wypożyczeniu
+    void wypozycz(const QString& idKlienta);
 
 protected:
     void showEvent(QShowEvent* zdarzenie) override;
@@ -43,6 +45,7 @@ private:
     QTableWidget* m_klienci = nullptr;
     QLabel* m_wiecej = nullptr;   // ilu klientów nie widać na liście
     QLabel* m_wybrany = nullptr;
+    QPushButton* m_wypozycz = nullptr;
     QPushButton* m_popraw = nullptr;
     QPushButton* m_usun = nullptr;
     QLabel* m_ostrzezenie = nullptr;

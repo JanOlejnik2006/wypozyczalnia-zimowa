@@ -43,8 +43,29 @@ QString OknoKlienta::idKlienta() const
     return m_idKlienta;
 }
 
+bool OknoKlienta::istnial() const
+{
+    return m_istnial;
+}
+
 void OknoKlienta::zapisz()
 {
+    if (m_idKlienta.isEmpty()) {
+        if (const Klient* znany = m_wypozyczalnia.takiSamKlient(m_nazwisko->text(), m_telefon->text())) {
+            const QString id = znany->id();
+            const auto odpowiedz = QMessageBox::question(
+                this, windowTitle(), QString("%1, tel. %2, jest już na liście (%3). Wybrać tego klienta?\n\n„Nie” doda nową osobę.")
+                                         .arg(znany->pelneNazwisko(), znany->telefon(), id),
+                QMessageBox::Yes | QMessageBox::No | QMessageBox::Cancel);
+            if (odpowiedz == QMessageBox::Cancel) return;
+            if (odpowiedz == QMessageBox::Yes) {
+                m_idKlienta = id;
+                m_istnial = true;
+                accept();
+                return;
+            }
+        }
+    }
     QString blad;
     const bool zapisane = m_idKlienta.isEmpty()
         ? m_wypozyczalnia.dodajKlienta(m_imie->text(), m_nazwisko->text(), m_telefon->text(), &m_idKlienta, &blad)

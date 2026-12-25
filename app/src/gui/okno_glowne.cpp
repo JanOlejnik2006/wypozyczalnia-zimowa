@@ -2,6 +2,8 @@
 
 #include <QAction>
 #include <QApplication>
+#include <QDesktopServices>
+#include <QDir>
 #include <QFontDatabase>
 #include <QFrame>
 #include <QHBoxLayout>
@@ -14,6 +16,7 @@
 #include <QTabWidget>
 #include <QTime>
 #include <QTimer>
+#include <QUrl>
 #include <QVBoxLayout>
 
 #include "czytnik/czytnik_klawiatura.h"
@@ -31,6 +34,7 @@ const char* KOLOR_SZARY = "#6e7781";
 QString tytulEkranu(OknoGlowne::Ekran ekran)
 {
     switch (ekran) {
+    case OknoGlowne::Ekran::Dzis: return "Dziś";
     case OknoGlowne::Ekran::Wypozyczenie: return "Wypożyczenie";
     case OknoGlowne::Ekran::Rezerwacje: return "Rezerwacje";
     case OknoGlowne::Ekran::Zwrot: return "Zwrot";
@@ -76,6 +80,16 @@ OknoGlowne::OknoGlowne(const QString& oddzial, const QString& portCzytnika, Zega
     auto* uklad = new QVBoxLayout(srodek);
     uklad->setContentsMargins(8, 8, 8, 4);
     uklad->addWidget(m_zakladki, 1);
+    m_blad = new QLabel;
+    m_blad->setWordWrap(true);
+    m_blad->setTextFormat(Qt::PlainText);
+    m_blad->setStyleSheet(QString("background: %1; color: white; font-size: 16px; font-weight: bold;"
+                                  " border-radius: 4px; padding: 10px 14px;").arg(KOLOR_BLAD));
+    m_blad->hide();
+    m_koniecBledu = new QTimer(this);
+    m_koniecBledu->setSingleShot(true);
+    connect(m_koniecBledu, &QTimer::timeout, m_blad, &QWidget::hide);
+    uklad->addWidget(m_blad);
     uklad->addWidget(zbudujPanelCzytnika());
     setCentralWidget(srodek);
 
@@ -99,6 +113,9 @@ void OknoGlowne::zbudujMenu()
 
     QMenu* plik = menuBar()->addMenu("&Plik");
     plik->addAction("Zmień &pracownika…", this, &OknoGlowne::zmianaPracownika);
+    plik->addAction("Kopie &danych", this, [] {
+        QDesktopServices::openUrl(QUrl::fromLocalFile(QDir("dane/kopie").absolutePath()));
+    });
     plik->addAction("&Zakończ", QKeySequence::Quit, this, &QWidget::close);
 
     QMenu* ustawienia = menuBar()->addMenu("&Ustawienia");
@@ -127,6 +144,7 @@ void OknoGlowne::zbudujZakladki()
     m_zakladki->setDocumentMode(true);
 
     const std::pair<Ekran, const char*> ekrany[] = {
+        {Ekran::Dzis, "Mati"},
         {Ekran::Wypozyczenie, "Jan"},
         {Ekran::Rezerwacje, "Mati"},
         {Ekran::Zwrot, "Jan"},
@@ -244,6 +262,12 @@ void OknoGlowne::pokazKomunikat(const QString& tekst, bool blad)
     m_komunikat->setText(QTime::currentTime().toString("HH:mm:ss") + "  " + tekst);
     m_komunikat->setStyleSheet(blad ? QString("color: %1;").arg(KOLOR_BLAD) : QString());
     m_komunikat->setToolTip(tekst);
+    m_blad->setVisible(blad);
+    if (blad) {
+        m_blad->setText(tekst);
+        m_koniecBledu->start(CZAS_BLEDU_MS);
+        QApplication::beep();
+    }
 }
 
 void OknoGlowne::ustawPracownika(const QString& nazwa)
@@ -331,7 +355,6 @@ void OknoGlowne::obsluzTag(const QString& uid)
         if (odbiorca && odbiorca->przyjmijSkan(uid)) {
             pokazKomunikat("Zeskanowano " + uid);
         } else {
-            QApplication::beep();
             pokazKomunikat("Skan pominięty: " + uid + ". Najpierw zamknij otwarte okienko", true);
         }
         return;

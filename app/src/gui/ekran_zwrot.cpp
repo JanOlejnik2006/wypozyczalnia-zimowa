@@ -138,10 +138,10 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     });
     connect(m_szukaj, &QLineEdit::textEdited, this, &EkranZwrot::szukajBezSkanu);
     connect(podpowiedzi, qOverload<const QModelIndex&>(&QCompleter::activated), this, [this](const QModelIndex& wybrane) {
-        wybierzBezSkanu(wybrane.data(Qt::UserRole).toString());
+        otworz(wybrane.data(Qt::UserRole).toString());
     });
     connect(m_szukaj, &QLineEdit::returnPressed, this, [this] {
-        if (m_znalezione->rowCount() == 1) wybierzBezSkanu(m_znalezione->item(0)->data(Qt::UserRole).toString());
+        if (m_znalezione->rowCount() == 1) otworz(m_znalezione->item(0)->data(Qt::UserRole).toString());
     });
     connect(m_wszystkie, &QPushButton::clicked, this, &EkranZwrot::zaznaczWszystkie);
     connect(m_zwroc, &QPushButton::clicked, this, &EkranZwrot::zwroc);
@@ -202,7 +202,7 @@ void EkranZwrot::szukajBezSkanu(const QString& fraza)
     if (m_znalezione->rowCount() == 0) emit komunikat("Nie ma otwartego wypożyczenia: " + fraza.trimmed(), true);
 }
 
-void EkranZwrot::wybierzBezSkanu(const QString& id)
+void EkranZwrot::otworz(const QString& id)
 {
     if (id != m_idWypozyczenia) {
         ustawWypozyczenie(id);
@@ -211,6 +211,11 @@ void EkranZwrot::wybierzBezSkanu(const QString& id)
     m_znalezione->clear();
     QTimer::singleShot(0, m_szukaj, &QLineEdit::clear);   // QCompleter wpisuje wybrany opis dopiero po tym sygnale
     emit komunikat("Wypożyczenie " + id, false);
+}
+
+bool EkranZwrot::pusty() const
+{
+    return m_idWypozyczenia.isEmpty();
 }
 
 void EkranZwrot::ustawSiec(SiecOddzialow* siec)

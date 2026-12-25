@@ -116,6 +116,8 @@ public:
     std::vector<const Klient*> szukajKlientow(const QString& fraza) const;   // telefon lub nazwisko
     bool dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
                       QString* idNowego = nullptr, QString* blad = nullptr);
+    // Klient, który już jest na liście z tym nazwiskiem i telefonem – żeby nie dodać go drugi raz; nullptr = nie ma
+    const Klient* takiSamKlient(const QString& nazwisko, const QString& telefon) const;
     bool maPrzeterminowane(const QString& idKlienta) const;  // do ostrzeżenia przy wypożyczeniu
     QSet<QString> spoznieni() const;   // to samo dla całej listy klientów naraz: ID z przeterminowanym wypożyczeniem
     bool zmienKlienta(const QString& id, const QString& imie, const QString& nazwisko, const QString& telefon,
@@ -203,7 +205,7 @@ public:
     const std::vector<Wypozyczenie>& wypozyczenia() const;
     const Wypozyczenie* znajdzWypozyczenie(const QString& id) const;
     std::vector<const Wypozyczenie*> otwarte() const;
-    std::vector<const Wypozyczenie*> przeterminowane() const;   // wg zegar().dzis()
+    std::vector<const Wypozyczenie*> przeterminowane() const;   // wg zegar().teraz()
     // Otwarte wypożyczenia bez skanowania: nazwisko, telefon albo numer (np. "12" lub "ZAKOPANE-000012")
     std::vector<const Wypozyczenie*> szukajOtwartych(const QString& fraza) const;
 
