@@ -50,6 +50,14 @@ Zanim strona trafi do klientów:
 
 ## Historia wersji
 
+### 1.8.0 (2026-12-25)
+- dane klientów w plikach zaszyfrowane; klucz w sejfie systemu (Windows, macOS, Linux), kod zapasowy dla kierownika
+- rezerwacje: anulowanie kilku zaznaczonych naraz
+- połączenie z bazą tylko przez https i z kluczem tajnym; klucz publiczny nie ma już dostępu do bazy
+- strona WWW: logowanie kluczem dostępu (passkey), coraz dłuższa przerwa po 5 złych hasłach, nowe hasło zdejmuje blokadę
+- strona WWW: limity wiadomości, zapytań i połączeń, łatwe hasła odrzucane, wylogowanie po 7 dniach
+- strona WWW: instalacja na serwerze z Ubuntu jednym poleceniem – https, autostart, darmowy adres z DuckDNS
+
 ### 1.7.1 (2026-12-25) – hotfix
 - strona WWW: wygląd do wyboru u góry strony – jak w systemie (domyślnie), jasny albo ciemny
 
