@@ -367,6 +367,7 @@ int main(int argc, char* argv[])
     QObject::connect(&okno, &OknoGlowne::skan, &blokadaProgramu, &Blokada::ruch);
 
     // Tylko dla kierownika: cennik, pracownicy, powrót do kopii danych
+    // (gdy na liście jest administrator, powrót do kopii jest tylko dla niego – stara kopia przywraca też stare role)
     const auto kierownik = [&] {
         if (zaplecze.kierownik()) return true;
         QMessageBox::information(&okno, "Tylko dla kierownika", "To może zmienić tylko kierownik. Zaloguj się jako on: Plik → Zmień pracownika.");
@@ -407,6 +408,10 @@ int main(int argc, char* argv[])
             return;
         }
         if (!kierownik()) return;
+        if (!zaplecze.pelneUprawnienia()) {
+            QMessageBox::information(&okno, "Tylko dla administratora", "Kopię danych może przywrócić tylko administrator.");
+            return;
+        }
         bool ok = false;
         const QString nazwa = QInputDialog::getItem(&okno, tytul, "Kopia z początku dnia (albo sprzed poprzedniego przywracania):", kopie, 0, false, &ok);
         if (!ok) return;

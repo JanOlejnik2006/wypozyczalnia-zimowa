@@ -1,4 +1,4 @@
-// Ustawienie kierownika, zanim program się otworzy: gdy na liście nie ma żadnego.
+// Ustawienie administratora, zanim program się otworzy: gdy na liście nie ma nikogo z uprawnieniami.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.

@@ -51,8 +51,9 @@ Zanim strona trafi do klientów:
 ## Historia wersji
 
 ### 1.8.1 (2026-12-25) – hotfix
-- zwykły pracownik nie ma już uprawnień kierownika, gdy na liście nie ma żadnego; program przy starcie każe go wtedy ustawić
-- pracowników dodaje, zmienia i usuwa tylko kierownik
+- zwykły pracownik nie ma już uprawnień kierownika, gdy na liście nie ma żadnego; program przy starcie każe wtedy ustawić administratora
+- nowa rola: administrator może wszystko, tylko on nadaje role, zmienia konta kierowników i przywraca kopie danych
+- zwykłych pracowników dodaje, zmienia i usuwa tylko kierownik albo administrator
 - PIN ustawia sobie sam pracownik przy pierwszym logowaniu; kierownik może go tylko wyczyścić, a swój każdy zmienia w menu Plik
 - łatwe PIN-y są odrzucane, a kierownik z przykładowym musi go zmienić przy logowaniu
 

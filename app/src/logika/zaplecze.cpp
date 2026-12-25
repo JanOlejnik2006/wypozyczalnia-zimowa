@@ -233,11 +233,24 @@ bool Zaplecze::zmienPracownikow(const std::vector<Pracownik>& nowi, QString* bla
 {
     const auto szef = [](const Pracownik& p) { return p.kierownik(); };
     const auto zalogowany = [this](const Pracownik& p) { return p.login() == m_wypozyczalnia.pracownik(); };
+    const auto admin = [](const Pracownik& p) { return p.administrator(); };
+    // Konta z uprawnieniami, z całą treścią – kierownik przy administratorze ma je zostawić bez zmian
+    const auto wyzsze = [](const std::vector<Pracownik>& lista) {
+        QMap<QString, QStringList> wynik;
+        for (const Pracownik& p : lista) {
+            if (p.kierownik()) wynik.insert(p.login(), {Pracownik::nazwaRoli(p.rola()), p.imie(), p.nazwisko(), p.skrotPin()});
+        }
+        return wynik;
+    };
     QString problem;
     if (!kierownik()) {
         problem = "listę pracowników zmienia tylko kierownik";
     } else if (nowi.empty()) {
         problem = "na liście musi zostać choć jeden pracownik";
+    } else if (!pelneUprawnienia() && wyzsze(nowi) != wyzsze(m_pracownicy)) {
+        problem = "konta kierowników i administratorów zmienia tylko administrator";
+    } else if (std::any_of(m_pracownicy.begin(), m_pracownicy.end(), admin) && std::none_of(nowi.begin(), nowi.end(), admin)) {
+        problem = "na liście musi zostać choć jeden administrator";
     } else if (std::none_of(nowi.begin(), nowi.end(), szef)) {
         problem = "na liście musi zostać choć jeden kierownik";
     } else if (std::any_of(nowi.begin(), nowi.end(), [](const Pracownik& p) { return p.kierownik() && !p.maPin(); })) {
@@ -277,7 +290,7 @@ bool Zaplecze::ustawPin(const QString& login, const QString& dotychczasowy, cons
         if (blad) *blad = problem;
         return false;
     }
-    *kto = Pracownik(login, kto->imie(), kto->nazwisko(), Pracownik::skrot(login, nowy), kto->kierownik());
+    *kto = Pracownik(login, kto->imie(), kto->nazwisko(), Pracownik::skrot(login, nowy), kto->rola());
     return zapiszPracownikow(nowi, blad);
 }
 
@@ -294,6 +307,16 @@ bool Zaplecze::kierownik() const
 {
     return std::any_of(m_pracownicy.begin(), m_pracownicy.end(),
                        [this](const Pracownik& p) { return p.kierownik() && p.login() == m_wypozyczalnia.pracownik(); });
+}
+
+bool Zaplecze::pelneUprawnienia() const
+{
+    bool jestAdministrator = false;
+    for (const Pracownik& p : m_pracownicy) {
+        if (p.administrator() && p.login() == m_wypozyczalnia.pracownik()) return true;
+        jestAdministrator = jestAdministrator || p.administrator();
+    }
+    return !jestAdministrator && kierownik();
 }
 
 bool Zaplecze::jestKierownik() const

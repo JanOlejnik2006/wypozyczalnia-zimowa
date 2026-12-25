@@ -3,7 +3,6 @@
 
 #include <QtTest>
 
-#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -329,7 +328,7 @@ private slots:
         lista.emplace_back("ola", "Ola", "Śnieżna", Pracownik::skrot("ola", "4321"));
         // Zwykły pracownik nie doda, nie zmieni i nie usunie nikogo ani nie zrobi z siebie kierownika
         const std::vector<Pracownik> dotad = zaplecze().pracownicy();
-        const Pracownik awans("marek", "Marek", "Halny", dotad[1].skrotPin(), true);
+        const Pracownik awans("marek", "Marek", "Halny", dotad[1].skrotPin(), Pracownik::Rola::Kierownik);
         QString blad;
         QVERIFY(!zaplecze().zmienPracownikow(lista, &blad));
         QVERIFY(blad.contains("tylko kierownik"));
@@ -400,6 +399,48 @@ private slots:
         QVERIFY(zaplecze().pracownicy()[0].pinPoprawny("5802"));
     }
 
+    // Gdy jest administrator, kierownik zarządza tylko zwykłymi pracownikami
+    void administrator()
+    {
+        using Rola = Pracownik::Rola;
+        const std::vector<Pracownik> dotad = zaplecze().pracownicy();   // anna – kierownik, marek
+        const auto z = [](const Pracownik& p, Rola rola) { return Pracownik(p.login(), p.imie(), p.nazwisko(), p.skrotPin(), rola); };
+        const Pracownik szef("szef", "", "Administrator", Pracownik::skrot("szef", "5802"), Rola::Administrator);
+        const Pracownik ola("ola", "Ola", "Śnieżna", QString());
+
+        // Pierwszego administratora wyznacza kierownik, zwykły pracownik nie
+        m_w->ustawPracownika("marek");
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], z(dotad[1], Rola::Administrator)}));
+        QVERIFY(!zaplecze().ustawKierownika(szef));
+        m_w->ustawPracownika("anna");
+        QVERIFY(zaplecze().pelneUprawnienia());
+        QVERIFY(zaplecze().zmienPracownikow({dotad[0], dotad[1], szef}));
+        wczytajOdNowa();
+        QVERIFY(zaplecze().pracownicy()[2].administrator());
+
+        // Potem kierownik dodaje i usuwa zwykłych, ale nie rusza ról ani kont z uprawnieniami
+        QVERIFY(zaplecze().kierownik() && !zaplecze().pelneUprawnienia());
+        QVERIFY(zaplecze().zmienPracownikow({dotad[0], dotad[1], szef, ola}));
+        QVERIFY(zaplecze().zmienPracownikow({dotad[0], dotad[1], szef}));
+        QString blad;
+        QVERIFY(!zaplecze().zmienPracownikow({z(dotad[0], Rola::Administrator), dotad[1], szef}, &blad));
+        QVERIFY(blad.contains("tylko administrator"));
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], z(dotad[1], Rola::Kierownik), szef}));
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1]}));
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1], z(szef, Rola::Pracownik)}));
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1], Pracownik("szef", "", "Administrator", Pracownik::skrot("szef", "9071"), Rola::Administrator)}));
+
+        // Administrator może wszystko, ale choć jeden musi zostać
+        m_w->ustawPracownika("szef");
+        QVERIFY(zaplecze().kierownik() && zaplecze().pelneUprawnienia());
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], dotad[1], z(szef, Rola::Kierownik)}));
+        QVERIFY(zaplecze().ustawPin("szef", "5802", "9071"));
+        QVERIFY(zaplecze().pracownicy()[2].administrator());   // zmiana PIN-u nie rusza roli
+        QVERIFY(zaplecze().zmienPracownikow({z(dotad[0], Rola::Pracownik), z(dotad[1], Rola::Kierownik), zaplecze().pracownicy()[2]}));
+        wczytajOdNowa();
+        QVERIFY(!zaplecze().kierownik());   // anna straciła rolę
+    }
+
     // Kierownik nie wpisuje PIN-u nowej osobie, a pełnych uprawnień nie da kontu bez PIN-u
     void dodawaniePracownika()
     {
@@ -410,8 +451,7 @@ private slots:
             auto* formularz = qobject_cast<QDialog*>(QApplication::activeModalWidget());
             QVERIFY(formularz);
             const QList<QLineEdit*> pola = formularz->findChildren<QLineEdit*>();
-            const QList<QCheckBox*> zaznaczenia = formularz->findChildren<QCheckBox*>();
-            sprawdzone = pola.size() == 3 && std::none_of(zaznaczenia.begin(), zaznaczenia.end(), [](QCheckBox* z) { return z->isEnabled(); });
+            sprawdzone = pola.size() == 3 && !formularz->findChild<QComboBox*>()->isEnabled();
             for (int i = 0; i < pola.size(); ++i) pola[i]->setText(QStringList{"Ola", "Śnieżna", "ola"}.value(i));
             przycisk(*formularz, "Zapisz")->click();
             if (formularz->isVisible()) formularz->reject();
@@ -426,7 +466,7 @@ private slots:
     void pierwszeLogowanie()
     {
         std::vector<Pracownik> lista = zaplecze().pracownicy();
-        lista.emplace_back("ola", "Ola", "Śnieżna", QString(), true);
+        lista.emplace_back("ola", "Ola", "Śnieżna", QString(), Pracownik::Rola::Kierownik);
         QVERIFY(!zaplecze().zmienPracownikow(lista));   // kierownik bez PIN-u: wszedłby na niego każdy
         lista.back() = Pracownik("ola", "Ola", "Śnieżna", QString());
         QVERIFY(zaplecze().zmienPracownikow(lista));
@@ -509,7 +549,7 @@ private slots:
         wczytajOdNowa();
         QVERIFY(!zaplecze().kierownik());   // anna dalej jest zwykłym pracownikiem
         m_w->ustawPracownika("serwis");
-        QVERIFY(zaplecze().kierownik());
+        QVERIFY(zaplecze().kierownik() && zaplecze().pelneUprawnienia());
     }
 
     void blokada()

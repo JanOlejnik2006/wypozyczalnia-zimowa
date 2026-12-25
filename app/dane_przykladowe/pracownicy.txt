@@ -1,5 +1,5 @@
 # login;imie;nazwisko;skrot_pin;rola
 # skrot_pin = SHA-256 z tekstu "login:PIN"; przykładowe PIN-y: anna 1111, marek 2222
-# rola: kierownik albo puste; kierownik przy pierwszym logowaniu musi zmienić łatwy PIN; pracowników dodaje się w programie: Ustawienia → Pracownicy
+# rola: administrator, kierownik albo puste; kierownik przy pierwszym logowaniu musi zmienić łatwy PIN; pracowników dodaje się w programie: Ustawienia → Pracownicy
 anna;Anna;Zawadzka;6af37b6ec19c5a3e70ea0625f4e8e1b1c6b6f0c8fe2389945e49c7687b0d33e9;kierownik
 marek;Marek;Halny;58dc4ce3798e48b1ea99583edf3ec6378d37e6b9a8023a756fd1c34595c3c518;

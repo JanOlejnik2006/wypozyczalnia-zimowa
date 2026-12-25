@@ -84,7 +84,7 @@ bool RepozytoriumPlikowe::zapiszPracownikow(const std::vector<Pracownik>& pracow
 {
     std::vector<QStringList> rekordy;
     for (const Pracownik& p : pracownicy) {
-        rekordy.push_back({p.login(), p.imie(), p.nazwisko(), p.skrotPin(), p.kierownik() ? "kierownik" : ""});
+        rekordy.push_back({p.login(), p.imie(), p.nazwisko(), p.skrotPin(), p.kierownik() ? Pracownik::nazwaRoli(p.rola()) : QString()});
     }
     return zapiszRekordy("pracownicy.txt", "login;imie;nazwisko;skrot_pin;rola", rekordy, blad);
 }

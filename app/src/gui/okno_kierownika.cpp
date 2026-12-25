@@ -14,10 +14,10 @@
 OknoKierownika::OknoKierownika(Zaplecze& zaplecze, QWidget* rodzic)
     : QDialog(rodzic), m_zaplecze(zaplecze)
 {
-    setWindowTitle("Ustaw kierownika");
+    setWindowTitle("Ustaw administratora");
     setMinimumWidth(440);
     auto* opis = new QLabel(
-        "Na liście pracowników nie ma kierownika. Tylko on zmienia cennik i pracowników, przywraca kopie i widzi kod zapasowy do danych. "
+        "Na liście nie ma kierownika ani administratora. Administrator może wszystko: zmienia cennik i pracowników, nadaje role, przywraca kopie i widzi kod zapasowy do danych. "
         "Powinna go ustawić osoba, która odpowiada za wypożyczalnię.");
     opis->setWordWrap(true);
     m_kto = new QComboBox;
@@ -43,7 +43,7 @@ OknoKierownika::OknoKierownika(Zaplecze& zaplecze, QWidget* rodzic)
     auto* uklad = new QFormLayout(this);
     uklad->setFieldGrowthPolicy(QFormLayout::AllNonFixedFieldsGrow);
     uklad->addRow(opis);
-    uklad->addRow("Kierownik:", m_kto);
+    uklad->addRow("Administrator:", m_kto);
     uklad->addRow("Imię:", m_imie);
     uklad->addRow("Nazwisko:", m_nazwisko);
     uklad->addRow("Login:", m_login);
@@ -77,7 +77,8 @@ void OknoKierownika::zapisz()
     if (problem.isEmpty() && m_pin->text() != m_powtorz->text()) problem = "PIN-y się różnią.";
     if (problem.isEmpty()) {
         const QString skrot = Pracownik::skrot(login, m_pin->text());
-        const Pracownik osoba(login, nowa ? czyste(m_imie) : znany->imie(), nowa ? czyste(m_nazwisko) : znany->nazwisko(), skrot, true);
+        const Pracownik osoba(login, nowa ? czyste(m_imie) : znany->imie(), nowa ? czyste(m_nazwisko) : znany->nazwisko(), skrot,
+                              Pracownik::Rola::Administrator);
         QString blad;
         if (m_zaplecze.ustawKierownika(osoba, &blad)) {
             accept();

@@ -5,7 +5,8 @@
 //
 // Plik pracownicy.txt: login;imie;nazwisko;skrot_pin;rola
 //   skrot_pin – SHA-256 z tekstu "login:PIN" (w pliku nie ma samego PIN-u); pusty = nowa osoba, ustawi PIN przy pierwszym logowaniu
-//   rola      – kierownik zmienia cennik, listę pracowników i przywraca kopie danych; puste = pracownik
+//   rola      – puste = pracownik; kierownik zmienia cennik i zwykłych pracowników;
+//               administrator może wszystko, tylko on zmienia konta kierowników i administratorów
 
 #pragma once
 
@@ -13,20 +14,25 @@
 
 class Pracownik {
 public:
+    enum class Rola { Pracownik, Kierownik, Administrator };   // każda następna może to, co poprzednia
+
     Pracownik() = default;
     Pracownik(const QString& login, const QString& imie, const QString& nazwisko, const QString& skrotPin,
-              bool kierownik = false);
+              Rola rola = Rola::Pracownik);
 
     QString login() const;
     QString imie() const;
     QString nazwisko() const;
     QString pelneNazwisko() const;            // "Anna Zawadzka"
     QString skrotPin() const;
-    bool kierownik() const;
+    Rola rola() const;
+    bool kierownik() const;                   // także administrator
+    bool administrator() const;
     bool pinPoprawny(const QString& pin) const;
     bool maPin() const;                       // false = jeszcze się nie logował
     bool maLatwyPin() const;                  // np. przykładowy 1111
 
+    static QString nazwaRoli(Rola rola);      // "kierownik"
     static QString skrot(const QString& login, const QString& pin);   // 64 znaki HEX
     static bool loginPoprawny(const QString& login);
     static QString problemPinu(const QString& pin);   // puste = PIN może być
@@ -36,5 +42,5 @@ private:
     QString m_imie;
     QString m_nazwisko;
     QString m_skrotPin;
-    bool m_kierownik = false;
+    Rola m_rola = Rola::Pracownik;
 };

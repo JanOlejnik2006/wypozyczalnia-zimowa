@@ -12,12 +12,12 @@ const QStringList LATWE_PINY = {"0000", "1111", "2222", "3333", "4444", "5555", 
 }  // namespace
 
 Pracownik::Pracownik(const QString& login, const QString& imie, const QString& nazwisko, const QString& skrotPin,
-                     bool kierownik)
+                     Rola rola)
     : m_login(login)
     , m_imie(imie)
     , m_nazwisko(nazwisko)
     , m_skrotPin(skrotPin.toLower())
-    , m_kierownik(kierownik)
+    , m_rola(rola)
 {
 }
 
@@ -41,9 +41,24 @@ QString Pracownik::skrotPin() const
     return m_skrotPin;
 }
 
+Pracownik::Rola Pracownik::rola() const
+{
+    return m_rola;
+}
+
 bool Pracownik::kierownik() const
 {
-    return m_kierownik;
+    return m_rola != Rola::Pracownik;
+}
+
+bool Pracownik::administrator() const
+{
+    return m_rola == Rola::Administrator;
+}
+
+QString Pracownik::nazwaRoli(Rola rola)
+{
+    return rola == Rola::Administrator ? "administrator" : rola == Rola::Kierownik ? "kierownik" : "pracownik";
 }
 
 QString Pracownik::pelneNazwisko() const

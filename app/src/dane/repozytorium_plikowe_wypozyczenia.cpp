@@ -11,7 +11,7 @@
 //   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi
 //   platnosci.txt     czas;wypozyczenie;kwota;forma;opis;pracownik
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi     data_zwrotu pusta = niezwrócona
-//   pracownicy.txt    login;imie;nazwisko;skrot_pin;rola      rola: kierownik albo puste
+//   pracownicy.txt    login;imie;nazwisko;skrot_pin;rola      rola: administrator, kierownik albo puste
 
 #include "dane/repozytorium_plikowe.h"
 
@@ -107,16 +107,19 @@ bool RepozytoriumPlikowe::wczytajPracownikow(std::vector<Pracownik>& wynik, QStr
         else if (rekord.pola[2].isEmpty())         problem = "brak nazwiska";
         else if (!rekord.pola[3].isEmpty() && !wzorSkrotu.match(rekord.pola[3]).hasMatch())
                                                    problem = "niepoprawny skrót PIN-u (SHA-256, 64 znaki)";
-        else if (!rekord.pola[4].isEmpty() && rekord.pola[4] != "kierownik")
+        else if (!rekord.pola[4].isEmpty() && rekord.pola[4] != "kierownik" && rekord.pola[4] != "administrator")
                                                    problem = "nieznana rola „" + rekord.pola[4] + "”";
         else if (rekord.pola[3].isEmpty() && !rekord.pola[4].isEmpty())
-                                                   problem = "kierownik musi mieć PIN";   // inaczej zalogowałby się na niego każdy
+                                                   problem = rekord.pola[4] + " musi mieć PIN";   // inaczej zalogowałby się na niego każdy
         if (!problem.isEmpty()) {
             if (blad) *blad = opisBledu(PLIK_PRACOWNIKOW, rekord, problem);
             return false;
         }
         loginy.insert(login);
-        pracownicy.emplace_back(login, rekord.pola[1], rekord.pola[2], rekord.pola[3], !rekord.pola[4].isEmpty());
+        pracownicy.emplace_back(login, rekord.pola[1], rekord.pola[2], rekord.pola[3],
+                                rekord.pola[4] == "administrator" ? Pracownik::Rola::Administrator
+                                : rekord.pola[4] == "kierownik"   ? Pracownik::Rola::Kierownik
+                                                                  : Pracownik::Rola::Pracownik);
     }
     if (pracownicy.empty()) {
         if (blad) *blad = "brak pracowników – plik " + sciezka(PLIK_PRACOWNIKOW) + " jest pusty albo go nie ma";
