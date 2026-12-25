@@ -61,6 +61,21 @@ create table konta (
 
 
 -- ---------------------------------------------------------------------
+-- Klucze dostępu (passkey) do kont: logowanie odciskiem palca, twarzą albo PIN-em urządzenia.
+-- ---------------------------------------------------------------------
+create table klucze_dostepu (
+    id         text primary key,                  -- numer klucza nadany przez urządzenie klienta
+    konto      uuid not null references konta(id) on delete cascade,
+    klucz      text not null,                     -- publiczny; zalogować się nim nie da
+    licznik    bigint not null default 0,         -- ile razy podpisał; 0 = urządzenie nie liczy
+    nazwa      text not null,
+    utworzono  timestamptz not null default now(),
+    uzyto      timestamptz                        -- ostatnie logowanie
+);
+create index klucze_dostepu_konto on klucze_dostepu (konto);
+
+
+-- ---------------------------------------------------------------------
 -- Rezerwacje ze strony WWW i przez telefon: rodzaj i rozmiar, a konkretną sztukę wydaje oddział.
 -- ---------------------------------------------------------------------
 create sequence numery_rezerwacji start 100001;
@@ -284,6 +299,7 @@ alter table pozycje_wypozyczenia enable row level security;
 alter table zamowienia           enable row level security;
 alter table operacje             enable row level security;
 alter table konta                enable row level security;
+alter table klucze_dostepu       enable row level security;
 alter table rezerwacje           enable row level security;
 
 revoke all on all tables    in schema public from anon, authenticated;

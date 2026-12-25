@@ -17,6 +17,7 @@ public:
 
     QString oddzial() const;        // "oddzial", domyślnie pusty
     QString portCzytnika() const;   // "port_czytnika", domyślnie "auto"
+    bool serwerSzyfrowany() const;  // https albo ten sam komputer; inaczej klucz i dane klientów szłyby siecią otwarcie
     QString serwerUrl() const;      // "serwer_url"; pusty, gdy brak albo wzór z config.example.txt
     QString plikKlucza() const;     // "plik_klucza", domyślnie "secrets.txt" (tam supabase_klucz)
 

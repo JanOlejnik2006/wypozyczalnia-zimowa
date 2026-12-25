@@ -2,6 +2,7 @@
 
 #include <QFile>
 #include <QTextStream>
+#include <QUrl>
 
 bool Konfiguracja::wczytaj(const QString& plik, QString* blad)
 {
@@ -48,6 +49,12 @@ QString Konfiguracja::serwerUrl() const
 {
     const QString adres = wartosc("serwer_url");
     return adres.contains("TWOJ-PROJEKT") ? QString() : adres;
+}
+
+bool Konfiguracja::serwerSzyfrowany() const
+{
+    const QUrl adres(serwerUrl());
+    return adres.scheme() == "https" || adres.host() == "127.0.0.1" || adres.host() == "localhost";
 }
 
 QString Konfiguracja::plikKlucza() const

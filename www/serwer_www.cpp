@@ -31,27 +31,61 @@ QByteArray opisKodu(int kod)
     }
 }
 
+// Adres do limitów. Przy IPv6 jeden dom dostaje całą pulę 2^64 adresów, więc liczy się tylko jej początek.
+QString adresDoLimitow(const QHostAddress& adres)
+{
+    bool ipv4 = false;
+    const quint32 liczba = adres.toIPv4Address(&ipv4);   // także zapisany jako ::ffff:1.2.3.4
+    if (ipv4) return QHostAddress(liczba).toString();
+    Q_IPV6ADDR bajty = adres.toIPv6Address();
+    for (int i = 8; i < 16; ++i) bajty[i] = 0;
+    return QHostAddress(bajty).toString();
+}
+
 }  // namespace
 
 SerwerWww::SerwerWww(const QString& adresStrony, QObject* rodzic)
     : QObject(rodzic)
+    , m_domena(QUrl(adresStrony).host())
     , m_https(adresStrony.startsWith("https://"))
     , m_serwer(new QTcpServer(this))
 {
     connect(m_serwer, &QTcpServer::newConnection, this, [this] {
         while (QTcpSocket* gniazdo = m_serwer->nextPendingConnection()) {
+            if (m_otwarte >= m_maksPolaczen) {
+                gniazdo->abort();
+                gniazdo->deleteLater();
+                continue;
+            }
+            ++m_otwarte;
             connect(gniazdo, &QTcpSocket::disconnected, gniazdo, &QObject::deleteLater);
-            connect(gniazdo, &QObject::destroyed, this, [this, gniazdo] { m_polaczenia.remove(gniazdo); });
+            connect(gniazdo, &QObject::destroyed, this, [this, gniazdo] {
+                m_polaczenia.remove(gniazdo);
+                --m_otwarte;
+            });
             connect(gniazdo, &QTcpSocket::readyRead, this, [this, gniazdo] { odbierz(gniazdo); });
             QTimer::singleShot(LIMIT_POLACZENIA_MS, gniazdo, &QTcpSocket::abort);
             m_polaczenia.insert(gniazdo, {});
         }
     });
+    auto* minuta = new QTimer(this);
+    connect(minuta, &QTimer::timeout, this, [this] { m_ruch.clear(); });
+    minuta->start(60'000);
+}
+
+void SerwerWww::wylaczKonta()
+{
+    m_konta = false;
 }
 
 void SerwerWww::dodaj(Obsluga& czesc)
 {
     m_czesci.push_back(&czesc);
+}
+
+void SerwerWww::ustawLimitPolaczen(int ile)
+{
+    m_maksPolaczen = ile;
 }
 
 bool SerwerWww::uruchom(const QHostAddress& adres, quint16 port, QString* blad)
@@ -109,12 +143,23 @@ void SerwerWww::odbierz(QTcpSocket* gniazdo)
     obsluz(gniazdo, m_polaczenia.take(gniazdo));
 }
 
+bool SerwerWww::zaPosrednikiem(const QTcpSocket* gniazdo) const
+{
+    return m_https && gniazdo->peerAddress().isLoopback();
+}
+
+bool SerwerWww::wLimicie(const QTcpSocket* gniazdo, const QString& adres)
+{
+    // Bez limitu tylko ktoś przy tym samym komputerze
+    return (gniazdo->peerAddress().isLoopback() && QHostAddress(adres).isLoopback()) || ++m_ruch[adres] <= ZAPYTAN_NA_MINUTE;
+}
+
 bool SerwerWww::bezpieczne(const QTcpSocket* gniazdo, const Zapytanie& zapytanie) const
 {
-    if (m_https && zapytanie.naglowki.value("x-forwarded-proto") == "https") {
-        return true;
-    }
     const QString nazwa = QUrl("http://" + QString::fromLatin1(zapytanie.naglowki.value("host"))).host();
+    if (zaPosrednikiem(gniazdo) && (zapytanie.naglowki.contains("x-forwarded-proto") || zapytanie.naglowki.contains("x-forwarded-for"))) {
+        return m_konta && nazwa == m_domena && zapytanie.naglowki.value("x-forwarded-proto") == "https";
+    }
     return gniazdo->peerAddress().isLoopback() && (nazwa == "localhost" || QHostAddress(nazwa).isLoopback());
 }
 
@@ -139,8 +184,12 @@ void SerwerWww::obsluz(QTcpSocket* gniazdo, const Polaczenie& polaczenie)
     z.bezpieczne = bezpieczne(gniazdo, z);
     // Za programem od https wszystkie połączenia są z tego komputera – klienta dopisuje on na końcu nagłówka
     const QByteArray przekazane = z.naglowki.value("x-forwarded-for").split(',').last().trimmed();
-    z.adres = m_https && gniazdo->peerAddress().isLoopback() && !przekazane.isEmpty()
-        ? QString::fromLatin1(przekazane) : gniazdo->peerAddress().toString();
+    const bool obcy = zaPosrednikiem(gniazdo) && !przekazane.isEmpty();
+    z.adres = adresDoLimitow(obcy ? QHostAddress(QString::fromLatin1(przekazane)) : gniazdo->peerAddress());
+    if (!wLimicie(gniazdo, z.adres)) {
+        wyslij(gniazdo, Odpowiedz::blad(429, "Za dużo zapytań. Spróbuj ponownie za minutę."));
+        return;
+    }
 
     if (z.metoda != "GET" && z.metoda != "POST") {
         wyslij(gniazdo, Odpowiedz::blad(405, "tylko GET i POST"));
@@ -176,6 +225,9 @@ void SerwerWww::wyslij(QTcpSocket* gniazdo, const Odpowiedz& odpowiedz, bool zTr
                         "base-uri 'none'; form-action 'self'\r\n"
                       + "X-Content-Type-Options: nosniff\r\n"
                       + "Referrer-Policy: same-origin\r\n"
+                      + "Permissions-Policy: camera=(), microphone=(), geolocation=()\r\n"
+                      + "Cross-Origin-Opener-Policy: same-origin\r\n"
+                      + "Cross-Origin-Resource-Policy: same-origin\r\n"
                       + (m_https ? "Strict-Transport-Security: max-age=31536000\r\n" : "")
                       + (odpowiedz.kod == 405 ? "Allow: GET, HEAD, POST\r\n" : "")
                       + "Connection: close\r\n";

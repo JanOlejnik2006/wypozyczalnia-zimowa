@@ -20,6 +20,7 @@
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
 //   oddzialy.txt      id;telefon;szerokosc;dlugosc;godziny        informacje na stronę WWW (model/oddzial.h)
 //   firma.txt         klucz=wartość                               dane firmy na stronę WWW (czyta je www/strony.h)
+// Nazwiska, telefony i inne dane osobowe są w plikach zaszyfrowane (dane/szyfr.h); czytelne też się wczytają.
 // Starsze pliki bez ostatnich kolumn (klienci.txt: 5, wypozyczenia.txt: 5, pozycje.txt: 1, cennik.txt: 3) też się wczytują.
 //
 // Odczyt i zapis podzielone na dwa pliki: repozytorium_plikowe.cpp (Jan: przygotowanie, rekordy, sprzęt, cennik, oddziały)
@@ -32,8 +33,10 @@
 
 #include <QDate>
 #include <QStringList>
+#include <optional>
 
 #include "dane/repozytorium.h"
+#include "dane/szyfr.h"
 
 class RepozytoriumPlikowe : public Repozytorium {
 public:
@@ -55,6 +58,9 @@ public:
     // Kopiuje pliki z kopii na miejsce obecnych, a obecne odkłada najpierw do osobnej kopii. Kolejka na serwer
     // zostaje obecna. Potem trzeba wczytać dane od nowa.
     bool przywrocKopie(const QString& nazwa, QString* blad = nullptr) const;
+
+    // Dane osobowe (kolumny z dane/szyfrowanie_plikow.h) zapisuje zaszyfrowane; bez szyfru – zwykłym tekstem.
+    void ustawSzyfr(const Szyfr& szyfr) { m_szyfr = szyfr; }
 
     QString opis() const override;
 
@@ -110,4 +116,5 @@ private:
 
     QString m_folderDanych;
     QString m_folderPrzykladowy;
+    std::optional<Szyfr> m_szyfr;
 };

@@ -14,7 +14,7 @@
 //   tylko, gdy ich nie zna (inny oddział mógł je w międzyczasie zmienić)
 // więc ponowne wysłanie tej samej operacji niczego nie psuje (serwer nadpisuje wiersze).
 //
-// Format pliku: jedna operacja w linii, id;typ;uid;czas;dane (dane = JSON w jednej linii, na końcu).
+// Format pliku: jedna operacja w linii, id;typ;uid;czas;dane (dane = JSON w jednej linii, na końcu, zaszyfrowany).
 
 #pragma once
 
@@ -23,7 +23,10 @@
 #include <QObject>
 #include <QString>
 #include <memory>
+#include <optional>
 #include <vector>
+
+#include "dane/szyfr.h"
 
 class Sprzet;
 class Klient;
@@ -44,6 +47,8 @@ public:
     };
 
     KolejkaSync(const QString& plik, const QString& oddzial, QObject* rodzic = nullptr);
+
+    void ustawSzyfr(const Szyfr& szyfr) { m_szyfr = szyfr; }   // przed wczytaj(); wiersze zawierają nazwiska i telefony
 
     // Brak pliku = pusta kolejka (true)
     bool wczytaj(QString* blad = nullptr);
@@ -82,4 +87,5 @@ private:
     QString m_oddzial;
     qint64 m_ostatniNumer = 0;
     std::vector<Operacja> m_operacje;
+    std::optional<Szyfr> m_szyfr;
 };

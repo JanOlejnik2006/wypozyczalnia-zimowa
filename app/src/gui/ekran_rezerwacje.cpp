@@ -9,6 +9,7 @@
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
+#include <QSet>
 #include <QTableWidget>
 #include <QVBoxLayout>
 
@@ -58,9 +59,10 @@ EkranRezerwacje::EkranRezerwacje(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     m_tabela->verticalHeader()->hide();
     m_tabela->setEditTriggers(QAbstractItemView::NoEditTriggers);
     m_tabela->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_tabela->setSelectionMode(QAbstractItemView::SingleSelection);
+    m_tabela->setSelectionMode(QAbstractItemView::ExtendedSelection);
 
     m_anuluj = new QPushButton("Anuluj rezerwację…");
+    m_anuluj->setToolTip("Kilka naraz: zaznacz je z Shiftem albo Ctrl (na Macu Cmd)");
     m_wydaj = new QPushButton("Wydaj sprzęt");
     m_wydaj->setDefault(true);
     m_zmien = new QPushButton("Zmień termin lub sprzęt…");
@@ -83,7 +85,7 @@ EkranRezerwacje::EkranRezerwacje(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_tabela, &QTableWidget::itemSelectionChanged, this, &EkranRezerwacje::odswiezPrzyciski);
     connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranRezerwacje::wydajZaznaczona);
     connect(m_wydaj, &QPushButton::clicked, this, &EkranRezerwacje::wydajZaznaczona);
-    connect(m_anuluj, &QPushButton::clicked, this, &EkranRezerwacje::anulujZaznaczona);
+    connect(m_anuluj, &QPushButton::clicked, this, &EkranRezerwacje::anulujZaznaczone);
     connect(m_nowa, &QPushButton::clicked, this, &EkranRezerwacje::dodajTelefoniczna);
     connect(m_zmien, &QPushButton::clicked, this, &EkranRezerwacje::zmienZaznaczona);
     connect(m_odloz, &QPushButton::clicked, this, &EkranRezerwacje::odlozSprzet);
@@ -122,8 +124,8 @@ void EkranRezerwacje::pobierz()
 
 void EkranRezerwacje::pokaz()
 {
-    const int wybrany = m_tabela->currentRow();
-    const QString zaznaczony = wybrany >= 0 ? m_tabela->item(wybrany, KolNumer)->text() : QString();
+    QSet<QString> wybrane;
+    for (const Rezerwacja& r : zaznaczone()) wybrane << r.id();
     const QDate dzis = m_wypozyczalnia.zegar().dzis();
     const QStringList zagrozone = m_wypozyczalnia.zagrozoneRezerwacje();
     int naDzisiaj = 0;
@@ -152,7 +154,10 @@ void EkranRezerwacje::pokaz()
             if (zabraknie) komorka->setToolTip("Zadzwoń do klienta: zaproponuj podobny sprzęt, inny oddział albo termin");
             m_tabela->setItem(wiersz, kolumna, komorka);
         }
-        if (r.id() == zaznaczony) m_tabela->selectRow(wiersz);
+        if (wybrane.contains(r.id())) {
+            m_tabela->selectionModel()->select(m_tabela->model()->index(wiersz, 0),
+                                               QItemSelectionModel::Select | QItemSelectionModel::Rows);
+        }
     }
     m_tabela->blockSignals(false);
     Wyglad::dopasujKolumny(m_tabela, "rezerwacje", KolSprzet);
@@ -180,10 +185,10 @@ void EkranRezerwacje::filtruj()
         m_tabela->setRowHidden(wiersz, !pasuje);
     }
     // Ukryty wiersz nie może zostać zaznaczony – „Wydaj” dotyczyłoby rezerwacji, której nie widać
-    const int wybrany = m_tabela->currentRow();
-    if (wybrany >= 0 && m_tabela->isRowHidden(wybrany)) {
-        m_tabela->clearSelection();
-        m_tabela->setCurrentCell(-1, -1);
+    for (const QModelIndex& wiersz : m_tabela->selectionModel()->selectedRows()) {
+        if (m_tabela->isRowHidden(wiersz.row())) {
+            m_tabela->selectionModel()->select(wiersz, QItemSelectionModel::Deselect | QItemSelectionModel::Rows);
+        }
     }
     odswiezPrzyciski();
 }
@@ -192,19 +197,33 @@ void EkranRezerwacje::odswiezPrzyciski()
 {
     const bool mozna = m_siec && zaznaczona();
     m_wydaj->setEnabled(mozna);
-    m_anuluj->setEnabled(mozna);
+    const qsizetype ile = zaznaczone().size();
+    m_anuluj->setEnabled(m_siec && ile > 0);
+    m_anuluj->setText(ile > 1 ? QString("Anuluj zaznaczone (%1)…").arg(ile) : QString("Anuluj rezerwację…"));
     m_zmien->setEnabled(mozna);
     m_odloz->setEnabled(mozna);
     m_nowa->setEnabled(m_siec != nullptr);
 }
 
+QList<Rezerwacja> EkranRezerwacje::zaznaczone() const
+{
+    QSet<QString> numery;
+    for (const QModelIndex& wiersz : m_tabela->selectionModel()->selectedRows(KolNumer)) {
+        if (!m_tabela->isRowHidden(wiersz.row())) numery << wiersz.data().toString();
+    }
+    QList<Rezerwacja> wynik;
+    for (const Rezerwacja& r : m_wypozyczalnia.rezerwacje()) {
+        if (numery.contains(r.id())) wynik << r;
+    }
+    return wynik;
+}
+
 const Rezerwacja* EkranRezerwacje::zaznaczona() const
 {
-    const QList<QTableWidgetItem*> zaznaczone = m_tabela->selectedItems();
-    if (zaznaczone.isEmpty()) return nullptr;
-    const QString id = m_tabela->item(zaznaczone.first()->row(), KolNumer)->text();
+    const QList<Rezerwacja> wybrane = zaznaczone();
+    if (wybrane.size() != 1) return nullptr;
     const QList<Rezerwacja>& lista = m_wypozyczalnia.rezerwacje();
-    const auto znaleziona = std::find_if(lista.begin(), lista.end(), [&id](const Rezerwacja& r) { return r.id() == id; });
+    const auto znaleziona = std::find_if(lista.begin(), lista.end(), [&](const Rezerwacja& r) { return r.id() == wybrane.first().id(); });
     return znaleziona == lista.end() ? nullptr : &*znaleziona;
 }
 
@@ -224,23 +243,35 @@ void EkranRezerwacje::wydajZaznaczona()
     emit wydaj(rezerwacja);
 }
 
-void EkranRezerwacje::anulujZaznaczona()
+void EkranRezerwacje::anulujZaznaczone()
 {
-    const Rezerwacja* wybrana = zaznaczona();
-    if (!wybrana) return;
-    const Rezerwacja rezerwacja = *wybrana;
-    if (QMessageBox::question(this, "Rezerwacja " + rezerwacja.id(),
-                              QString("Anulować tę rezerwację?\n\n%1, tel. %2\n%3\n\n"
-                                      "Klient zobaczy to na swoim koncie, ale nie dostanie wiadomości – zadzwoń do niego.")
-                                  .arg(rezerwacja.klient().pelneNazwisko(), rezerwacja.klient().telefon(), rezerwacja.opisSprzetu()))
-        != QMessageBox::Yes) {
-        return;
+    constexpr int NAJWYZEJ_NA_LISCIE = 12;
+    const QList<Rezerwacja> wybrane = zaznaczone();
+    if (wybrane.isEmpty()) return;
+    QStringList numery, opisy;
+    for (const Rezerwacja& r : wybrane) {
+        numery << r.id();
+        if (opisy.size() < NAJWYZEJ_NA_LISCIE) {
+            opisy << QString("%1: %2, tel. %3, %4").arg(r.id(), r.klient().pelneNazwisko(), r.klient().telefon(), r.opisSprzetu());
+        }
     }
-    m_siec->anulujRezerwacje(rezerwacja.id(), this, [this, id = rezerwacja.id()](const QString& blad) {
-        if (blad.isEmpty()) {
-            emit komunikat("Anulowano rezerwację " + id, false);
+    if (wybrane.size() > opisy.size()) opisy << QString("…i jeszcze %1").arg(wybrane.size() - opisy.size());
+    const QString tytul = wybrane.size() == 1 ? "Rezerwacja " + numery.first() : QString("Rezerwacje: %1").arg(wybrane.size());
+    QMessageBox pytanie(QMessageBox::Question, tytul,
+                        (wybrane.size() == 1 ? "Anulować tę rezerwację?\n\n" : QString("Anulować te rezerwacje (%1)?\n\n").arg(wybrane.size()))
+                            + opisy.join('\n')
+                            + "\n\nKlient zobaczy to na swoim koncie, ale nie dostanie wiadomości – zadzwoń do niego.",
+                        QMessageBox::Yes | QMessageBox::No, this);
+    pytanie.setTextFormat(Qt::PlainText);   // nazwisko wpisał klient
+    pytanie.setDefaultButton(QMessageBox::No);
+    if (pytanie.exec() != QMessageBox::Yes || !m_siec) return;
+    m_siec->anulujRezerwacje(numery, this, [this, tytul, ile = numery.size()](const QStringList& anulowane, const QString& blad) {
+        if (!blad.isEmpty()) {
+            QMessageBox::warning(this, tytul, "Nie anulowano: " + blad);
+        } else if (anulowane.size() < ile) {
+            QMessageBox::warning(this, tytul, QString("Anulowano %1 z %2. Pozostałe już nie czekają na odbiór.").arg(anulowane.size()).arg(ile));
         } else {
-            QMessageBox::warning(this, "Rezerwacja " + id, "Nie anulowano: " + blad);
+            emit komunikat("Anulowano: " + anulowane.join(", "), false);
         }
         pobierz();
     });

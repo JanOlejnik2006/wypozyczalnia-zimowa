@@ -1,0 +1,53 @@
+# Strona WWW jako usługa: wstaje z serwerem i po błędzie. Ma własne konto bez uprawnień i nie widzi reszty systemu.
+[Unit]
+Description=Strona WWW wypożyczalni
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=strona
+Group=strona
+WorkingDirectory=/var/lib/strona-wypozyczalni
+ExecStart=/usr/local/bin/strona_www --port 8080
+Restart=always
+RestartSec=5
+UMask=0077
+
+# Zapisywać może tylko swoje dane i pamięć podręczną mapy
+StateDirectory=strona-wypozyczalni
+StateDirectoryMode=0750
+CacheDirectory=strona-wypozyczalni
+Environment=XDG_CACHE_HOME=/var/cache/strona-wypozyczalni
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ReadOnlyPaths=-/var/lib/strona-wypozyczalni/config.txt -/var/lib/strona-wypozyczalni/secrets.txt
+
+# Zero uprawnień administratora i dostępu do ustawień systemu
+NoNewPrivileges=yes
+CapabilityBoundingSet=
+AmbientCapabilities=
+RestrictSUIDSGID=yes
+RestrictNamespaces=yes
+RestrictRealtime=yes
+LockPersonality=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+ProtectProc=invisible
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+SystemCallFilter=~@privileged
+
+# Nie zabierze całej pamięci serwera
+MemoryMax=512M
+TasksMax=64
+LimitNOFILE=4096
+
+[Install]
+WantedBy=multi-user.target

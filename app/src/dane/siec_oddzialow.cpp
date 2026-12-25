@@ -5,6 +5,7 @@
 #include <QNetworkReply>
 #include <QNetworkRequest>
 #include <QSet>
+#include <QRegularExpression>
 #include <QUrl>
 
 #include "dane/kolejka_sync.h"
@@ -20,6 +21,12 @@ constexpr int WIERSZY_NARAZ = 1000;
 QString zakodowany(const QString& tekst)
 {
     return QString::fromLatin1(QUrl::toPercentEncoding(tekst));
+}
+
+// Wartość wewnątrz or=(…): w cudzysłowie, żeby przecinek ani nawias w niej nie dopisał własnego warunku
+QString zacytowany(QString tekst)
+{
+    return zakodowany('"' + tekst.replace('\\', "\\\\").replace('"', "\\\"") + '"');
 }
 
 }  // namespace
@@ -128,7 +135,8 @@ void SiecOddzialow::pobierzZmiany()
                                    "wypozyczenia!inner(oddzial,status)&data_zwrotu=not.is.null&oddzial_zwrotu=neq.%1"
                                    "&wypozyczenia.oddzial=eq.%1&wypozyczenie_id=gte.%2&order=wypozyczenie_id,uid")
                                .arg(oddzial, zakodowany(najstarsze));
-    const QString sprzet = QString("sprzet?or=(lokalizacja.eq.%1,oddzial_macierzysty.eq.%1)&order=uid").arg(oddzial);
+    const QString sprzet = QString("sprzet?or=(lokalizacja.eq.%1,oddzial_macierzysty.eq.%1)&order=uid")
+                               .arg(zacytowany(m_wypozyczalnia.oddzial()));
     const QString numer = QString("wypozyczenia?select=id&oddzial=eq.%1&order=id.desc&limit=1").arg(oddzial);
 
     const WynikPobrania poZwrotach = [this, wersja, sprzet, numer](bool okZwroty, const QJsonArray& listaZwrotow, const QString&) {
@@ -220,7 +228,7 @@ void SiecOddzialow::pobierzDostepne(QObject* kontekst, const WynikDostepnych& wy
 void SiecOddzialow::pobierzZamowienia(QObject* kontekst, const WynikZamowien& wynik)
 {
     const QString sciezka = QString("zamowienia?select=*,sprzet(*)&or=(z_oddzialu.eq.%1,do_oddzialu.eq.%1)"
-                                    "&order=utworzono.desc&limit=50").arg(zakodowany(m_wypozyczalnia.oddzial()));
+                                    "&order=utworzono.desc&limit=50").arg(zacytowany(m_wypozyczalnia.oddzial()));
     pobierz(sciezka, kontekst, [wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
         std::vector<Zamowienie> zamowienia;
         for (const QJsonValue& wiersz : wiersze) {
@@ -249,12 +257,16 @@ void SiecOddzialow::pobierzRezerwacje(QObject* kontekst, const WynikRezerwacji& 
     });
 }
 
-void SiecOddzialow::anulujRezerwacje(const QString& id, QObject* kontekst, const WynikAnulowania& wynik)
+void SiecOddzialow::anulujRezerwacje(const QStringList& id, QObject* kontekst, const WynikAnulowania& wynik)
 {
     // Warunek na status: klient mógł ją przed chwilą sam anulować
-    zmien("rezerwacje?select=id&status=eq.nowa&id=eq." + zakodowany(id), {{"status", "anulowana"}}, kontekst,
+    QStringList numery;
+    for (const QString& numer : id) numery << zacytowany(numer);
+    zmien("rezerwacje?select=id&status=eq.nowa&id=in.(" + numery.join(',') + ")", {{"status", "anulowana"}}, kontekst,
           [wynik](bool ok, const QJsonArray& zmienione, const QString& blad) {
-        wynik(!ok ? blad : zmienione.isEmpty() ? "ta rezerwacja już nie czeka na odbiór" : QString());
+        QStringList anulowane;
+        for (const QJsonValue& r : zmienione) anulowane << r["id"].toString();
+        wynik(anulowane, ok ? QString() : blad);
     });
 }
 
@@ -295,8 +307,15 @@ void SiecOddzialow::zmienRezerwacje(const Rezerwacja& stara, const Rezerwacja::D
 
 void SiecOddzialow::szukajKont(const QString& nazwisko, QObject* kontekst, const WynikKont& wynik)
 {
+    // Gwiazdka i procent znaczą w bazie „cokolwiek” – bez nich nie da się przejrzeć wszystkich kont naraz
+    static const QRegularExpression znakiWzorca("[*%_\\\\]");
+    const QString poczatek = QString(nazwisko).remove(znakiWzorca).trimmed();
+    if (poczatek.isEmpty()) {
+        wynik({}, QString());
+        return;
+    }
     const QString sciezka = QString("konta?select=id,imie,nazwisko,telefon&potwierdzone=is.true&nazwisko=ilike.%1*"
-                                    "&order=nazwisko,imie&limit=20").arg(zakodowany(nazwisko.trimmed()));
+                                    "&order=nazwisko,imie&limit=20").arg(zakodowany(poczatek));
     pobierz(sciezka, kontekst, [wynik](bool ok, const QJsonArray& wiersze, const QString& blad) {
         std::vector<Klient> konta;
         for (const QJsonValue& w : wiersze) {

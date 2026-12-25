@@ -16,11 +16,63 @@
 #include "dane/repozytorium_plikowe.h"
 #include "konta.h"
 #include "mapa.h"
+#include "passkey.h"
 #include "poczta.h"
 #include "rezerwacje.h"
 #include "serwer_www.h"
 #include "stany.h"
 #include "strony.h"
+
+#ifdef Z_OPENSSL
+#include <openssl/evp.h>
+#include <openssl/x509.h>
+
+// Udawany telefon: ma klucz prywatny i podpisuje tak jak prawdziwy
+struct Telefon {
+    EVP_PKEY* klucz = EVP_PKEY_Q_keygen(nullptr, nullptr, "EC", "P-256");
+    QByteArray id = QByteArray(20, 'k');
+    quint32 licznik = 0;
+    QByteArray strona = "http://localhost", domena = "localhost";
+    char znaczniki = 0x05;
+
+    Telefon() = default;
+    Telefon(const Telefon&) = delete;
+    Telefon& operator=(const Telefon&) = delete;
+    ~Telefon() { EVP_PKEY_free(klucz); }
+
+    static QString tekst(const QByteArray& b) { return QString::fromLatin1(b.toBase64(QByteArray::Base64UrlEncoding | QByteArray::OmitTrailingEquals)); }
+    QByteArray klient(const QByteArray& rodzaj, const QString& wyzwanie) const
+    {
+        return "{\"type\":\"webauthn." + rodzaj + "\",\"challenge\":\"" + wyzwanie.toLatin1() + "\",\"origin\":\"" + strona + "\"}";
+    }
+    QByteArray urzadzenie(char dodatkowe = 0) const
+    {
+        QByteArray licz(4, 0);
+        qToBigEndian(licznik, licz.data());
+        return QCryptographicHash::hash(domena, QCryptographicHash::Sha256) + char(znaczniki | dodatkowe) + licz;
+    }
+    QJsonObject nowy(const QString& wyzwanie) const
+    {
+        unsigned char* der = nullptr;
+        const int ile = i2d_PUBKEY(klucz, &der);
+        const QByteArray publiczny(reinterpret_cast<char*>(der), ile);
+        OPENSSL_free(der);
+        return {{"klient", tekst(klient("create", wyzwanie))}, {"nazwa", "telefon"}, {"klucz", tekst(publiczny)},
+                {"urzadzenie", tekst(urzadzenie(0x40) + QByteArray(16, 0) + QByteArray(1, 0) + char(id.size()) + id + "reszta")}};
+    }
+    QJsonObject logowanie(const QString& wyzwanie) const
+    {
+        const QByteArray k = klient("get", wyzwanie), u = urzadzenie(), dane = u + QCryptographicHash::hash(k, QCryptographicHash::Sha256);
+        EVP_MD_CTX* c = EVP_MD_CTX_new();
+        size_t ile = 200;
+        QByteArray podpis(200, 0);
+        EVP_DigestSignInit(c, nullptr, EVP_sha256(), nullptr, klucz);
+        EVP_DigestSign(c, reinterpret_cast<unsigned char*>(podpis.data()), &ile, reinterpret_cast<const unsigned char*>(dane.constData()), size_t(dane.size()));
+        EVP_MD_CTX_free(c);
+        return {{"id", tekst(id)}, {"klient", tekst(k)}, {"urzadzenie", tekst(u)}, {"podpis", tekst(podpis.left(qsizetype(ile)))}};
+    }
+};
+#endif
 
 class TestWww : public QObject {
     Q_OBJECT
@@ -110,6 +162,10 @@ private:
                         return {};
                     }
                 }
+                if (tabela == "klucze_dostepu") {   // numer nadaje urządzenie
+                    tabele[tabela].append(zmiany);
+                    return {zmiany};
+                }
                 zmiany["id"] = tabela == "konta" ? QUuid::createUuid().toString(QUuid::WithoutBraces)
                                                  : QString("R-%1").arg(100001 + tabele[tabela].size());
                 if (tabela == "rezerwacje") zmiany["status"] = "nowa";
@@ -121,6 +177,11 @@ private:
                 if (pasuje(wiersz)) {
                     if (pierwsza[0] == "PATCH") {
                         for (auto i = zmiany.begin(); i != zmiany.end(); ++i) wiersz[i.key()] = i.value();
+                    }
+                    if (tabela == "klucze_dostepu" && parametry.queryItemValue("select").contains("konta(")) {
+                        for (const QJsonValue& konto : std::as_const(tabele["konta"])) {
+                            if (konto["id"] == wiersz["konto"]) wiersz["konta"] = konto;
+                        }
                     }
                     wynik.append(wiersz);
                     if (pierwsza[0] == "DELETE") continue;
@@ -171,6 +232,7 @@ private:
     std::unique_ptr<Baza> m_baza;
     std::unique_ptr<Stany> m_stany;
     std::unique_ptr<Konta> m_konta;
+    std::unique_ptr<Passkey> m_passkey;
     std::unique_ptr<Rezerwacje> m_rezerwacje;
     std::unique_ptr<Mapa> m_mapa;
     std::unique_ptr<Strony> m_strony;
@@ -251,11 +313,12 @@ private slots:
         m_stany = std::make_unique<Stany>(*m_baza, *m_pliki);
         m_stany->ustawWaznosc(0);
         m_konta = std::make_unique<Konta>(*m_baza, *m_poczta, "http://localhost", "2026-12-01");
+        m_passkey = std::make_unique<Passkey>(*m_baza, *m_konta, *m_poczta, "http://localhost");
         m_rezerwacje = std::make_unique<Rezerwacje>(*m_baza, *m_stany, *m_konta, *m_poczta);
         m_mapa = std::make_unique<Mapa>("", m_folder->filePath("mapa"));
         m_strony = std::make_unique<Strony>(":/strona", m_folder->filePath("firma.txt"));
         m_serwer = std::make_unique<SerwerWww>();
-        for (Obsluga* czesc : std::initializer_list<Obsluga*>{m_stany.get(), m_konta.get(), m_rezerwacje.get(), m_mapa.get(),
+        for (Obsluga* czesc : std::initializer_list<Obsluga*>{m_stany.get(), m_konta.get(), m_passkey.get(), m_rezerwacje.get(), m_mapa.get(),
                                                               m_strony.get()}) {
             m_serwer->dodaj(*czesc);
         }
@@ -529,8 +592,14 @@ private slots:
         QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).kod, 200);
         QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).kod, 409);
 
-        // Zgadywanie hasła kończy się po kilku próbach, nawet gdy następne jest dobre
-        for (int i = 0; i < 8; ++i) QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "zle"}}).kod, 403);
+        // Łatwe do zgadnięcia
+        for (const char* haslo : {"1234567890", "0987654321", "aaaaaaaaaaaa", "haslo12345", "Qwertyuiop1!", "anna1234567", "anna@example.com"}) {
+            QVERIFY2(!Konta::bladHasla(haslo, "anna@example.com").isEmpty(), haslo);
+        }
+        for (const char* haslo : {"dobre haslo", "kot lubi deszcz", "Xk29!pqLm3"}) QCOMPARE(Konta::bladHasla(haslo, "anna@example.com"), QString());
+
+        // Zgadywanie hasła kończy się po pięciu próbach, nawet gdy następne jest dobre
+        for (int i = 0; i < 5; ++i) QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "zle"}}).kod, 403);
         QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "dobre haslo"}}).kod, 429);
     }
 
@@ -745,6 +814,310 @@ private slots:
         const Wynik szyfrowane = zapytaj(QByteArray(zSieci).replace("Origin: http:", "X-Forwarded-Proto: https\r\nOrigin: https:"));
         QCOMPARE(szyfrowane.kod, 200);
         QVERIFY(szyfrowane.naglowki.contains("Strict-Transport-Security"));
+
+        // Inna nazwa w zapytaniu albo brak skrzynki pocztowej: kont nie ma
+        const QByteArray zeStrony = QByteArray(zSieci).replace("Origin: http:", "X-Forwarded-Proto: https\r\nOrigin: https:")
+                                        .replace("anna@", "ewka@");
+        QCOMPARE(zapytaj(QByteArray(zeStrony).replace("192.168.1.5", "zla.example")).kod, 403);
+        m_serwer->wylaczKonta();
+        QCOMPARE(zapytaj(zeStrony).kod, 403);
+    }
+
+    // Bez zaufanego programu od https dopisane nagłówki nic nie dają
+    void podrobioneNaglowki()
+    {
+        QCOMPARE(zapytaj(zapytaniePost("/api/konto/zaloz", noweKonto("anna@example.com"), "")
+                             .replace("Host: localhost", "Host: strona.example\r\nX-Forwarded-Proto: https")
+                             .replace("Origin: http://localhost", "Origin: https://strona.example")).kod, 403);
+        QVERIFY(m_udawana->zapytania.isEmpty());
+    }
+
+    void limitZapytan()
+    {
+        m_serwer = std::make_unique<SerwerWww>("https://strona.example");
+        m_serwer->dodaj(*m_strony);
+        QVERIFY(m_serwer->uruchom(QHostAddress(QHostAddress::LocalHost), 0));
+        const auto od = [&](const QByteArray& adres) {
+            return zapytaj("HEAD /styl.css HTTP/1.1\r\nHost: strona.example\r\nX-Forwarded-Proto: https\r\nX-Forwarded-For: " + adres + "\r\n\r\n").kod;
+        };
+        // Klient może dopisać sobie początek nagłówka; liczy się koniec, który dodaje program od https
+        for (int i = 0; i < SerwerWww::ZAPYTAN_NA_MINUTE; ++i) QCOMPARE(od("10.0.0." + QByteArray::number(i % 200) + ", 203.0.113.7"), 200);
+        QCOMPARE(od("203.0.113.7"), 429);
+        QCOMPARE(od("::ffff:203.0.113.7"), 429);
+        QCOMPARE(od("203.0.113.8"), 200);
+        for (int i = 0; i < SerwerWww::ZAPYTAN_NA_MINUTE; ++i) QCOMPARE(od("2001:db8:1:2::" + QByteArray::number(i)), 200);
+        QCOMPARE(od("2001:db8:1:2:ffff::1"), 429);   // ta sama sieć domowa
+        QCOMPARE(od("2001:db8:1:3::1"), 200);
+        QCOMPARE(get("/").kod, 200);   // ten komputer
+    }
+
+    void limitPolaczen()
+    {
+        std::vector<std::unique_ptr<QTcpSocket>> trzymane;
+        m_serwer->ustawLimitPolaczen(20);
+        for (int i = 0; i < 20; ++i) {
+            trzymane.push_back(std::make_unique<QTcpSocket>());
+            trzymane.back()->connectToHost(QHostAddress::LocalHost, m_serwer->port());
+            QVERIFY(trzymane.back()->waitForConnected(2000));
+            QCoreApplication::processEvents();
+        }
+        QCOMPARE(get("/").kod, 0);
+        trzymane.clear();
+        QTRY_COMPARE(get("/").kod, 200);
+    }
+
+    // Próby wyciągnięcia cudzych danych: przez cudzą rezerwację, dopisane pola, podrobione filtry i sesje
+    void cudzeDane()
+    {
+        const QByteArray anna = post("/api/konto/zaloz", noweKonto("anna@example.com")).sesja();
+        QJsonObject zly = noweKonto("zly@example.com");
+        zly["imie"] = "Zenon";
+        zly["nazwisko"] = "Podgladacz";
+        zly["telefon"] = "700 100 200";
+        zly["id"] = "wybrany-numer";          // pola, których formularz nie ma
+        zly["regulamin"] = "podmieniony";
+        const QByteArray obcy = post("/api/konto/zaloz", zly).sesja();
+        QVERIFY(!anna.isEmpty() && !obcy.isEmpty());
+        const QString idAnny = wiersz("konta")["id"].toString();
+        QVERIFY(m_udawana->tabele["konta"].last()["id"].toString() != "wybrany-numer");
+        QCOMPARE(m_udawana->tabele["konta"].last()["regulamin"].toString(), QString("2026-12-01"));
+
+        QCOMPARE(post("/api/rezerwacje", koszyk({rzecz("narty", "170")}), anna).kod, 200);
+        const QString rezerwacja = wiersz("rezerwacje")["id"].toString();
+
+        // Cudzej rezerwacji nie da się anulować ani obejść filtra dopisanym warunkiem
+        for (const QString& id : {rezerwacja, rezerwacja + "&konto=eq." + idAnny, rezerwacja + "%26konto=eq." + idAnny,
+                                  QString("*"), QString(), QString("x&or=(status.eq.nowa)"), rezerwacja + "#", "../konta?id=eq." + idAnny}) {
+            QVERIFY2(post("/api/rezerwacje/anuluj", {{"id", id}}, obcy).kod != 200, qPrintable(id));
+        }
+        QCOMPARE(wiersz("rezerwacje")["status"].toString(), QString("nowa"));
+        QCOMPARE(wiersz("konta")["imie"].toString(), QString("Anna"));
+
+        // Rezerwacja i zmiana danych „w imieniu” Anny: liczy się sesja, nie to, co przyszło w treści
+        QJsonObject podrobiona = koszyk({rzecz("kask", "M")});
+        podrobiona["konto"] = idAnny;
+        podrobiona["cena"] = 0;
+        QCOMPARE(post("/api/rezerwacje", podrobiona, obcy).kod, 200);
+        QVERIFY(m_udawana->tabele["rezerwacje"].last()["konto"].toString() != idAnny);
+        QVERIFY(m_udawana->tabele["rezerwacje"].last()["cena"].toDouble() > 0);
+        QCOMPARE(post("/api/konto/zmien", {{"imie", "Zenon"}, {"nazwisko", "Podgladacz"}, {"telefon", "700100200"}, {"id", idAnny},
+                                           {"email", "anna@example.com"}, {"haslo", "x"}, {"potwierdzone", true}}, obcy).kod, 200);
+        QCOMPARE(wiersz("konta")["nazwisko"].toString(), QString("Kowalska"));
+        QCOMPARE(m_udawana->tabele["konta"].last()["email"].toString(), QString("zly@example.com"));
+
+        // Każdy widzi tylko swoje konto
+        const QByteArray widziObcy = get("/api/konto?id=eq." + idAnny.toLatin1(), "Cookie: " + obcy + "\r\n").tresc
+                                     + get("/api/konto/moje-dane", "Cookie: " + obcy + "\r\n").tresc;
+        QVERIFY(widziObcy.contains("Podgladacz") && !widziObcy.contains("Kowalska") && !widziObcy.contains("anna@"));
+
+        // Bez logowania i z wymyśloną sesją nie widać nikogo
+        const QList<QByteArray> sesje{"", "Cookie: sesja=\r\n", "Cookie: sesja=" + idAnny.toLatin1() + "\r\n", "Cookie: sesja=*\r\n",
+                                      "Cookie: " + anna.chopped(1) + "\r\n", "Cookie: " + anna.toLower() + "\r\n"};
+        for (const QByteArray& sesja : sesje) {
+            for (const char* adres : {"/api/konto", "/api/konto/moje-dane", "/api/stany", "/api/rezerwacje", "/konto", "/rezerwacja"}) {
+                const QByteArray tresc = get(adres, sesja).tresc;
+                for (const char* dana : {"Kowalska", "anna@example.com", "600 100 200", "Podgladacz", "220000$"}) QVERIFY2(!tresc.contains(dana), adres);
+                QVERIFY2(!tresc.contains(idAnny.toLatin1()), adres);
+            }
+        }
+        QCOMPARE(m_konta->zalogowany({}).idKonta, QString());
+
+        // Błąd bazy nie pokazuje klientowi żadnych szczegółów, a danych nikt nie zapamiętuje po drodze
+        QVERIFY(get("/api/konto", "Cookie: " + anna + "\r\n").naglowki.contains("Cache-Control: no-store"));
+        m_udawana->blad = true;
+        const QByteArray awaria = get("/api/konto", "Cookie: " + anna + "\r\n").tresc;
+        QVERIFY(!awaria.contains("sb_secret") && !awaria.contains("127.0.0.1") && !awaria.contains("select"));
+    }
+
+    // Nikt nie zasypie kogoś wiadomościami, a zablokowany właściciel wraca przez link
+    void limityWiadomosci()
+    {
+        m_poczta->dziala = true;
+        const QJsonObject adres{{"email", "anna@example.com"}};
+        for (int i = 0; i < 3; ++i) QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).kod, 200);
+        QCOMPARE(post("/api/konto/zaloz", noweKonto("anna@example.com")).kod, 429);
+        QCOMPARE(m_poczta->tresci.size(), 3);
+        // Dobre hasło do niepotwierdzonego konta też nie wyśle czwartej
+        QVERIFY(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "dobre haslo"}}).blad().contains("kilka wiadomości"));
+        QCOMPARE(m_poczta->tresci.size(), 3);
+
+        for (int i = 0; i < 3; ++i) QCOMPARE(post("/api/konto/przypomnij", adres).kod, 200);
+        QTRY_COMPARE(m_poczta->tresci.size(), 6);
+        // Odmowa jest taka sama dla adresu bez konta
+        const Wynik zaDuzo = post("/api/konto/przypomnij", adres);
+        QCOMPARE(zaDuzo.kod, 429);
+        for (int i = 0; i < 3; ++i) QCOMPARE(post("/api/konto/przypomnij", {{"email", "nikt@example.com"}}).kod, 200);
+        QCOMPARE(post("/api/konto/przypomnij", {{"email", "nikt@example.com"}}).tresc, zaDuzo.tresc);
+        QCOMPARE(m_poczta->tresci.size(), 6);
+
+        // Obcy zablokował konto złymi hasłami; nowe hasło z linku zdejmuje blokadę od razu
+        while (m_konta->blokada().proba("anna@example.com") == 0) {}
+        const QJsonObject nowe{{"email", "anna@example.com"}, {"haslo", "kot lubi deszcz"}};
+        QCOMPARE(post("/api/konto/zaloguj", nowe).kod, 429);
+        QCOMPARE(post("/api/konto/ustaw-haslo", {{"kod", m_poczta->kod()}, {"nowe", "kot lubi deszcz"}}).kod, 200);
+        QCOMPARE(post("/api/konto/zaloguj", nowe).kod, 200);
+        QCOMPARE(post("/api/konto/przypomnij", adres).kod, 200);   // limit też od nowa
+
+        // Jeden komputer nie obdzieli wiadomościami wielu osób
+        int wyslane = 0;
+        for (int i = 0; i < 20; ++i) wyslane += post("/api/konto/przypomnij", {{"email", QString("ktos%1@example.com").arg(i)}}).kod == 200 ? 1 : 0;
+        QVERIFY2(wyslane < 15, qPrintable(QString::number(wyslane)));
+    }
+
+    void kluczDostepu()
+    {
+#ifndef Z_OPENSSL
+        QCOMPARE(post("/api/passkey/wyzwanie", {}).kod, 403);
+        QSKIP("Bez OpenSSL nie ma logowania kluczem dostępu");
+#else
+        const auto wyzwanie = [this] { return post("/api/passkey/wyzwanie", {}).json()["wyzwanie"].toString(); };
+        const QByteArray sesja = post("/api/konto/zaloz", noweKonto("anna@example.com")).sesja();
+        const QByteArray obcy = post("/api/konto/zaloz", noweKonto("zly@example.com")).sesja();
+        QCOMPARE(get("/api/passkey").json()["dostepne"].toBool(), false);   // jeszcze nie wiadomo, czy baza ma tabelę
+        QCOMPARE(post("/api/passkey/wyzwanie", {}).kod, 403);
+        m_passkey->sprawdzBaze();
+        QTRY_VERIFY(get("/api/passkey").json()["dostepne"].toBool());
+
+        // Dodawanie: zalogowany i z hasłem
+        Telefon telefon;
+        QCOMPARE(post("/api/passkey/dodaj", {{"haslo", "dobre haslo"}}).kod, 401);
+        QCOMPARE(post("/api/passkey/dodaj", {{"haslo", "zle haslo"}}, sesja).kod, 403);
+        const auto dodaj = [&](const QByteArray& kto) { return post("/api/passkey/dodaj", {{"haslo", "dobre haslo"}}, kto).json()["wyzwanie"].toString(); };
+        QCOMPARE(post("/api/passkey/zapisz", telefon.nowy(dodaj(sesja)), obcy).kod, 400);    // cudze wyzwanie
+        QCOMPARE(post("/api/passkey/zapisz", telefon.nowy(wyzwanie()), sesja).kod, 400);     // wyzwanie do logowania
+        QCOMPARE(post("/api/passkey/zapisz", telefon.nowy("wymyslone"), sesja).kod, 400);
+        QJsonObject slaby = telefon.nowy(dodaj(sesja));
+        slaby["klucz"] = "AAAA";
+        QCOMPARE(post("/api/passkey/zapisz", slaby, sesja).kod, 400);
+        QCOMPARE(post("/api/passkey/zapisz", telefon.nowy(dodaj(sesja)), sesja).kod, 200);
+        QVERIFY(m_poczta->tresci.last().contains("Nowy klucz dostępu"));
+        QCOMPARE(get("/api/passkey", "Cookie: " + sesja + "\r\n").json()["klucze"].toArray().size(), 1);
+        QCOMPARE(get("/api/passkey", "Cookie: " + obcy + "\r\n").json()["klucze"].toArray().size(), 0);
+
+        // Logowanie; ten sam podpis drugi raz już nie działa
+        const auto czyje = [this](const Wynik& w) {
+            return QJsonValue(get("/api/konto", "Cookie: " + w.sesja() + "\r\n").json())["konto"]["email"].toString();
+        };
+        const QJsonObject dobre = telefon.logowanie(wyzwanie());
+        const Wynik zalogowany = post("/api/passkey/zaloguj", dobre);
+        QCOMPARE(zalogowany.kod, 200);
+        QCOMPARE(czyje(zalogowany), QString("anna@example.com"));
+        QCOMPARE(post("/api/passkey/zaloguj", dobre).kod, 403);
+
+        // Działa także podczas blokady po złych hasłach
+        while (m_konta->blokada().proba("anna@example.com") == 0) {}
+        QCOMPARE(post("/api/konto/zaloguj", {{"email", "anna@example.com"}, {"haslo", "dobre haslo"}}).kod, 429);
+        QCOMPARE(post("/api/passkey/zaloguj", telefon.logowanie(wyzwanie())).kod, 200);
+
+        // Podrobiona strona, inna domena, bez odcisku palca, cudzy klucz, zmieniony podpis
+        const auto odrzucone = [&](const char* opis, const QJsonObject& dane) { QVERIFY2(post("/api/passkey/zaloguj", dane).kod == 403, opis); };
+        telefon.strona = "https://localhost.zly.pl";
+        odrzucone("podrobiona strona", telefon.logowanie(wyzwanie()));
+        telefon.strona = "http://localhost";
+        telefon.domena = "zly.pl";
+        odrzucone("inna domena", telefon.logowanie(wyzwanie()));
+        telefon.domena = "localhost";
+        telefon.znaczniki = 0x01;
+        odrzucone("bez odcisku palca", telefon.logowanie(wyzwanie()));
+        telefon.znaczniki = 0x05;
+        Telefon zlodzieja;   // zna numer klucza, ale nie ma klucza prywatnego
+        odrzucone("cudzy klucz", zlodzieja.logowanie(wyzwanie()));
+        QJsonObject zmieniony = telefon.logowanie(wyzwanie());
+        zmieniony["urzadzenie"] = Telefon::tekst(telefon.urzadzenie(0x08));
+        odrzucone("zmieniona treść", zmieniony);
+        zmieniony = telefon.logowanie(wyzwanie());
+        zmieniony["podpis"] = "";
+        odrzucone("bez podpisu", zmieniony);
+        odrzucone("wyzwanie do dodawania", telefon.logowanie(dodaj(sesja)));
+        odrzucone("puste", {});
+
+        // Kopia klucza: licznik się cofa
+        telefon.licznik = 7;
+        QCOMPARE(post("/api/passkey/zaloguj", telefon.logowanie(wyzwanie())).kod, 200);
+        QTRY_COMPARE(wiersz("klucze_dostepu")["licznik"].toInt(), 7);
+        odrzucone("kopia klucza", telefon.logowanie(wyzwanie()));
+
+        // Usuwanie: tylko własnego; nowe hasło z linku usuwa wszystkie
+        const QJsonObject numer{{"id", Telefon::tekst(telefon.id)}};
+        QCOMPARE(post("/api/passkey/usun", numer).kod, 401);
+        QCOMPARE(post("/api/passkey/usun", numer, obcy).kod, 404);
+        QCOMPARE(post("/api/passkey/usun", numer, sesja).kod, 200);
+        QVERIFY(m_udawana->tabele["klucze_dostepu"].isEmpty());
+        m_konta->blokada().zdejmij("anna@example.com");
+        QCOMPARE(post("/api/passkey/zapisz", telefon.nowy(dodaj(sesja)), sesja).kod, 200);
+        const qsizetype ile = m_poczta->tresci.size();
+        QCOMPARE(post("/api/konto/przypomnij", {{"email", "anna@example.com"}}).kod, 200);
+        QTRY_COMPARE(m_poczta->tresci.size(), ile + 1);
+        QCOMPARE(post("/api/konto/ustaw-haslo", {{"kod", m_poczta->kod()}, {"nowe", "kot lubi deszcz"}}).kod, 200);
+        QTRY_VERIFY(m_udawana->tabele["klucze_dostepu"].isEmpty());
+#endif
+    }
+
+    // Zgadywanie jednego hasła z wielu adresów, a przy tym strona odpowiada innym
+    void zgadywanieHasla()
+    {
+        const QString konto = "anna@example.com";
+        QVERIFY(m_konta->wolnoProbowac("próba", 1) && !m_konta->wolnoProbowac("próba", 1));
+
+        // Po piątej złej próbie coraz dłuższe przerwy, a na końcu zawsze tydzień
+        Blokada blokada;
+        for (int i = 0; i < 4; ++i) QCOMPARE(blokada.proba(konto), 0);
+        QCOMPARE(blokada.ileCzekac(konto), 0);
+        for (const auto& [minut, opis] : QList<QPair<int, QString>>{{1, "minutę"}, {5, "5 minut"}, {10, "10 minut"}, {30, "30 minut"},
+                                                                     {60, "godzinę"}, {120, "2 godziny"}, {7 * 24 * 60, "tydzień"}, {7 * 24 * 60, "tydzień"}}) {
+            QCOMPARE(blokada.proba(konto), 0);
+            const qint64 czekac = blokada.proba(konto);   // za wcześnie – ta próba się nie liczy
+            QVERIFY2(czekac > minut * 60 - 5 && czekac <= minut * 60, qPrintable(opis));
+            QCOMPARE(Blokada::opisCzasu(czekac), opis);
+            QCOMPARE(blokada.proba("ktos@example.com"), 0);
+            blokada.zdejmij("ktos@example.com");
+            blokada.zapomnijStare();
+            blokada.przesunCzas(minut * 60);
+        }
+        QCOMPARE(blokada.ileCzekac(konto), 0);
+        blokada.zapomnijStare();   // po tygodniu spokoju znowu pięć prób
+        for (int i = 0; i < 4; ++i) QCOMPARE(blokada.proba(konto), 0);
+        QCOMPARE(blokada.ileCzekac(konto), 0);
+        blokada.zdejmij(konto);
+
+        // Awaria bazy nie liczy się jako złe hasło, a dwadzieścia prób naraz to dalej tylko pięć
+        m_udawana->blad = true;
+        for (int i = 0; i < 7; ++i) QCOMPARE(post("/api/konto/zaloguj", {{"email", konto}, {"haslo", "zle"}}).kod, 503);
+        m_udawana->blad = false;
+        QCOMPARE(m_konta->blokada().ileCzekac(konto), 0);
+        QStringList kody;
+        std::vector<std::unique_ptr<QTcpSocket>> naraz;
+        for (int i = 0; i < 20; ++i) {
+            naraz.push_back(std::make_unique<QTcpSocket>());
+            QTcpSocket* s = naraz.back().get();
+            connect(s, &QTcpSocket::disconnected, this, [s, &kody] { kody << s->readAll().mid(9, 3); });
+            s->connectToHost(QHostAddress::LocalHost, m_serwer->port());
+            s->write(zapytaniePost("/api/konto/zaloguj", {{"email", konto}, {"haslo", "zle"}}, ""));
+        }
+        QTRY_COMPARE_WITH_TIMEOUT(kody.size(), 20, 15000);
+        QCOMPARE(kody.count("403"), 5);
+        QCOMPARE(kody.count("429"), 15);
+        const Wynik odmowa = post("/api/konto/zaloguj", {{"email", konto}, {"haslo", "dobre haslo"}});
+        QVERIFY(odmowa.json()["czekaj"].toInt() > 50 && odmowa.blad().contains("Następna próba za minutę") && odmowa.blad().contains("nowe hasło"));
+        m_udawana->zapytania.clear();
+
+        // Kilka logowań naraz: w trakcie liczenia zwykła strona przychodzi pierwsza
+        QStringList kolejnosc;
+        std::vector<std::unique_ptr<QTcpSocket>> gniazda;
+        const auto wyslij = [&](const QByteArray& zapytanie, const QString& nazwa) {
+            gniazda.push_back(std::make_unique<QTcpSocket>());
+            QTcpSocket* s = gniazda.back().get();
+            connect(s, &QTcpSocket::disconnected, this, [&kolejnosc, nazwa] { kolejnosc << nazwa; });
+            s->connectToHost(QHostAddress::LocalHost, m_serwer->port());
+            s->write(zapytanie);
+        };
+        for (int i = 0; i < 12; ++i) {
+            wyslij(zapytaniePost("/api/konto/zaloguj", {{"email", QString("nikt%1@example.com").arg(i)}, {"haslo", "zle haslo"}}, ""), "logowanie");
+        }
+        QTRY_COMPARE(m_udawana->bylo("GET konta").size(), 12);
+        wyslij("GET /regulamin HTTP/1.1\r\nHost: localhost\r\n\r\n", "strona");
+        QTRY_COMPARE_WITH_TIMEOUT(kolejnosc.size(), 13, 15000);
+        QVERIFY2(kolejnosc.indexOf("strona") < 10, qPrintable(kolejnosc.join(' ')));
     }
 };
 
