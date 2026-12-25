@@ -3,6 +3,7 @@
 
 #include <QtTest>
 
+#include <QCheckBox>
 #include <QComboBox>
 #include <QDir>
 #include <QDoubleSpinBox>
@@ -28,6 +29,8 @@
 #include "gui/okno_kalendarza.h"
 #include "gui/okno_kierownika.h"
 #include "gui/okno_logowania.h"
+#include "gui/okno_pinu.h"
+#include "gui/okno_pracownikow.h"
 #include "gui/okno_odkladania.h"
 #include "gui/okno_rezerwacji.h"
 #include "gui/okno_serwisu.h"
@@ -324,9 +327,25 @@ private slots:
         QVERIFY(!zaplecze().kierownik());
         std::vector<Pracownik> lista = zaplecze().pracownicy();
         lista.emplace_back("ola", "Ola", "Śnieżna", Pracownik::skrot("ola", "4321"));
-        QVERIFY(zaplecze().zmienPracownikow(lista));
+        // Zwykły pracownik nie doda, nie zmieni i nie usunie nikogo ani nie zrobi z siebie kierownika
+        const std::vector<Pracownik> dotad = zaplecze().pracownicy();
+        const Pracownik awans("marek", "Marek", "Halny", dotad[1].skrotPin(), true);
+        QString blad;
+        QVERIFY(!zaplecze().zmienPracownikow(lista, &blad));
+        QVERIFY(blad.contains("tylko kierownik"));
+        QVERIFY(!zaplecze().zmienPracownikow({dotad[0], awans}));
+        QVERIFY(!zaplecze().zmienPracownikow({awans}));
+        QVERIFY(!zaplecze().ustawKierownika(awans));
+        QVERIFY(!zaplecze().ustawPin("anna", "", "5802"));   // cudzy PIN
+        QVERIFY(!zaplecze().ustawPin("anna", "2222", "5802"));
+        wczytajOdNowa();
+        QCOMPARE(zaplecze().pracownicy().size(), std::size_t(2));
+        QVERIFY(!zaplecze().pracownicy()[1].kierownik());
+        QVERIFY(zaplecze().pracownicy()[0].pinPoprawny("1111"));
+
+        QVERIFY(zaplecze().zmienPracownikow(lista));   // anna jest kierownikiem
         QVERIFY(!zaplecze().zmienPracownikow({lista[1]}));   // bez kierownika
-        QVERIFY(!zaplecze().zmienPracownikow({lista[0]}));   // bez zalogowanego
+        QVERIFY(!zaplecze().zmienPracownikow({awans, lista[2]}));   // bez zalogowanego
         QVERIFY(!zaplecze().zmienPracownikow({}));
         wczytajOdNowa();
         QCOMPARE(zaplecze().pracownicy().size(), std::size_t(3));
@@ -379,6 +398,90 @@ private slots:
         m_w->ustawPracownika("marek");
         QVERIFY(zaplecze().kierownik());
         QVERIFY(zaplecze().pracownicy()[0].pinPoprawny("5802"));
+    }
+
+    // Kierownik nie wpisuje PIN-u nowej osobie, a pełnych uprawnień nie da kontu bez PIN-u
+    void dodawaniePracownika()
+    {
+        OknoPracownikow okno(zaplecze());
+        okno.show();
+        bool sprawdzone = false;
+        QTimer::singleShot(0, &okno, [&] {
+            auto* formularz = qobject_cast<QDialog*>(QApplication::activeModalWidget());
+            QVERIFY(formularz);
+            const QList<QLineEdit*> pola = formularz->findChildren<QLineEdit*>();
+            const QList<QCheckBox*> zaznaczenia = formularz->findChildren<QCheckBox*>();
+            sprawdzone = pola.size() == 3 && std::none_of(zaznaczenia.begin(), zaznaczenia.end(), [](QCheckBox* z) { return z->isEnabled(); });
+            for (int i = 0; i < pola.size(); ++i) pola[i]->setText(QStringList{"Ola", "Śnieżna", "ola"}.value(i));
+            przycisk(*formularz, "Zapisz")->click();
+            if (formularz->isVisible()) formularz->reject();
+        });
+        przycisk(okno, "Dodaj")->click();
+        QVERIFY(sprawdzone);
+        wczytajOdNowa();
+        QCOMPARE(zaplecze().pracownicy().size(), std::size_t(3));
+        QVERIFY(!zaplecze().pracownicy()[2].maPin() && !zaplecze().pracownicy()[2].kierownik());
+    }
+
+    void pierwszeLogowanie()
+    {
+        std::vector<Pracownik> lista = zaplecze().pracownicy();
+        lista.emplace_back("ola", "Ola", "Śnieżna", QString(), true);
+        QVERIFY(!zaplecze().zmienPracownikow(lista));   // kierownik bez PIN-u: wszedłby na niego każdy
+        lista.back() = Pracownik("ola", "Ola", "Śnieżna", QString());
+        QVERIFY(zaplecze().zmienPracownikow(lista));
+        wczytajOdNowa();
+        QVERIFY(!zaplecze().pracownicy()[2].maPin());
+
+        // Blokady nie zdejmie się kontem bez PIN-u
+        OknoLogowania zablokowane(zaplecze().pracownicy(), "ola", nullptr, OknoLogowania::Rodzaj::Blokada);
+        zablokowane.open();
+        przycisk(zablokowane, "Zaloguj")->click();
+        QVERIFY(zablokowane.isVisible());
+
+        // Bez PIN-u wchodzi tylko nowa osoba
+        OknoLogowania okno(zaplecze().pracownicy(), "marek");
+        okno.open();
+        przycisk(okno, "Zaloguj")->click();
+        QVERIFY(okno.isVisible());
+        okno.findChild<QComboBox*>()->setCurrentIndex(2);
+        przycisk(okno, "Zaloguj")->click();
+        QCOMPARE(okno.result(), int(QDialog::Accepted));
+        QCOMPARE(okno.pracownik().login(), QString("ola"));
+        QVERIFY(okno.pin().isEmpty());
+
+        const auto wpisz = [](OknoPinu& pin, const QStringList& teksty) {
+            const QList<QLineEdit*> pola = pin.findChildren<QLineEdit*>();
+            for (int i = 0; i < 3; ++i) pola[i]->setText(teksty[i]);
+            przycisk(pin, "Zapisz")->click();
+            return pin.result() == QDialog::Accepted;
+        };
+        OknoPinu pierwszy(zaplecze(), okno.pracownik(), okno.pin());
+        pierwszy.open();
+        QVERIFY(!wpisz(pierwszy, {"", "1111", "1111"}));
+        QVERIFY(!wpisz(pierwszy, {"", "5802", "5803"}));
+        QVERIFY(wpisz(pierwszy, {"", "5802", "5802"}));
+        wczytajOdNowa();
+        QVERIFY(zaplecze().pracownicy()[2].pinPoprawny("5802"));
+
+        // Później zmiana wymaga obecnego PIN-u, a pusty już nie wystarcza
+        QVERIFY(!zaplecze().ustawPin("ola", "", "9071"));
+        OknoPinu zmiana(zaplecze(), zaplecze().pracownicy()[2], {});
+        zmiana.open();
+        QVERIFY(!wpisz(zmiana, {"0001", "9071", "9071"}));
+        QVERIFY(wpisz(zmiana, {"5802", "9071", "9071"}));
+        QVERIFY(zaplecze().pracownicy()[2].pinPoprawny("9071"));
+
+        // Łatwy PIN kierownika: po zalogowaniu samym PIN-em okno zna go i pozwala zmienić
+        OknoLogowania szef(zaplecze().pracownicy(), "marek");
+        szef.open();
+        szef.findChild<QLineEdit*>()->setText("1111");
+        przycisk(szef, "Zaloguj")->click();
+        QCOMPARE(szef.pracownik().login(), QString("anna"));
+        QCOMPARE(szef.pin(), QString("1111"));
+        QVERIFY(szef.pracownik().maLatwyPin());
+        QVERIFY(zaplecze().ustawPin("anna", szef.pin(), "6413"));
+        QVERIFY(zaplecze().kierownik());
     }
 
     void nowyKierownikPrzyStarcie()

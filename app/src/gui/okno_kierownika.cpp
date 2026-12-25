@@ -11,21 +11,20 @@
 
 #include "logika/zaplecze.h"
 
-OknoKierownika::OknoKierownika(Zaplecze& zaplecze, const QString& login, QWidget* rodzic)
+OknoKierownika::OknoKierownika(Zaplecze& zaplecze, QWidget* rodzic)
     : QDialog(rodzic), m_zaplecze(zaplecze)
 {
-    setWindowTitle(login.isEmpty() ? "Ustaw kierownika" : "Zmień PIN kierownika");
+    setWindowTitle("Ustaw kierownika");
     setMinimumWidth(440);
-    auto* opis = new QLabel(login.isEmpty()
-        ? "Na liście pracowników nie ma kierownika. Tylko on zmienia cennik i pracowników, przywraca kopie i widzi kod zapasowy do danych. "
-          "Powinna go ustawić osoba, która odpowiada za wypożyczalnię."
-        : "Ten PIN jest łatwy do odgadnięcia, a kierownik ma dostęp do wszystkiego. Ustaw własny.");
+    auto* opis = new QLabel(
+        "Na liście pracowników nie ma kierownika. Tylko on zmienia cennik i pracowników, przywraca kopie i widzi kod zapasowy do danych. "
+        "Powinna go ustawić osoba, która odpowiada za wypożyczalnię.");
     opis->setWordWrap(true);
     m_kto = new QComboBox;
     for (const Pracownik& p : m_zaplecze.pracownicy()) {
-        if (login.isEmpty() || p.login() == login) m_kto->addItem(p.pelneNazwisko() + " (" + p.login() + ")", p.login());
+        m_kto->addItem(p.pelneNazwisko() + " (" + p.login() + ")", p.login());
     }
-    if (login.isEmpty()) m_kto->addItem("Nowa osoba…", QString());
+    m_kto->addItem("Nowa osoba…", QString());
     m_imie = new QLineEdit;
     m_nazwisko = new QLineEdit;
     m_login = new QLineEdit;
@@ -65,7 +64,7 @@ OknoKierownika::OknoKierownika(Zaplecze& zaplecze, const QString& login, QWidget
 
 void OknoKierownika::zapisz()
 {
-    std::vector<Pracownik> lista = m_zaplecze.pracownicy();
+    const std::vector<Pracownik>& lista = m_zaplecze.pracownicy();
     const bool nowa = m_kto->currentData().toString().isEmpty();
     const QString login = nowa ? m_login->text() : m_kto->currentData().toString();
     const auto znany = std::find_if(lista.begin(), lista.end(), [&](const Pracownik& p) { return p.login() == login; });
@@ -74,14 +73,13 @@ void OknoKierownika::zapisz()
     if (nowa && czyste(m_nazwisko).isEmpty()) problem = "Podaj nazwisko.";
     else if (nowa && !Pracownik::loginPoprawny(login)) problem = "Login: od 2 do 20 małych liter bez polskich znaków albo cyfr.";
     else if (nowa && znany != lista.end()) problem = "Taki login już jest.";
-    else problem = Pracownik::problemPinu(m_pin->text(), true);
+    else problem = Pracownik::problemPinu(m_pin->text());
     if (problem.isEmpty() && m_pin->text() != m_powtorz->text()) problem = "PIN-y się różnią.";
     if (problem.isEmpty()) {
         const QString skrot = Pracownik::skrot(login, m_pin->text());
-        if (nowa) lista.emplace_back(login, czyste(m_imie), czyste(m_nazwisko), skrot, true);
-        else *znany = Pracownik(login, znany->imie(), znany->nazwisko(), skrot, true);
+        const Pracownik osoba(login, nowa ? czyste(m_imie) : znany->imie(), nowa ? czyste(m_nazwisko) : znany->nazwisko(), skrot, true);
         QString blad;
-        if (m_zaplecze.zmienPracownikow(lista, &blad)) {
+        if (m_zaplecze.ustawKierownika(osoba, &blad)) {
             accept();
             return;
         }

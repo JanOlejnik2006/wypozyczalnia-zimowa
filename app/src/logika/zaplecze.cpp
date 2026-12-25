@@ -232,20 +232,57 @@ const std::vector<Pracownik>& Zaplecze::pracownicy() const
 bool Zaplecze::zmienPracownikow(const std::vector<Pracownik>& nowi, QString* blad)
 {
     const auto szef = [](const Pracownik& p) { return p.kierownik(); };
-    // Po powrocie do starej kopii zalogowanego może już nie być na liście
     const auto zalogowany = [this](const Pracownik& p) { return p.login() == m_wypozyczalnia.pracownik(); };
     QString problem;
-    if (nowi.empty()) {
+    if (!kierownik()) {
+        problem = "listę pracowników zmienia tylko kierownik";
+    } else if (nowi.empty()) {
         problem = "na liście musi zostać choć jeden pracownik";
-    } else if (std::none_of(nowi.begin(), nowi.end(), szef) && std::any_of(m_pracownicy.begin(), m_pracownicy.end(), szef)) {
+    } else if (std::none_of(nowi.begin(), nowi.end(), szef)) {
         problem = "na liście musi zostać choć jeden kierownik";
-    } else if (std::none_of(nowi.begin(), nowi.end(), zalogowany) && std::any_of(m_pracownicy.begin(), m_pracownicy.end(), zalogowany)) {
+    } else if (std::any_of(nowi.begin(), nowi.end(), [](const Pracownik& p) { return p.kierownik() && !p.maPin(); })) {
+        problem = "kierownikiem może być tylko ktoś, kto ustawił już swój PIN";
+    } else if (std::none_of(nowi.begin(), nowi.end(), zalogowany)) {
         problem = "nie można usunąć osoby, która jest teraz zalogowana";
     }
     if (!problem.isEmpty()) {
         if (blad) *blad = problem;
         return false;
     }
+    return zapiszPracownikow(nowi, blad);
+}
+
+bool Zaplecze::ustawKierownika(const Pracownik& osoba, QString* blad)
+{
+    if (jestKierownik() || !osoba.kierownik() || !osoba.maPin()) {
+        if (blad) *blad = "listę pracowników zmienia tylko kierownik";
+        return false;
+    }
+    std::vector<Pracownik> nowi = m_pracownicy;
+    const auto znany = std::find_if(nowi.begin(), nowi.end(), [&](const Pracownik& p) { return p.login() == osoba.login(); });
+    if (znany == nowi.end()) nowi.push_back(osoba);
+    else *znany = osoba;
+    return zapiszPracownikow(nowi, blad);
+}
+
+bool Zaplecze::ustawPin(const QString& login, const QString& dotychczasowy, const QString& nowy, QString* blad)
+{
+    std::vector<Pracownik> nowi = m_pracownicy;
+    const auto kto = std::find_if(nowi.begin(), nowi.end(), [&](const Pracownik& p) { return p.login() == login; });
+    QString problem;
+    if (kto == nowi.end()) problem = "Nie ma takiego pracownika.";
+    else if (kto->maPin() && !kto->pinPoprawny(dotychczasowy)) problem = "Obecny PIN jest niepoprawny.";
+    else problem = Pracownik::problemPinu(nowy);
+    if (!problem.isEmpty()) {
+        if (blad) *blad = problem;
+        return false;
+    }
+    *kto = Pracownik(login, kto->imie(), kto->nazwisko(), Pracownik::skrot(login, nowy), kto->kierownik());
+    return zapiszPracownikow(nowi, blad);
+}
+
+bool Zaplecze::zapiszPracownikow(const std::vector<Pracownik>& nowi, QString* blad)
+{
     if (!m_repozytorium.zapiszPracownikow(nowi, blad)) {
         return false;
     }

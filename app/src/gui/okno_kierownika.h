@@ -1,4 +1,4 @@
-// Ustawienie kierownika, zanim program się otworzy: gdy na liście nie ma żadnego albo ma on łatwy PIN (np. przykładowy).
+// Ustawienie kierownika, zanim program się otworzy: gdy na liście nie ma żadnego.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets.
@@ -16,8 +16,7 @@ class OknoKierownika : public QDialog {
     Q_OBJECT
 
 public:
-    // login – kierownik, który ma tylko zmienić PIN; pusty = wybór osoby z listy albo nowa
-    explicit OknoKierownika(Zaplecze& zaplecze, const QString& login = {}, QWidget* rodzic = nullptr);
+    explicit OknoKierownika(Zaplecze& zaplecze, QWidget* rodzic = nullptr);
 
 private:
     void zapisz();

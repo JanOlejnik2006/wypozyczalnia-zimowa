@@ -81,6 +81,7 @@ signals:
     void ekranZmieniony(OknoGlowne::Ekran ekran);
     void trybDebugZmieniony(bool wlaczony);
     void zmianaPracownika();                   // menu Plik → Zmień pracownika
+    void zmianaPinu();                         // menu Plik → Zmień swój PIN
     void blokowanie();                         // Plik → Zablokuj
     void przywracanieKopii();                  // Plik → Przywróć dane z kopii
     void zmianaCennika();                      // Ustawienia → Cennik i godziny otwarcia

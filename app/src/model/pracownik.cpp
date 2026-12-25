@@ -56,6 +56,11 @@ bool Pracownik::pinPoprawny(const QString& pin) const
     return !pin.isEmpty() && skrot(m_login, pin) == m_skrotPin;
 }
 
+bool Pracownik::maPin() const
+{
+    return !m_skrotPin.isEmpty();
+}
+
 bool Pracownik::maLatwyPin() const
 {
     return std::any_of(LATWE_PINY.begin(), LATWE_PINY.end(), [this](const QString& pin) { return pinPoprawny(pin); });
@@ -67,11 +72,11 @@ bool Pracownik::loginPoprawny(const QString& login)
     return wzor.match(login).hasMatch();
 }
 
-QString Pracownik::problemPinu(const QString& pin, bool kierownik)
+QString Pracownik::problemPinu(const QString& pin)
 {
     static const QRegularExpression wzor("\\A[0-9]{4,12}\\z");
     if (!wzor.match(pin).hasMatch()) return "PIN: od 4 do 12 cyfr.";
-    if (kierownik && LATWE_PINY.contains(pin)) return "Ten PIN jest zbyt łatwy dla kierownika.";
+    if (LATWE_PINY.contains(pin)) return "Ten PIN jest zbyt łatwy do odgadnięcia.";
     return {};
 }
 

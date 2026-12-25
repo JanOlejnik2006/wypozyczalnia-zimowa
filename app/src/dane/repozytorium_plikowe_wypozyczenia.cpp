@@ -105,10 +105,12 @@ bool RepozytoriumPlikowe::wczytajPracownikow(std::vector<Pracownik>& wynik, QStr
         if (login.isEmpty())                       problem = "brak loginu";
         else if (loginy.contains(login))           problem = "pracownik „" + login + "” występuje drugi raz";
         else if (rekord.pola[2].isEmpty())         problem = "brak nazwiska";
-        else if (!wzorSkrotu.match(rekord.pola[3]).hasMatch())
+        else if (!rekord.pola[3].isEmpty() && !wzorSkrotu.match(rekord.pola[3]).hasMatch())
                                                    problem = "niepoprawny skrót PIN-u (SHA-256, 64 znaki)";
         else if (!rekord.pola[4].isEmpty() && rekord.pola[4] != "kierownik")
                                                    problem = "nieznana rola „" + rekord.pola[4] + "”";
+        else if (rekord.pola[3].isEmpty() && !rekord.pola[4].isEmpty())
+                                                   problem = "kierownik musi mieć PIN";   // inaczej zalogowałby się na niego każdy
         if (!problem.isEmpty()) {
             if (blad) *blad = opisBledu(PLIK_PRACOWNIKOW, rekord, problem);
             return false;

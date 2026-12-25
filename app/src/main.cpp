@@ -36,6 +36,7 @@
 #include "gui/okno_glowne.h"
 #include "gui/okno_kierownika.h"
 #include "gui/okno_logowania.h"
+#include "gui/okno_pinu.h"
 #include "gui/okno_pracownikow.h"
 #include "gui/polskie_przyciski.h"
 #include "gui/wyglad.h"
@@ -113,9 +114,11 @@ int main(int argc, char* argv[])
     // Logowanie przed oknem głównym – bez zalogowanego pracownika aplikacja się nie otwiera
     const Zaplecze& zaplecze = wypozyczalnia.zaplecze();
     QString nazwaPracownika;
-    // Kierownik ma dostęp do wszystkiego, więc musi być ktoś konkretny i z własnym PIN-em
-    const auto zmienilLatwyPin = [&wypozyczalnia](const Pracownik& p, QWidget* rodzic) {
-        return !p.kierownik() || !p.maLatwyPin() || OknoKierownika(wypozyczalnia.zaplecze(), p.login(), rodzic).exec() == QDialog::Accepted;
+    // Nowa osoba ustawia PIN przy pierwszym logowaniu, a kierownik nie może zostać przy łatwym, np. przykładowym
+    const auto maWlasnyPin = [&wypozyczalnia](const OknoLogowania& logowanie, QWidget* rodzic) {
+        const Pracownik& p = logowanie.pracownik();
+        if (p.maPin() && !(p.kierownik() && p.maLatwyPin())) return true;
+        return OknoPinu(wypozyczalnia.zaplecze(), p, logowanie.pin(), rodzic).exec() == QDialog::Accepted;
     };
     if (!zrzut) {
         QString bladPracownikow;
@@ -130,9 +133,9 @@ int main(int argc, char* argv[])
             return 0;
         }
         OknoLogowania logowanie(zaplecze.pracownicy());
-        if (logowanie.exec() != QDialog::Accepted || !zmienilLatwyPin(logowanie.pracownik(), nullptr)) {
-            return 0;
-        }
+        do {   // rezygnacja z ustawiania PIN-u wraca do logowania
+            if (logowanie.exec() != QDialog::Accepted) return 0;
+        } while (!maWlasnyPin(logowanie, nullptr));
         aplikacja.setQuitOnLastWindowClosed(true);
         wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
         nazwaPracownika = logowanie.pracownik().pelneNazwisko();
@@ -142,9 +145,9 @@ int main(int argc, char* argv[])
     if (!nazwaPracownika.isEmpty()) {
         okno.ustawPracownika(nazwaPracownika);
     }
-    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze, zmienilLatwyPin](OknoLogowania::Rodzaj rodzaj) {
+    const auto zaloguj = [&okno, &wypozyczalnia, &zaplecze, maWlasnyPin](OknoLogowania::Rodzaj rodzaj) {
         OknoLogowania logowanie(zaplecze.pracownicy(), wypozyczalnia.pracownik(), &okno, rodzaj);
-        if (logowanie.exec() != QDialog::Accepted || !zmienilLatwyPin(logowanie.pracownik(), &okno)) return false;   // zostaje poprzedni pracownik
+        if (logowanie.exec() != QDialog::Accepted || !maWlasnyPin(logowanie, &okno)) return false;   // zostaje poprzedni pracownik
         wypozyczalnia.ustawPracownika(logowanie.pracownik().login());
         okno.ustawPracownika(logowanie.pracownik().pelneNazwisko());
         okno.pokazKomunikat("Zalogowano: " + logowanie.pracownik().pelneNazwisko());
@@ -152,6 +155,14 @@ int main(int argc, char* argv[])
     };
     QObject::connect(&okno, &OknoGlowne::zmianaPracownika, &okno, [zaloguj, &zaplecze] {
         if (!zaplecze.pracownicy().empty()) zaloguj(OknoLogowania::Rodzaj::Logowanie);
+    });
+
+    QObject::connect(&okno, &OknoGlowne::zmianaPinu, &okno, [&okno, &wypozyczalnia, &zaplecze] {
+        for (const Pracownik& p : zaplecze.pracownicy()) {
+            if (p.login() != wypozyczalnia.pracownik()) continue;
+            if (OknoPinu(wypozyczalnia.zaplecze(), p, {}, &okno).exec() == QDialog::Accepted) okno.pokazKomunikat("Zmieniono PIN");
+            return;
+        }
     });
 
     // Synchronizacja z serwerem: każda zmiana trafia do kolejki (plik), serwer wysyła ją, gdy jest internet
@@ -426,7 +437,7 @@ int main(int argc, char* argv[])
         }
         okno.pokazKomunikat("Przywrócono dane z kopii " + nazwa);
         if (!zaplecze.jestKierownik()) {   // kopia z czasu bez ról; zalogowany właśnie był kierownikiem
-            if (OknoKierownika(wypozyczalnia.zaplecze(), {}, &okno).exec() != QDialog::Accepted) {
+            if (OknoKierownika(wypozyczalnia.zaplecze(), &okno).exec() != QDialog::Accepted) {
                 QCoreApplication::exit(0);
                 return;
             }
