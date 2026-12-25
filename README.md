@@ -14,7 +14,7 @@ Budowanie i testy odpalają się same na GitHubie na Linuksie, Windowsie i macOS
 |---|---|
 | `app/` | aplikacja (C++17, Qt 6) |
 | `czytnik/` | czytnik NFC: program na ESP32-C6 i obudowa |
-| `db/` | baza na serwerze (Supabase): `schema.sql` dla nowej, `aktualizacja-….sql` dla istniejącej – dodatek |
+| `db/` | baza na serwerze (Supabase): `schema.sql` dla nowej, `aktualizacja-….sql` dla istniejącej, `towar.sql` – sprzęt trzech oddziałów – dodatek |
 | `www/` | strona dla klientów: stany magazynowe, cennik, mapa oddziałów, konta i rezerwacje, regulamin i polityka prywatności (serwer w C++) – dodatek |
 
 ## Budowanie
@@ -26,6 +26,8 @@ w `PATH`: `C:\Qt\6.x.x\mingw_64\bin`, `C:\Qt\Tools\mingw…_64\bin`, `C:\Qt\Tool
 
 Najprościej – skrypt, który sam znajdzie Qt, zbuduje i uruchomi aplikację:
 macOS/Linux `app/odpal.sh`, Windows dwuklik na `app\odpal.cmd`.
+
+Symulacja ruchu z zegarem 20 razy szybszym, tylko w pamięci: `app/odpal.sh --symulacja 20` (Windows: `app\odpal.cmd --symulacja 20`), po zalogowaniu kod trybu debugowania.
 
 Ręcznie, z folderu `app/` (tam też trzeba uruchamiać aplikację):
 
