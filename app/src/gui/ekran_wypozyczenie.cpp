@@ -2,7 +2,10 @@
 
 #include <algorithm>
 
+#include <QCheckBox>
 #include <QComboBox>
+#include <QDateEdit>
+#include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
@@ -17,6 +20,8 @@
 #include <QVBoxLayout>
 
 #include "dane/siec_oddzialow.h"
+#include "dokumenty/dokument.h"
+#include "gui/kwota.h"
 #include "gui/okno_klienta.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
@@ -30,11 +35,6 @@ const char* KOLOR_SZARY = "#6e7781";
 constexpr int MAKS_DNI = 60;
 constexpr int MAKS_KLIENTOW = 100;   // na liście wyników; resztę znajduje wyszukiwanie
 
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + " zł";
-}
-
 }  // namespace
 
 EkranWypozyczenie::EkranWypozyczenie(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
@@ -47,6 +47,22 @@ EkranWypozyczenie::EkranWypozyczenie(Wypozyczalnia& wypozyczalnia, QWidget* rodz
     auto* uklad = new QVBoxLayout(this);
     uklad->addLayout(gora, 1);
     uklad->addWidget(zbudujPodsumowanie());
+
+    m_ostatnie = new QFrame;
+    m_ostatnie->setObjectName("ostatnie");
+    m_ostatnie->setStyleSheet("QFrame#ostatnie { border: 1px solid #1a7f37; border-radius: 4px; background: rgba(26, 127, 55, 30); }");
+    m_opisOstatniego = new QLabel;
+    m_opisOstatniego->setWordWrap(true);
+    auto* umowa = new QPushButton("Umowa (PDF)");
+    auto* ukladOstatniego = new QHBoxLayout(m_ostatnie);
+    ukladOstatniego->addWidget(m_opisOstatniego, 1);
+    ukladOstatniego->addWidget(umowa);
+    uklad->addWidget(m_ostatnie);
+    m_ostatnie->hide();
+    connect(umowa, &QPushButton::clicked, this, [this] {
+        QString blad;
+        if (!Dokument::pokaz(m_wypozyczalnia, m_idOstatniego, &blad)) QMessageBox::warning(this, "Umowa", blad);
+    });
 
     // Zmiana daty (symulacja czasu) zmienia termin zwrotu i ostrzeżenia o przeterminowanych
     connect(&m_wypozyczalnia.zegar(), &Zegar::zmieniono, this, [this] {
@@ -67,7 +83,7 @@ QWidget* EkranWypozyczenie::zbudujKlienta()
     auto* uklad = new QVBoxLayout(grupa);
 
     m_szukaj = new QLineEdit;
-    m_szukaj->setPlaceholderText("Szukaj: nazwisko albo telefon");
+    m_szukaj->setPlaceholderText("Szukaj: nazwisko albo telefon, Enter wybiera");
     m_szukaj->setClearButtonEnabled(true);
     uklad->addWidget(m_szukaj);
 
@@ -93,6 +109,7 @@ QWidget* EkranWypozyczenie::zbudujKlienta()
     uklad->addWidget(m_ostrzezenie);
 
     connect(m_szukaj, &QLineEdit::textChanged, this, &EkranWypozyczenie::szukajKlientow);
+    connect(m_szukaj, &QLineEdit::returnPressed, this, &EkranWypozyczenie::wybierzEnterem);
     connect(m_wynikiKlientow, &QListWidget::currentRowChanged, this, [this] {
         QListWidgetItem* pozycja = m_wynikiKlientow->currentItem();
         m_idKlienta = pozycja ? pozycja->data(Qt::UserRole).toString() : QString();
@@ -158,6 +175,12 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
     m_okres = new QSpinBox;
     m_okres->setRange(1, MAKS_DNI);
     uklad->addWidget(m_okres);
+    uklad->addWidget(new QLabel("zwrot:"));
+    m_zwrot = new QDateEdit;
+    m_zwrot->setCalendarPopup(true);
+    m_zwrot->setDisplayFormat("ddd dd.MM.yyyy");
+    m_zwrot->setLocale(QLocale(QLocale::Polish, QLocale::Poland));
+    uklad->addWidget(m_zwrot);
     m_termin = new QLabel;
     m_termin->setStyleSheet(QString("color: %1;").arg(KOLOR_SZARY));
     uklad->addWidget(m_termin);
@@ -166,6 +189,10 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
     uklad->addSpacing(12);
     uklad->addWidget(m_komplet);
     uklad->addStretch();
+
+    m_sprowadzone = new QCheckBox;
+    m_sprowadzone->setStyleSheet(QString("color: %1; font-weight: bold;").arg(KOLOR_UWAGA));
+    calosc->addWidget(m_sprowadzone);
 
     uklad = new QHBoxLayout;
     calosc->addLayout(uklad);
@@ -187,6 +214,10 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
 
     connect(m_taryfa, &QComboBox::currentIndexChanged, this, &EkranWypozyczenie::zmienTaryfe);
     connect(m_okres, &QSpinBox::valueChanged, this, &EkranWypozyczenie::odswiezWycene);
+    connect(m_zwrot, &QDateEdit::dateChanged, this, [this](const QDate& dzien) {
+        m_okres->setValue(int(m_wypozyczalnia.zegar().dzis().daysTo(dzien)));
+    });
+    connect(m_sprowadzone, &QCheckBox::toggled, this, &EkranWypozyczenie::odswiezWycene);
     connect(wyczysc, &QPushButton::clicked, this, &EkranWypozyczenie::wyczysc);
     connect(m_wypozycz, &QPushButton::clicked, this, &EkranWypozyczenie::zatwierdz);
     return grupa;
@@ -197,10 +228,17 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
 void EkranWypozyczenie::szukajKlientow()
 {
     const QSet<QString> spoznieni = m_wypozyczalnia.spoznieni();
-    const std::vector<const Klient*> znalezieni = m_wypozyczalnia.szukajKlientow(m_szukaj->text());
+    // Ekran stoi przodem do ludzi przy ladzie, więc bez szukania nie widać nazwisk ani telefonów
+    const bool szukanie = !m_szukaj->text().trimmed().isEmpty();
+    const std::vector<const Klient*> znalezieni = szukanie ? m_wypozyczalnia.szukajKlientow(m_szukaj->text())
+                                                           : std::vector<const Klient*>();
 
     m_wynikiKlientow->blockSignals(true);
     m_wynikiKlientow->clear();
+    if (znalezieni.empty()) {
+        auto* pusto = new QListWidgetItem(szukanie ? "Nie ma takiego klienta" : "Wpisz początek nazwiska albo telefon", m_wynikiKlientow);
+        pusto->setFlags(Qt::NoItemFlags);
+    }
     for (const Klient* klient : znalezieni) {
         if (m_wynikiKlientow->count() == MAKS_KLIENTOW) {
             auto* reszta = new QListWidgetItem(QString("… i %1 innych, wpisz więcej liter").arg(znalezieni.size() - MAKS_KLIENTOW),
@@ -216,6 +254,14 @@ void EkranWypozyczenie::szukajKlientow()
         if (klient->id() == m_idKlienta) m_wynikiKlientow->setCurrentItem(pozycja);
     }
     m_wynikiKlientow->blockSignals(false);
+}
+
+void EkranWypozyczenie::wybierzEnterem()
+{
+    QListWidgetItem* pierwszy = m_wynikiKlientow->item(0);
+    if (!pierwszy || !(pierwszy->flags() & Qt::ItemIsSelectable)) return;
+    if (!m_wynikiKlientow->currentItem()) m_wynikiKlientow->setCurrentRow(0);
+    if (m_wynikiKlientow->count() > 1) m_wynikiKlientow->setFocus();   // dalej strzałkami
 }
 
 void EkranWypozyczenie::wybierzKlienta()
@@ -397,14 +443,26 @@ void EkranWypozyczenie::odswiezSprzet()
 
 QString EkranWypozyczenie::taryfa() const
 {
-    return m_taryfa->currentData().toString();
+    const QString wybrana = m_taryfa->currentData().toString();
+    return wybrana.isEmpty() ? m_wypozyczalnia.najtanszaTaryfa(m_uidy, m_okres->value()) : wybrana;
+}
+
+bool EkranWypozyczenie::naGodziny() const
+{
+    return m_wypozyczalnia.strategia(m_taryfa->currentData().toString()).godzinowa();
+}
+
+bool EkranWypozyczenie::sprowadzone() const
+{
+    return !m_sprowadzone->isHidden() && m_sprowadzone->isChecked();
 }
 
 void EkranWypozyczenie::odswiezTaryfy()
 {
-    const QString poprzednia = taryfa();
+    const QString poprzednia = m_taryfa->currentData().toString();
     m_taryfa->blockSignals(true);
     m_taryfa->clear();
+    m_taryfa->addItem("Najtańsza na dni", QString());   // tę samą wybiera strona WWW
     // Polimorfizm: nazwy przez StrategiaCeny* – ekran nie zna konkretnych taryf
     for (const StrategiaCeny* strategia : m_wypozyczalnia.dostepneStrategie()) {
         m_taryfa->addItem(strategia->nazwa(), strategia->klucz());
@@ -416,7 +474,7 @@ void EkranWypozyczenie::odswiezTaryfy()
 
 void EkranWypozyczenie::zmienTaryfe()
 {
-    const bool godziny = m_wypozyczalnia.strategia(taryfa()).godzinowa();
+    const bool godziny = naGodziny();
     m_opisOkresu->setText(godziny ? "Liczba godzin:" : "Liczba dni:");
     m_okres->setMaximum(godziny ? Wypozyczalnia::MAKS_GODZIN : MAKS_DNI);
     odswiezWycene();
@@ -426,7 +484,13 @@ void EkranWypozyczenie::odswiezWycene()
 {
     const int okres = m_okres->value();
     const Rezerwacja* rezerwacja = m_rezerwacja ? &*m_rezerwacja : nullptr;
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa(), rezerwacja);
+    const double doplata = m_wypozyczalnia.cennik().oplaty().zamowienie;
+    m_sprowadzone->setText("Na liście jest sprzęt z innego oddziału. Sprowadzony na zamówienie klienta: +" + zl(doplata) + " za sztukę");
+    m_sprowadzone->setVisible(doplata > 0 && std::any_of(m_uidy.begin(), m_uidy.end(), [this](const QString& uid) {
+        return m_wypozyczalnia.zInnegoOddzialu(uid);
+    }));
+    const QString klucz = taryfa();
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, klucz, rezerwacja, sprowadzone());
 
     // Ceny w tabeli zależą od taryfy, okresu i kompletów
     for (int wiersz = 0; wiersz < m_tabelaSprzetu->rowCount(); ++wiersz) {
@@ -434,14 +498,22 @@ void EkranWypozyczenie::odswiezWycene()
     }
 
     const QDateTime teraz = m_wypozyczalnia.zegar().teraz();
-    const bool godziny = m_wypozyczalnia.strategia(taryfa()).godzinowa();
+    const bool godziny = naGodziny();
     const QDateTime zwrot = godziny ? teraz.addSecs(okres * 3600) : teraz.addDays(okres);
-    m_termin->setText("zwrot do " + zwrot.toString(godziny ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"));
+    m_termin->setText(zwrot.toString("dd.MM.yyyy HH:mm"));
+    m_termin->setVisible(godziny);
+    m_zwrot->setVisible(!godziny);
+    m_zwrot->blockSignals(true);
+    m_zwrot->setDateRange(teraz.date().addDays(1), teraz.date().addDays(MAKS_DNI));
+    m_zwrot->setDate(zwrot.date());
+    m_zwrot->blockSignals(false);
     odswiezRezerwacje(zwrot.date());
     m_komplet->setText(wycena.komplety.isEmpty()
                            ? QString()
                            : wycena.komplety.join(", ") + ": taniej o " + zl(wycena.rabat));
-    m_cena->setText("Cena: " + zl(wycena.cena));
+    const bool sama = m_taryfa->currentData().toString().isEmpty() && !m_uidy.isEmpty();
+    m_cena->setText("Cena: " + zl(wycena.cena)
+                    + (sama ? " (" + m_wypozyczalnia.strategia(klucz).nazwa().toLower() + ")" : QString()));
     m_kaucja->setText("Kaucja: " + zl(wycena.kaucja));
     m_razem->setText("<b style='font-size:16px'>Do zapłaty: " + zl(wycena.razem) + "</b>");
     m_wypozycz->setEnabled(!m_idKlienta.isEmpty() && !m_uidy.isEmpty());
@@ -455,27 +527,28 @@ void EkranWypozyczenie::zatwierdz()
     }
     const int okres = m_okres->value();
     const Rezerwacja* rezerwacja = m_rezerwacja ? &*m_rezerwacja : nullptr;
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, taryfa(), rezerwacja);
+    const QString klucz = taryfa();
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, klucz, rezerwacja, sprowadzone());
 
     QString idNowego;
     QString blad;
-    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, taryfa(), rezerwacja)) {
+    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, klucz, rezerwacja, sprowadzone())) {
         QMessageBox::warning(this, "Wypożyczenie", "Nie udało się wypożyczyć:\n" + blad);
         emit komunikat(blad, true);
         return;
     }
 
     const Wypozyczenie* nowe = m_wypozyczalnia.znajdzWypozyczenie(idNowego);
-    QMessageBox::information(
-        this, "Wypożyczenie " + idNowego,
-        QString("Wypożyczenie %1 zapisane.\n\nKlient: %2\nSprzęt: %3 szt.\nZwrot do: %4\n\n"
-                "Cena: %5\nKaucja: %6\nDo zapłaty: %7")
-            .arg(idNowego, klient->pelneNazwisko())
+    const QString potwierdzenie =
+        QString("Zapisano <b>%1</b>: %2, %3 szt., zwrot do %4 &nbsp;·&nbsp; cena %5 + kaucja %6 = <b style='font-size:16px'>%7</b>")
+            .arg(idNowego, klient->pelneNazwisko().toHtmlEscaped())
             .arg(m_uidy.size())
-            .arg(nowe ? nowe->opisTerminu() : QString(), zl(wycena.cena), zl(wycena.kaucja),
-                 zl(wycena.razem)));
+            .arg(nowe ? nowe->opisTerminu() : QString(), zl(wycena.cena), zl(wycena.kaucja), zl(wycena.razem));
     emit komunikat("Zapisano wypożyczenie " + idNowego, false);
     wyczysc();
+    m_idOstatniego = idNowego;
+    m_opisOstatniego->setText(potwierdzenie);
+    m_ostatnie->show();
 }
 
 void EkranWypozyczenie::wyczysc()
@@ -483,6 +556,8 @@ void EkranWypozyczenie::wyczysc()
     m_uidy.clear();
     m_idKlienta.clear();
     m_rezerwacja.reset();
+    m_sprowadzone->setChecked(false);
+    m_ostatnie->hide();
     m_taryfa->setCurrentIndex(0);
     m_okres->setValue(1);
     m_szukaj->clear();   // odświeża też listę klientów

@@ -54,6 +54,7 @@ public:
         double rabat = 0.0;     // ile taniej dzięki kompletom
         QStringList komplety;   // nazwy naliczonych kompletów
         QMap<QString, double> ceny;   // UID → cena sztuki po rabacie
+        double doplata = 0.0;   // za sprowadzenie sprzętu z innego oddziału; jest już w cenie
         double kaucja = 0.0;
         double razem = 0.0;     // cena + kaucja – do zapłaty przy wypożyczeniu
     };
@@ -130,25 +131,38 @@ public:
     const Sprzet* sprzetDoWypozyczenia(const QString& uid, QString* blad = nullptr) const;
     // ile – liczba dni, a w taryfie godzinowej godzin; rezerwacja – wydawana rezerwacja ze strony WWW, jej cena obowiązuje
     Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna",
-                 const Rezerwacja* rezerwacja = nullptr) const;
+                 const Rezerwacja* rezerwacja = nullptr, bool sprowadzone = false) const;
+    // Dzienna, weekendowa albo tygodniowa – ta, w której te sztuki kosztują najmniej (tak samo wybiera strona WWW)
+    QString najtanszaTaryfa(const QStringList& uidy, int dni) const;
+    bool zInnegoOddzialu(const QString& uid) const;   // stoi u nas, ale należy do innego oddziału
     // To samo dla dowolnych sztuk i dnia odbioru – tak liczy też strona WWW (rezerwacje)
     static Wycena wycenZestaw(const std::vector<const Sprzet*>& sztuki, const Cennik& cennik,
                               const StrategiaCeny& strategia, const QDate& od, int ile);
     bool wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
                   QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna",
-                  const Rezerwacja* rezerwacja = nullptr);
+                  const Rezerwacja* rezerwacja = nullptr, bool sprowadzone = false);
+    // sprowadzone – klient zamówił sprzęt z innego oddziału: dopłata z oplaty.txt za każdą taką sztukę
     // W tej samej taryfie: dodatkowe dni albo (godzinowa) godziny
     bool przedluz(const QString& idWypozyczenia, int dodatkowe,
                   double* doplata = nullptr, QString* blad = nullptr);
+    // Ile wyniesie dopłata za takie przedłużenie; niczego nie zmienia
+    double kosztPrzedluzenia(const QString& idWypozyczenia, int dodatkowe) const;
+    // Inna sztuka tego samego typu w tej samej cenie, np. za małe buty; niesprawna = stara idzie do serwisu, bez opłaty
+    bool wymien(const QString& uidStarej, const QString& uidNowej, bool niesprawna, QString* blad = nullptr);
 
     // --- Zwrot ---
     // Otwarte wypożyczenie, w którym jest niezwrócona sztuka o tym UID (nullptr = brak)
     const Wypozyczenie* wypozyczenieSprzetu(const QString& uid) const;
     // oplata – za uszkodzenie, gdy naprawa kosztuje mniej niż w cenniku (wyższej regulamin nie dopuszcza)
+    // zaSpoznienie, powod – obniżona kara, np. gdy spóźnienie nie było z winy klienta
     bool zwroc(const QString& uid, bool uszkodzony,
-               WynikZwrotu* wynik = nullptr, QString* blad = nullptr, double oplata = Z_CENNIKA);
-    bool zglosZgubienie(const QString& uid,
-                        WynikZwrotu* wynik = nullptr, QString* blad = nullptr);
+               WynikZwrotu* wynik = nullptr, QString* blad = nullptr, double oplata = Z_CENNIKA,
+               double zaSpoznienie = Z_CENNIKA, const QString& powod = {});
+    bool zglosZgubienie(const QString& uid, WynikZwrotu* wynik = nullptr, QString* blad = nullptr,
+                        double oplata = Z_CENNIKA, double zaSpoznienie = Z_CENNIKA, const QString& powod = {});
+    // Ile klient zapłaci, gdy ta sztuka wróci teraz w podanym stanie; niczego nie zmienia
+    WynikZwrotu kosztZwrotu(const QString& uid, StanSprzetu stan, double oplata = Z_CENNIKA,
+                            double zaSpoznienie = Z_CENNIKA) const;
     // Po naprawie: ile najwyżej można oddać z opłaty za uszkodzenie przy ostatnim zwrocie tej sztuki (0 = nic).
     // wypozyczenie – to, z którego wróciła uszkodzona
     double doOddania(const QString& uid, const Wypozyczenie** wypozyczenie = nullptr) const;
@@ -200,6 +214,7 @@ private:
     void zastosujRezerwacje(Wycena& wycena, const QStringList& uidy, int ile, const Rezerwacja& rezerwacja) const;
     bool moznaDodawac(QString* blad) const;   // false, gdy dane nie zostały wczytane
     bool zapiszWszystko(QString* blad);
+    Wypozyczenie przedluzone(Wypozyczenie w, int dodatkowe, double* doplata) const;
     // Dopisuje operację do kolejki: wiersze podanych sztuk sprzętu i (gdy jest) wypożyczenia z pozycjami
     void zglos(const QString& typ, const QString& uid, const QStringList& uidySprzetu,
                const Wypozyczenie* wypozyczenie = nullptr, const QString& idRezerwacji = {});
@@ -219,10 +234,11 @@ private:
     Sprzet* sprzetDoZmiany(const QString& uid);
     Wypozyczenie* wypozyczenieDoZmiany(const QString& uid);
     // Kary za sztukę oddaną teraz w podanym stanie
-    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan, double oplata) const;
+    WynikZwrotu policzKary(const Wypozyczenie& w, const Sprzet& sztuka, StanSprzetu nowyStan, double oplata,
+                           double zaSpoznienie = Z_CENNIKA) const;
     // Wspólne dla zwroc() i zglosZgubienie(): kary, data zwrotu, nowy stan, ewentualne zamknięcie
     bool zakonczSztuke(const QString& uid, StanSprzetu nowyStan, WynikZwrotu* wynik, QString* blad,
-                       double oplata = Z_CENNIKA);
+                       double oplata, double zaSpoznienie, const QString& powod);
 
     Repozytorium& m_repozytorium;
     const Zegar& m_zegar;

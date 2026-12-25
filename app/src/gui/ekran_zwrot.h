@@ -61,7 +61,13 @@ private:
     void oznaczUszkodzony(const QString& uid);   // pyta o opłatę
     void zwroc();
     void zglosZgubienie();
+    void obnizKare();            // za spóźnienie nie z winy klienta
+    void wymien();               // jedna sztuka na inną tego samego rodzaju
     void przedluz();
+    void pokazDokument();        // umowa albo rozliczenie w PDF
+    // Kara za sztukę, gdyby wróciła teraz – z uwzględnieniem uszkodzenia i obniżki
+    Wypozyczalnia::WynikZwrotu koszt(const QString& uid) const;
+    double zaSpoznienie(const QString& uid) const;
     // Rozliczenie kilku sztuk naraz: linie poszczególnych sztuk i (gdy wszystko oddane) kaucja
     void pokazWynik(const QStringList& linie, const Wypozyczalnia::WynikZwrotu& ostatni, const Wypozyczenie* w);
     // Linia rozliczenia jednej sztuki; rodzaj: "zwrócony", "zwrócony uszkodzony", "zgubiony"
@@ -73,6 +79,8 @@ private:
     QString m_idWypozyczenia;   // pokazywane wypożyczenie (zostaje po zamknięciu, żeby było widać rozliczenie)
     QSet<QString> m_doZwrotu;   // UID zaznaczone w kolumnie „Zwrot”
     QMap<QString, double> m_uszkodzone;   // UID zaznaczone w kolumnie „Uszkodzony” → opłata
+    QMap<QString, double> m_obnizone;     // UID → kara za spóźnienie niższa niż w cenniku
+    QString m_powod;                      // dlaczego niższa
 
     QLineEdit* m_szukaj = nullptr;
     QStandardItemModel* m_znalezione = nullptr;
@@ -82,6 +90,10 @@ private:
     QPushButton* m_wszystkie = nullptr;
     QPushButton* m_zwroc = nullptr;
     QPushButton* m_zgubiony = nullptr;
+    QPushButton* m_wymien = nullptr;
+    QPushButton* m_obniz = nullptr;
     QPushButton* m_przedluz = nullptr;
+    QPushButton* m_dokument = nullptr;
+    QLabel* m_zapowiedz = nullptr;   // ile klient zapłaci albo dostanie, zanim zwrot się zapisze
     QLabel* m_wynik = nullptr;
 };

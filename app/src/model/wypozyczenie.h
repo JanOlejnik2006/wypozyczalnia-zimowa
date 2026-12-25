@@ -13,7 +13,8 @@
 //                     status: otwarte / zamkniete; taryfa: StrategiaCeny::klucz();
 //                     godzina_od (HH:mm) i godziny tylko w taryfie godzinowej
 //                     pracownik – login osoby, która wydała sprzęt
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik     data_zwrotu pusta = niezwrócone
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi     data_zwrotu pusta = niezwrócone
+//                     uwagi – powód niższej kary albo „wymiana na …”
 
 #pragma once
 
@@ -45,7 +46,10 @@ public:
         double kara() const;          // suma kar tej sztuki (spóźnienie, uszkodzenie, zgubienie)
 
         void ustawCene(double cena);
-        void zwroc(const QDate& data, double kara, const QString& pracownik = {});
+        QString uwagi() const;        // powód niższej kary, „wymiana na …”; zwykle puste
+        bool wymieniona() const;      // oddana w zamian za inną sztukę – cena przeszła na tamtą
+
+        void zwroc(const QDate& data, double kara, const QString& pracownik = {}, const QString& uwagi = {});
 
     private:
         QString m_uid;
@@ -53,6 +57,7 @@ public:
         QDate m_dataZwrotu;
         double m_kara = 0.0;
         QString m_pracownikZwrotu;
+        QString m_uwagi;
     };
 
     Wypozyczenie() = default;

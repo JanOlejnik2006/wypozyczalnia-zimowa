@@ -9,7 +9,7 @@
 // Formaty (daty yyyy-MM-dd, kwoty z kropką):
 //   klienci.txt       id;imie;nazwisko;telefon
 //   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
-//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik     data_zwrotu pusta = niezwrócona
+//   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi     data_zwrotu pusta = niezwrócona
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
 
 #include "dane/repozytorium_plikowe.h"
@@ -176,7 +176,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
     }
 
     // 2. Pozycje – każda należy do wypożyczenia z pliku wyżej
-    if (!wczytajRekordy(PLIK_POZYCJI, {6, 5}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_POZYCJI, {7, 6, 5}, rekordy, blad)) {
         return false;
     }
     for (const Rekord& rekord : rekordy) {
@@ -208,7 +208,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
 
         Wypozyczenie::Pozycja pozycja(uid, cena);
         if (dataZwrotu.isValid()) {
-            pozycja.zwroc(dataZwrotu, kara, rekord.pola[5]);
+            pozycja.zwroc(dataZwrotu, kara, rekord.pola[5], rekord.pola[6]);
         }
         wypozyczenia[indeksy.value(idWypozyczenia)].dodajPozycje(pozycja);
     }
@@ -228,7 +228,7 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
                             w.godziny() > 0 ? QString::number(w.godziny()) : QString(), w.pracownik()});
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
             pozycje.push_back({w.id(), p.uid(), kwota(p.cena()), dataNaTekst(p.dataZwrotu()), kwota(p.kara()),
-                               p.pracownikZwrotu()});
+                               p.pracownikZwrotu(), p.uwagi()});
         }
     }
 
@@ -236,5 +236,5 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
     // wczytać (pozycja bez wypożyczenia byłaby błędem odczytu, wypożyczenie bez pozycji nie jest).
     return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik",
                          naglowki, blad)
-        && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara;pracownik", pozycje, blad);
+        && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi", pozycje, blad);
 }

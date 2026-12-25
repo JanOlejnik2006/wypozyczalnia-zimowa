@@ -4,7 +4,6 @@
 #include <QGroupBox>
 #include <QHBoxLayout>
 #include <QHeaderView>
-#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -15,6 +14,11 @@
 #include <QVBoxLayout>
 
 #include "dane/siec_oddzialow.h"
+#include "dokumenty/dokument.h"
+#include "gui/kwota.h"
+#include "gui/okno_obnizki.h"
+#include "gui/okno_przedluzenia.h"
+#include "gui/okno_wymiany.h"
 #include "gui/okno_zwrotu_obcego.h"
 #include "gui/oplata_uszkodzenia.h"
 #include "logika/obce_wypozyczenie.h"
@@ -28,11 +32,6 @@ const char* KOLOR_OK = "#1a7f37";
 const char* KOLOR_BLAD = "#cf222e";
 const char* KOLOR_UWAGA = "#bc4c00";
 const char* KOLOR_SZARY = "#6e7781";
-
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + " zł";
-}
 
 enum Kolumna { KolZwrot, KolUid, KolNazwa, KolCena, KolStatus, KolUszkodzony, KolKara, LiczbaKolumn };
 
@@ -82,18 +81,31 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     m_tabela->setSelectionMode(QAbstractItemView::NoSelection);
     ukladGrupy->addWidget(m_tabela, 1);
 
+    m_zapowiedz = new QLabel;
+    m_zapowiedz->setTextFormat(Qt::RichText);
+    m_zapowiedz->setWordWrap(true);
+    ukladGrupy->addWidget(m_zapowiedz);
+
     // --- Akcje ---
     auto* akcje = new QHBoxLayout;
     m_wszystkie = new QPushButton("Zaznacz wszystkie");
     m_zwroc = new QPushButton("Zwróć zaznaczone");
     m_zwroc->setDefault(true);
     m_zgubiony = new QPushButton("Zgłoś zgubienie…");
+    m_wymien = new QPushButton("Wymień…");
+    m_wymien->setToolTip("Zaznacz jedną sztukę: klient dostanie inną tego samego rodzaju, np. większe buty");
+    m_obniz = new QPushButton("Obniż karę…");
+    m_obniz->setToolTip("Gdy spóźnienie nie było z winy klienta");
     m_przedluz = new QPushButton("Przedłuż…");
+    m_dokument = new QPushButton("Umowa (PDF)");
     akcje->addWidget(m_wszystkie);
     akcje->addWidget(m_zwroc);
     akcje->addWidget(m_zgubiony);
+    akcje->addWidget(m_wymien);
+    akcje->addWidget(m_obniz);
     akcje->addStretch();
     akcje->addWidget(m_przedluz);
+    akcje->addWidget(m_dokument);
     ukladGrupy->addLayout(akcje);
     uklad->addWidget(grupa, 1);
 
@@ -134,7 +146,10 @@ EkranZwrot::EkranZwrot(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     connect(m_wszystkie, &QPushButton::clicked, this, &EkranZwrot::zaznaczWszystkie);
     connect(m_zwroc, &QPushButton::clicked, this, &EkranZwrot::zwroc);
     connect(m_zgubiony, &QPushButton::clicked, this, &EkranZwrot::zglosZgubienie);
+    connect(m_wymien, &QPushButton::clicked, this, &EkranZwrot::wymien);
+    connect(m_obniz, &QPushButton::clicked, this, &EkranZwrot::obnizKare);
     connect(m_przedluz, &QPushButton::clicked, this, &EkranZwrot::przedluz);
+    connect(m_dokument, &QPushButton::clicked, this, &EkranZwrot::pokazDokument);
     connect(&m_wypozyczalnia.zegar(), &Zegar::zmieniono, this, &EkranZwrot::odswiez);
 
     wyczysc();
@@ -263,6 +278,20 @@ void EkranZwrot::ustawWypozyczenie(const QString& id)
     m_idWypozyczenia = id;
     m_doZwrotu.clear();
     m_uszkodzone.clear();
+    m_obnizone.clear();
+    m_powod.clear();
+}
+
+double EkranZwrot::zaSpoznienie(const QString& uid) const
+{
+    return m_obnizone.value(uid, Wypozyczalnia::Z_CENNIKA);
+}
+
+Wypozyczalnia::WynikZwrotu EkranZwrot::koszt(const QString& uid) const
+{
+    const bool uszkodzony = m_uszkodzone.contains(uid);
+    return m_wypozyczalnia.kosztZwrotu(uid, uszkodzony ? StanSprzetu::Uszkodzony : StanSprzetu::Dostepny,
+                                       m_uszkodzone.value(uid), zaSpoznienie(uid));
 }
 
 QStringList EkranZwrot::zaznaczone() const
@@ -316,8 +345,8 @@ void EkranZwrot::odswiez()
     if (!w) {
         m_naglowek->setText("<h3>Zeskanuj sprzęt, który klient oddaje, albo znajdź wypożyczenie wyżej</h3>");
         m_szczegoly->clear();
-        for (QWidget* p : {static_cast<QWidget*>(m_wszystkie), static_cast<QWidget*>(m_zwroc),
-                           static_cast<QWidget*>(m_zgubiony), static_cast<QWidget*>(m_przedluz)}) {
+        m_zapowiedz->clear();
+        for (QPushButton* p : {m_wszystkie, m_zwroc, m_zgubiony, m_wymien, m_obniz, m_przedluz, m_dokument}) {
             p->setEnabled(false);
         }
         m_zwroc->setText("Zwróć zaznaczone");
@@ -355,14 +384,15 @@ void EkranZwrot::odswiez()
         QString kolor;
         if (p.zwrocona()) {
             const bool zgubiona = sztuka && sztuka->stan() == StanSprzetu::Zgubiony;
-            status = (zgubiona ? "zgubiona " : "zwrócona ") + p.dataZwrotu().toString("dd.MM.yyyy")
+            status = (zgubiona ? "zgubiona " : p.wymieniona() ? "wymieniona " : "zwrócona ") + p.dataZwrotu().toString("dd.MM.yyyy")
                      + (p.pracownikZwrotu().isEmpty() ? QString() : " (" + p.pracownikZwrotu() + ")");
             kolor = zgubiona ? KOLOR_BLAD : KOLOR_SZARY;
         }
         const int wiersz = m_tabela->rowCount();
         m_tabela->insertRow(wiersz);
         const QStringList komorki = {QString(), p.uid(), sztuka ? sztuka->nazwa() : "?", zl(p.cena()), status,
-                                     QString(), p.zwrocona() ? zl(p.kara()) : QString("—")};
+                                     QString(), p.zwrocona() ? zl(p.kara())
+                                                : m_doZwrotu.contains(p.uid()) ? zl(koszt(p.uid()).kara) : QString("—")};
         for (int k = 0; k < LiczbaKolumn; ++k) {
             QTableWidgetItem* komorka = nullptr;
             if ((k == KolZwrot || k == KolUszkodzony) && !p.zwrocona() && w->otwarte()) {
@@ -374,6 +404,7 @@ void EkranZwrot::odswiez()
             }
             if (k == KolCena || k == KolKara) komorka->setTextAlignment(Qt::AlignRight | Qt::AlignVCenter);
             if (!kolor.isEmpty()) komorka->setForeground(QColor(kolor));
+            if (!p.uwagi().isEmpty()) komorka->setToolTip(p.uwagi());
             m_tabela->setItem(wiersz, k, komorka);
         }
         if (!p.zwrocona() && m_doZwrotu.contains(p.uid())) {
@@ -390,7 +421,35 @@ void EkranZwrot::odswiez()
     m_zwroc->setText(ile > 0 ? QString("Zwróć zaznaczone (%1)").arg(ile) : QString("Zwróć zaznaczone"));
     m_zwroc->setEnabled(otwarte && ile > 0);
     m_zgubiony->setEnabled(otwarte && ile > 0);
+    m_wymien->setEnabled(otwarte && ile == 1);
     m_przedluz->setEnabled(otwarte);
+    m_dokument->setEnabled(true);
+    m_dokument->setText(otwarte ? "Umowa (PDF)" : "Rozliczenie (PDF)");
+
+    // Zapowiedź rozliczenia – klient słyszy kwotę, zanim zwrot się zapisze
+    double kary = 0.0;
+    double spoznienie = 0.0;
+    for (const QString& uid : zaznaczone()) {
+        const Wypozyczalnia::WynikZwrotu wynik = koszt(uid);
+        kary += wynik.kara;
+        spoznienie += wynik.karaSpoznienie;
+    }
+    m_obniz->setEnabled(otwarte && (spoznienie > 0 || !m_obnizone.isEmpty()));
+    if (!otwarte || ile == 0) {
+        m_zapowiedz->clear();
+        return;
+    }
+    QString tekst = QString("Po zwrocie zaznaczonych: kary <b>%1</b>").arg(zl(kary));
+    if (!m_powod.isEmpty()) tekst += " (za spóźnienie obniżona: " + m_powod.toHtmlEscaped() + ")";
+    if (ile == w->liczbaNiezwroconych()) {
+        const double rozliczenie = w->kaucja() - w->sumaKar() - kary;
+        tekst += QString(" &nbsp;→&nbsp; <b style='color:%1; font-size:16px'>%2: %3</b>")
+                     .arg(rozliczenie >= 0 ? KOLOR_OK : KOLOR_BLAD, rozliczenie >= 0 ? "oddasz z kaucji" : "klient dopłaci",
+                          zl(qAbs(rozliczenie)));
+    } else {
+        tekst += ". Kaucja rozliczy się przy ostatniej sztuce.";
+    }
+    m_zapowiedz->setText(tekst);
 }
 
 // ------------------------------------------------------------------ akcje
@@ -408,7 +467,8 @@ void EkranZwrot::zwroc()
 
         Wypozyczalnia::WynikZwrotu wynik;
         QString blad;
-        if (!m_wypozyczalnia.zwroc(uid, uszkodzony, &wynik, &blad, m_uszkodzone.value(uid))) {
+        if (!m_wypozyczalnia.zwroc(uid, uszkodzony, &wynik, &blad, m_uszkodzone.value(uid), zaSpoznienie(uid),
+                                   m_obnizone.contains(uid) ? m_powod : QString())) {
             QMessageBox::warning(this, "Zwrot", "Nie udało się przyjąć zwrotu: " + nazwa + "\n" + blad);
             emit komunikat(blad, true);
             break;   // wcześniejsze sztuki są już przyjęte
@@ -430,14 +490,25 @@ void EkranZwrot::zglosZgubienie()
     const QStringList uidy = zaznaczone();
     if (uidy.isEmpty()) return;
     QStringList nazwy;
+    QMap<QString, double> zCennika;
+    double suma = 0.0;
     for (const QString& uid : uidy) {
-        if (const Sprzet* s = m_wypozyczalnia.znajdzSprzet(uid)) nazwy << s->nazwa();
+        const Sprzet* s = m_wypozyczalnia.znajdzSprzet(uid);
+        if (!s) continue;
+        nazwy << s->nazwa();
+        zCennika[uid] = m_wypozyczalnia.kosztZwrotu(uid, StanSprzetu::Zgubiony).karaUszkodzenie;
+        suma += zCennika[uid];
     }
-    if (QMessageBox::question(this, "Zgubienie",
-                              "Zgłosić zgubienie:\n" + nazwy.join("\n") + "\n\nKlient zapłaci karę za zgubienie.")
-        != QMessageBox::Yes) {
-        return;
-    }
+    OknoObnizki okno("Zgubienie", "Zgłosić zgubienie:\n" + nazwy.join("\n")
+                                      + "\n\nGdy sprzęt był wart mniej niż kwota z cennika, wpisz jego wartość.", suma, suma, this);
+    if (okno.exec() != QDialog::Accepted) return;
+    const QMap<QString, double> oplaty = OknoObnizki::podziel(zCennika, okno.kwota());
+    const auto powod = [&](const QString& uid) {
+        QStringList powody{okno.powod()};
+        if (m_obnizone.contains(uid)) powody << m_powod;
+        powody.removeAll(QString());
+        return powody.join(", ");
+    };
 
     QStringList linie;
     Wypozyczalnia::WynikZwrotu ostatni;
@@ -445,7 +516,7 @@ void EkranZwrot::zglosZgubienie()
         const QString nazwa = m_wypozyczalnia.znajdzSprzet(uid)->nazwa();
         Wypozyczalnia::WynikZwrotu wynik;
         QString blad;
-        if (!m_wypozyczalnia.zglosZgubienie(uid, &wynik, &blad)) {
+        if (!m_wypozyczalnia.zglosZgubienie(uid, &wynik, &blad, oplaty.value(uid), zaSpoznienie(uid), powod(uid))) {
             QMessageBox::warning(this, "Zgubienie", "Nie udało się zgłosić zgubienia: " + nazwa + "\n" + blad);
             emit komunikat(blad, true);
             break;
@@ -462,6 +533,55 @@ void EkranZwrot::zglosZgubienie()
     odswiez();
 }
 
+void EkranZwrot::obnizKare()
+{
+    QMap<QString, double> zCennika;
+    double suma = 0.0;
+    double teraz = 0.0;
+    for (const QString& uid : zaznaczone()) {
+        const double kara = m_wypozyczalnia.kosztZwrotu(uid, StanSprzetu::Dostepny).karaSpoznienie;
+        zCennika[uid] = kara;
+        suma += kara;
+        teraz += m_obnizone.value(uid, 0.0);
+    }
+    if (suma <= 0) return;
+    OknoObnizki okno("Kara za spóźnienie", "Gdy spóźnienie nie było z winy klienta, kary nie płaci albo płaci mniej.", suma, teraz, this);
+    if (okno.exec() != QDialog::Accepted) return;
+    m_powod = okno.powod();
+    m_obnizone = m_powod.isEmpty() ? QMap<QString, double>() : OknoObnizki::podziel(zCennika, okno.kwota());
+    odswiez();
+}
+
+void EkranZwrot::wymien()
+{
+    const QStringList uidy = zaznaczone();
+    if (uidy.size() != 1) return;
+    const QString stary = uidy.first();
+    OknoWymiany okno(m_wypozyczalnia, stary, this);
+    if (okno.exec() != QDialog::Accepted) return;
+    const QString nowy = okno.uidNowej();
+    QString blad;
+    if (!m_wypozyczalnia.wymien(stary, nowy, okno.niesprawna(), &blad)) {
+        QMessageBox::warning(this, "Wymiana", "Nie udało się wymienić sprzętu:\n" + blad);
+        emit komunikat(blad, true);
+        return;
+    }
+    m_doZwrotu.remove(stary);
+    m_uszkodzone.remove(stary);
+    m_obnizone.remove(stary);
+    m_wynik->setText(QString("Wymieniono: <b>%1</b> → <b>%2</b>. Cena i kaucja bez zmian.")
+                         .arg(m_wypozyczalnia.znajdzSprzet(stary)->nazwa().toHtmlEscaped(),
+                              m_wypozyczalnia.znajdzSprzet(nowy)->nazwa().toHtmlEscaped()));
+    emit komunikat("Wymieniono sprzęt w " + m_idWypozyczenia, false);
+    odswiez();
+}
+
+void EkranZwrot::pokazDokument()
+{
+    QString blad;
+    if (!Dokument::pokaz(m_wypozyczalnia, m_idWypozyczenia, &blad)) QMessageBox::warning(this, "Dokument", blad);
+}
+
 void EkranZwrot::przedluz()
 {
     const Wypozyczenie* w = m_wypozyczalnia.znajdzWypozyczenie(m_idWypozyczenia);
@@ -473,12 +593,9 @@ void EkranZwrot::przedluz()
                                  QString("Na godziny można wypożyczyć najwyżej na %1 godz.").arg(Wypozyczalnia::MAKS_GODZIN));
         return;
     }
-    bool ok = false;
-    const int ile = QInputDialog::getInt(this, "Przedłużenie",
-                                         "Przedłużyć " + w->id() + " (do " + w->opisTerminu() + ") o ile "
-                                             + (naGodziny ? "godzin?" : "dni?"),
-                                         1, 1, najwiecej, 1, &ok);
-    if (!ok) return;
+    OknoPrzedluzenia okno(m_wypozyczalnia, m_idWypozyczenia, najwiecej, this);
+    if (okno.exec() != QDialog::Accepted) return;
+    const int ile = okno.ile();
 
     double doplata = 0.0;
     QString blad;
