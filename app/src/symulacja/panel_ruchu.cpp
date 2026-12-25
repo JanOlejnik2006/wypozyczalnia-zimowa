@@ -62,7 +62,9 @@ PanelRuchu::PanelRuchu(const Wypozyczalnia& wypozyczalnia, SymulacjaRuchu& symul
     tempo->addItem("Spokojnie", 8000);
     tempo->addItem("Normalnie", 3000);
     tempo->addItem("Szybko", 1000);
-    tempo->setCurrentIndex(tempo->findData(symulacja.odstep()));
+    const int razy = std::max(20, symulacja.przyspieszenie());
+    tempo->addItem(QString("Zegar %1× szybszy").arg(razy), -razy);   // ujemne = przyspieszenie, nie odstęp
+    tempo->setCurrentIndex(tempo->findData(symulacja.przyspieszenie() > 1 ? -razy : symulacja.odstep()));
     auto* sterowanie = new QHBoxLayout;
     sterowanie->addWidget(pauza);
     sterowanie->addWidget(tempo, 1);
@@ -130,7 +132,9 @@ PanelRuchu::PanelRuchu(const Wypozyczalnia& wypozyczalnia, SymulacjaRuchu& symul
         pauza->setText(symulacja.dziala() ? "Wstrzymaj" : "Wznów");
     });
     connect(tempo, &QComboBox::currentIndexChanged, this, [tempo, &symulacja] {
-        symulacja.ustawOdstep(tempo->currentData().toInt());
+        const int wybrane = tempo->currentData().toInt();
+        symulacja.ustawPrzyspieszenie(wybrane < 0 ? -wybrane : 1);
+        if (wybrane > 0) symulacja.ustawOdstep(wybrane);
     });
     connect(&symulacja, &SymulacjaRuchu::zdarzenie, this, &PanelRuchu::dopisz);
 

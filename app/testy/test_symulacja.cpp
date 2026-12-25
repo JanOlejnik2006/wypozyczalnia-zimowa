@@ -7,6 +7,7 @@
 #include <QDockWidget>
 #include <QFile>
 #include <QLineEdit>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QScrollBar>
@@ -169,7 +170,7 @@ private slots:
         QVERIFY(m_w->wypozycz(m_w->klienci().front().id(), {NARTY}, 1, &reczne));
         prawdziwe[NARTY] = "wypozyczony";
 
-        SymulacjaRuchu symulacja(*m_w, dane, ZALOGA);
+        SymulacjaRuchu symulacja(*m_w, dane, ZALOGA, *m_zegar);
         QMap<int, int> rodzaje;
         connect(&symulacja, &SymulacjaRuchu::zdarzenie, this, [&rodzaje](const ZdarzenieRuchu::Wpis& wpis) {
             ++rodzaje[int(wpis.rodzaj)];
@@ -197,7 +198,7 @@ private slots:
     void ruchPoZmianieDaty()
     {
         const auto dane = zacznij(4);
-        SymulacjaRuchu symulacja(*m_w, dane, ZALOGA);
+        SymulacjaRuchu symulacja(*m_w, dane, ZALOGA, *m_zegar);
         double kary = 0.0;
         connect(&symulacja, &SymulacjaRuchu::zdarzenie, this, [&kary](const ZdarzenieRuchu::Wpis& wpis) {
             if (wpis.tytul.startsWith("Zwrot po terminie")) ++kary;
@@ -225,7 +226,7 @@ private slots:
         const auto dane = zacznij(5);
         QCOMPARE(dane->sprzet().size(), size_t(930));
         for (const Wypozyczenie& w : m_w->wypozyczenia()) QCOMPARE(w.taryfa(), QString("dzienna"));
-        SymulacjaRuchu symulacja(*m_w, dane, {});
+        SymulacjaRuchu symulacja(*m_w, dane, {}, *m_zegar);
         int udanych = 0;
         for (int i = 0; i < 300; ++i) udanych += symulacja.krok();
         QVERIFY(udanych > 250);
@@ -238,7 +239,7 @@ private slots:
         KolejkaSync kolejka(m_folder->filePath("kolejka_sync.txt"), "ZAKOPANE");
         m_w->ustawKolejke(&kolejka);
         OknoGlowne okno("ZAKOPANE", "brak", *m_zegar);
-        Pokaz pokaz(okno, *m_w, *m_repozytorium, &kolejka);
+        Pokaz pokaz(okno, *m_w, *m_repozytorium, &kolejka, *m_zegar);
         const QMap<QString, QByteArray> przed = pliki();
         const size_t sprzetu = m_w->sprzet().size();
         const size_t wypozyczen = m_w->wypozyczenia().size();
@@ -268,7 +269,7 @@ private slots:
     void nieudanyPowrot()
     {
         OknoGlowne okno("ZAKOPANE", "brak", *m_zegar);
-        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr);
+        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr, *m_zegar);
         QVERIFY(pokaz.zacznij());
         QVERIFY(QFile::rename(m_folder->filePath("cennik.txt"), m_folder->filePath("cennik.bak")));
         const QMap<QString, QByteArray> przed = pliki();
@@ -282,6 +283,77 @@ private slots:
         QVERIFY(m_w->znajdzSprzet(NARTY)->dostepny());
     }
 
+    // Zegar 20 razy szybszy: ruch jak w prawdziwej wypożyczalni, bez nocy, a po wszystkim znowu prawdziwa data
+    void przyspieszonyZegar()
+    {
+        m_zegar->ustawTempo(600);
+        const QDateTime od = m_zegar->teraz();
+        QTest::qWait(500);   // 5 minut symulowanego czasu
+        const qint64 minelo = od.secsTo(m_zegar->teraz());
+        QVERIFY2(minelo >= 240 && minelo <= 900, qPrintable(QString::number(minelo)));
+        m_zegar->ustawTempo(0);
+        const QDateTime stoi = m_zegar->teraz();
+        QTest::qWait(300);
+        QCOMPARE(m_zegar->teraz(), stoi);
+        m_zegar->koniecTempa();
+        QCOMPARE(m_zegar->dzis(), QDate::currentDate());
+        QVERIFY(!m_zegar->symulacja());
+    }
+
+    void kilkaDniPrzyspieszonych()
+    {
+        const auto dane = zacznij(7);
+        {
+            SymulacjaRuchu ruch(*m_w, dane, ZALOGA, *m_zegar);
+            QSet<QDate> dni;
+            int zdarzen = 0;
+            connect(&ruch, &SymulacjaRuchu::zdarzenie, this, [&](const ZdarzenieRuchu::Wpis& wpis) {
+                ++zdarzen;
+                dni.insert(m_zegar->dzis());
+                const Oddzial::Godziny godziny{QTime(8, 0), QTime(20, 0)};
+                QVERIFY2(wpis.czas >= godziny.otwarcie.addSecs(-60) && wpis.czas <= godziny.zamkniecie, qPrintable(wpis.czas.toString()));
+            });
+            ruch.ustawPrzyspieszenie(12000);   // dzień w 3 sekundy
+            ruch.uruchom();
+            QTRY_VERIFY_WITH_TIMEOUT(dni.size() >= 5, 30000);
+            QVERIFY(zdarzen > 100);
+            QVERIFY2(m_w->przeterminowane().size() < 60, qPrintable(QString::number(m_w->przeterminowane().size())));
+            qInfo("zdarzeń %d, po terminie %d, zajęte %.2f", zdarzen, int(m_w->przeterminowane().size()), dane->zajete(*m_w));
+        }
+        QVERIFY(!m_zegar->symulacja());
+        sprawdzSpojnosc();
+    }
+
+    // Pozycja w menu „Symulacja ruchu” jest widoczna tylko w trybie debugowania i od razu przyspiesza zegar
+    void przyspieszonyZMenu()
+    {
+        OknoGlowne okno("ZAKOPANE", "brak", *m_zegar);
+        okno.show();
+        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr, *m_zegar);
+        QMenu* menu = nullptr;
+        QAction* szybki = nullptr;
+        for (QMenu* m : okno.findChildren<QMenu*>()) {
+            for (QAction* a : m->actions()) {
+                if (!a->text().contains("szybszym")) continue;
+                menu = m;
+                szybki = a;
+            }
+        }
+        QVERIFY(szybki);
+        okno.ustawTrybDebug(false);
+        QVERIFY(!menu->menuAction()->isVisible());
+        okno.ustawTrybDebug(true);
+        QVERIFY(menu->menuAction()->isVisible());
+        szybki->trigger();
+        QVERIFY(pokaz.trwa());
+        QCOMPARE(pokaz.symulacja()->przyspieszenie(), 20);
+        QCOMPARE(m_zegar->tempo(), 20);
+        okno.ustawTrybDebug(false);   // koniec pokazu i znowu prawdziwy czas
+        QVERIFY(!pokaz.trwa());
+        QCOMPARE(m_zegar->tempo(), 1);
+        QVERIFY(!m_zegar->symulacja());
+    }
+
     void pokazWOknie()
     {
         OknoGlowne okno("ZAKOPANE", "brak", *m_zegar);
@@ -290,7 +362,7 @@ private slots:
         okno.przejdzDo(OknoGlowne::Ekran::Sprzet);
         okno.show();
         okno.ustawTrybDebug(true);
-        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr);
+        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr, *m_zegar);
         pokaz.dodajEkran(ekran, [ekran] { ekran->odswiez(); });
 
         QVERIFY(pokaz.zacznij());
@@ -331,7 +403,7 @@ private slots:
         okno.ustawEkran(OknoGlowne::Ekran::Zwrot, ekran);
         okno.przejdzDo(OknoGlowne::Ekran::Zwrot);
         okno.show();
-        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr);
+        Pokaz pokaz(okno, *m_w, *m_repozytorium, nullptr, *m_zegar);
         pokaz.dodajEkran(ekran, [ekran] { ekran->odswiez(); });
         QVERIFY(pokaz.zacznij());
         pokaz.symulacja()->wstrzymaj();
