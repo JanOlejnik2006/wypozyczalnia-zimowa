@@ -98,6 +98,7 @@ OknoGlowne::OknoGlowne(const QString& oddzial, const QString& portCzytnika, Zega
     zbudujPasekStanu();
 
     connect(&m_zegar, &Zegar::zmieniono, this, &OknoGlowne::odswiezDate);
+    connect(&m_zegar, &Zegar::tyknelo, this, &OknoGlowne::odswiezDate);
     ustawTrybDebug(false);
     odswiezStanCzytnika(m_czytnikNfc->stan(), m_czytnikNfc->opisStanu());
 
@@ -437,7 +438,11 @@ void OknoGlowne::odswiezStanCzytnika(Czytnik::Stan stan, const QString& opis)
 void OknoGlowne::odswiezDate()
 {
     QString tekst = "Data: " + m_zegar.dzis().toString("dd.MM.yyyy");
-    if (m_zegar.symulacja()) {
+    if (m_zegar.tempo() != 1) {
+        tekst = QString("<span style='color:%1; font-weight:bold'>%2 (%3)</span>")
+                    .arg(KOLOR_UWAGA, tekst + m_zegar.teraz().toString(" HH:mm"),
+                         m_zegar.tempo() ? QString("symulacja, %1× szybciej").arg(m_zegar.tempo()) : QString("symulacja wstrzymana"));
+    } else if (m_zegar.symulacja()) {
         tekst = QString("<span style='color:%1; font-weight:bold'>%2 (symulacja %3%4 dni)</span>")
                     .arg(KOLOR_UWAGA, tekst, m_zegar.przesuniecie() > 0 ? "+" : "")
                     .arg(m_zegar.przesuniecie());
