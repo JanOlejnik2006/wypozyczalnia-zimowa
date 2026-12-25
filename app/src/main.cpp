@@ -326,7 +326,7 @@ int main(int argc, char* argv[])
         ekranZwrot->ustawSiec(zrodlo);
         ekranOddzialy->ustawSiec(zrodlo);
     };
-    pokaz = std::make_unique<Pokaz>(okno, wypozyczalnia, repozytorium, jestKolejka ? &kolejka : nullptr);
+    pokaz = std::make_unique<Pokaz>(okno, wypozyczalnia, repozytorium, jestKolejka ? &kolejka : nullptr, zegar);
     pokaz->dodajEkran(ekranDzis, [=] { ekranDzis->odswiez(); });
     pokaz->dodajEkran(ekranZwrot, [=] { ekranZwrot->odswiez(); });
     pokaz->dodajEkran(ekranSprzet, [=] { ekranSprzet->odswiez(); });
@@ -494,6 +494,17 @@ int main(int argc, char* argv[])
         QTimer::singleShot(0, &okno, [&] { QMessageBox::warning(&okno, "Szyfrowanie danych klientów", klucz.ostrzezenie); });
     } else if (klucz.szyfr && !zrzut && zaplecze.kierownik() && !KluczDanych::kodZapisany(*klucz.szyfr)) {
         QTimer::singleShot(0, &okno, [&] { KluczDanych::pokazKod(*klucz.szyfr, &okno); });   // zaraz po zalogowaniu PIN-em
+    }
+
+    // --symulacja [ile razy szybciej]: po zalogowaniu od razu pokaz z przyspieszonym zegarem; kod trybu debugowania jak zawsze
+    const qsizetype symulacja = aplikacja.arguments().indexOf("--symulacja");
+    if (symulacja > 0 && !zrzut) {
+        const int podane = aplikacja.arguments().value(symulacja + 1).toInt();
+        const int razy = podane > 1 ? std::min(podane, 1000) : 20;
+        QTimer::singleShot(0, &okno, [&okno, &pokaz, razy] {
+            if (!okno.trybDebug()) okno.przelaczTrybDebug();
+            if (okno.trybDebug()) pokaz->zacznij(razy);
+        });
     }
 
     if (zrzut) {

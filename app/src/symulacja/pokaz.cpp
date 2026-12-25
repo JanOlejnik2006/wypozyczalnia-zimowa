@@ -15,11 +15,13 @@
 #include "symulacja/repozytorium_pokazu.h"
 #include "symulacja/symulacja_ruchu.h"
 
-Pokaz::Pokaz(OknoGlowne& okno, Wypozyczalnia& wypozyczalnia, RepozytoriumPokazu& repozytorium, KolejkaSync* kolejka)
-    : m_okno(okno), m_wypozyczalnia(wypozyczalnia), m_repozytorium(repozytorium), m_kolejka(kolejka)
+Pokaz::Pokaz(OknoGlowne& okno, Wypozyczalnia& wypozyczalnia, RepozytoriumPokazu& repozytorium, KolejkaSync* kolejka,
+             Zegar& zegar)
+    : m_okno(okno), m_wypozyczalnia(wypozyczalnia), m_repozytorium(repozytorium), m_kolejka(kolejka), m_zegar(zegar)
 {
     m_menu = new QMenu("Symulacja &ruchu", &m_okno);
     m_przelacz = m_menu->addAction("Zacznij pokaz", this, &Pokaz::przelacz);
+    m_szybki = m_menu->addAction(QString("Zacznij pokaz z zegarem %1× szybszym").arg(SZYBKO), this, [this] { zacznij(SZYBKO); });
     m_okno.dodajMenuDebug(m_menu);
     connect(&m_okno, &OknoGlowne::trybDebugZmieniony, this, [this](bool debug) {
         if (!debug && trwa()) zakoncz();   // poza debugiem zawsze prawdziwe dane
@@ -58,7 +60,7 @@ void Pokaz::przelacz()
     if (pytanie.clickedButton() == tak) zakoncz();
 }
 
-bool Pokaz::zacznij()
+bool Pokaz::zacznij(int przyspieszenie)
 {
     if (trwa()) {
         return true;
@@ -80,7 +82,8 @@ bool Pokaz::zacznij()
     m_wypozyczalnia.ustawKolejke(nullptr);
     m_dane = dane;
 
-    m_symulacja = std::make_unique<SymulacjaRuchu>(m_wypozyczalnia, m_dane, pracownicy);
+    m_symulacja = std::make_unique<SymulacjaRuchu>(m_wypozyczalnia, m_dane, pracownicy, m_zegar);
+    m_symulacja->ustawPrzyspieszenie(przyspieszenie);
     connect(m_symulacja.get(), &SymulacjaRuchu::zdarzenie, this, &Pokaz::odswiezEkrany);
 
     m_dok = new QDockWidget("Ruch na żywo", &m_okno);
@@ -91,6 +94,7 @@ bool Pokaz::zacznij()
     m_menu->addAction(m_dok->toggleViewAction());
 
     m_przelacz->setText("Zakończ pokaz…");
+    m_szybki->setVisible(false);
     m_tytulOkna = m_okno.windowTitle();
     m_okno.setWindowTitle(m_tytulOkna + " (POKAZ)");
     emit zmieniono(true);
@@ -124,6 +128,7 @@ bool Pokaz::zakoncz()
     m_dane.reset();
 
     m_przelacz->setText("Zacznij pokaz");
+    m_szybki->setVisible(true);
     m_okno.setWindowTitle(m_tytulOkna);
     emit zmieniono(false);
     odswiezEkrany();

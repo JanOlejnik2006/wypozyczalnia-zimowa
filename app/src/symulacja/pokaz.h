@@ -25,13 +25,14 @@ class QWidget;
 class RepozytoriumPokazu;
 class SymulacjaRuchu;
 class Wypozyczalnia;
+class Zegar;
 
 class Pokaz : public QObject {
     Q_OBJECT
 
 public:
     // kolejka – synchronizacja z serwerem, odłączana na czas pokazu; nullptr = program działa bez niej
-    Pokaz(OknoGlowne& okno, Wypozyczalnia& wypozyczalnia, RepozytoriumPokazu& repozytorium, KolejkaSync* kolejka);
+    Pokaz(OknoGlowne& okno, Wypozyczalnia& wypozyczalnia, RepozytoriumPokazu& repozytorium, KolejkaSync* kolejka, Zegar& zegar);
     ~Pokaz() override;
 
     // Ekran, który zmienia się na żywo, dopóki jest widoczny (schowany odświeży się sam, gdy się pokaże)
@@ -40,7 +41,7 @@ public:
     bool trwa() const;
     SymulacjaRuchu* symulacja() const;   // nullptr = pokaz nie trwa
 
-    bool zacznij();
+    bool zacznij(int przyspieszenie = 1);   // 20 = ruch jak naprawdę, z zegarem 20 razy szybszym
     bool zakoncz();
 
 signals:
@@ -49,6 +50,8 @@ signals:
 private:
     static constexpr int SZEROKOSC_PANELU = 280;
 
+    static constexpr int SZYBKO = 20;
+
     void przelacz();   // z menu; przed zakończeniem pyta
     void odswiezEkrany();
 
@@ -56,11 +59,13 @@ private:
     Wypozyczalnia& m_wypozyczalnia;
     RepozytoriumPokazu& m_repozytorium;
     KolejkaSync* m_kolejka;
+    Zegar& m_zegar;
     std::vector<std::pair<QWidget*, std::function<void()>>> m_ekrany;
     std::shared_ptr<DanePokazu> m_dane;
     std::unique_ptr<SymulacjaRuchu> m_symulacja;
     QMenu* m_menu = nullptr;
     QAction* m_przelacz = nullptr;
+    QAction* m_szybki = nullptr;
     QDockWidget* m_dok = nullptr;
     QString m_tytulOkna;
 };

@@ -72,6 +72,7 @@ public:
 
     bool trybDebug() const;
     void ustawTrybDebug(bool wlaczony);
+    void przelaczTrybDebug();                  // menu: pyta o kod albo wyłącza
     void dodajMenuDebug(QMenu* menu);          // menu widoczne tylko w trybie debugowania
 
     static constexpr const char* KOD_DEBUG = "1234";
@@ -96,7 +97,6 @@ private:
     QWidget* zbudujPanelCzytnika();
     void zbudujPasekStanu();
 
-    void przelaczTrybDebug();                  // menu: pyta o kod albo wyłącza
     void wprowadzUidRecznie();
     void obsluzTag(const QString& uid);
     void odswiezStanCzytnika(Czytnik::Stan stan, const QString& opis);

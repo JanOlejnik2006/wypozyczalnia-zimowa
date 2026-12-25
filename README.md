@@ -14,7 +14,7 @@ Budowanie i testy odpalają się same na GitHubie na Linuksie, Windowsie i macOS
 |---|---|
 | `app/` | aplikacja (C++17, Qt 6) |
 | `czytnik/` | czytnik NFC: program na ESP32-C6 i obudowa |
-| `db/` | baza na serwerze (Supabase): `schema.sql` dla nowej, `aktualizacja-….sql` dla istniejącej – dodatek |
+| `db/` | baza na serwerze (Supabase): `schema.sql` dla nowej, `aktualizacja-….sql` dla istniejącej, `towar.sql` – sprzęt trzech oddziałów – dodatek |
 | `www/` | strona dla klientów: stany magazynowe, cennik, mapa oddziałów, konta i rezerwacje, regulamin i polityka prywatności (serwer w C++) – dodatek |
 
 ## Budowanie
@@ -26,6 +26,8 @@ w `PATH`: `C:\Qt\6.x.x\mingw_64\bin`, `C:\Qt\Tools\mingw…_64\bin`, `C:\Qt\Tool
 
 Najprościej – skrypt, który sam znajdzie Qt, zbuduje i uruchomi aplikację:
 macOS/Linux `app/odpal.sh`, Windows dwuklik na `app\odpal.cmd`.
+
+Symulacja ruchu z zegarem 20 razy szybszym, tylko w pamięci: `app/odpal.sh --symulacja 20` (Windows: `app\odpal.cmd --symulacja 20`), po zalogowaniu kod trybu debugowania.
 
 Ręcznie, z folderu `app/` (tam też trzeba uruchamiać aplikację):
 
@@ -49,6 +51,11 @@ Zanim strona trafi do klientów:
 - Supabase, SQL Editor: `db/aktualizacja-1.6.0.sql` włącza konta i rezerwacje, `db/aktualizacja-1.7.0.sql` rezerwacje przez telefon i godzinę odbioru; `db/zamkniecie-dostepu.sql` zamyka bazę dla klucza publicznego, gdy wszystkie komputery mają już wersję 1.6.0 i klucz tajny
 
 ## Historia wersji
+
+### 1.9.0 (2026-12-25)
+- symulacja ruchu z zegarem 20 razy szybszym: tłok rano i po południu, noc i święta pomijane; z menu trybu debugowania albo `--symulacja 20`
+- pasek stanu pokazuje symulowaną datę i godzinę, pauza zatrzymuje też zegar
+- towar w trzech oddziałach: 522 sztuki w pełnych rozmiarówkach (`db/towar.sql`)
 
 ### 1.8.2 (2026-12-25) – hotfix
 - podgląd wpisywanego PIN-u przy jego ustawianiu i zmianie
