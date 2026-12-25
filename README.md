@@ -48,6 +48,9 @@ Zanim strona trafi do klientów:
 
 ## Historia wersji
 
+### 1.7.1 (2026-12-25) – hotfix
+- strona WWW: wygląd do wyboru u góry strony – jak w systemie (domyślnie), jasny albo ciemny
+
 ### 1.7.0 (2026-12-25)
 - wypożyczenie: najtańsza taryfa i kwoty przed zapisem, kilka zaczętych naraz, dobór rozmiaru, podpowiedź tańszego kompletu, rabat z powodem i rabat stałego klienta, umowa PDF
 - zwrot: wymiana sprzętu, seria zwrotów od różnych klientów, cennik drobnych napraw, przedłużanie kilku wypożyczeń, cofnięcie ostatniej operacji
