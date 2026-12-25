@@ -3,19 +3,19 @@
 //
 // Wymagania prowadzącego:
 //   - POLIMORFIZM        – korzysta z Repozytorium&, StrategiaCeny i Sprzet przez klasy bazowe;
-//   - KLASY WEWNĘTRZNE   – Wypozyczalnia::Wycena, Wypozyczalnia::WynikZwrotu.
+//   - KLASY WEWNĘTRZNE   – Wypozyczalnia::Wycena, Wypozyczalnia::WynikZwrotu, Wypozyczalnia::Operacja.
 //
 // Ustalenia MVP:
 //   - klient z przeterminowanym wypożyczeniem – tylko ostrzeżenie (maPrzeterminowane), nie blokada;
 //   - okres = liczba dni (co najmniej 1), a w taryfie godzinowej liczba godzin (1–24);
 //   - komplet (np. narty + buty + kask) – rabat na cenę jego sztuk, kaucja bez zmian;
-//   - płatność = tylko kwota;
 //   - nieznany tag = komunikat w blad; nowy sprzęt dodaje się osobno (dodajSprzet);
 //   - "dzisiaj" zawsze z Zegar (symulowany czas).
 //
 // Inne oddziały (tylko online): zwrot sprzętu wypożyczonego gdzie indziej, zamówienia i zmiany z serwera –
 // wypozyczalnia_siec.cpp, dane dostarcza SiecOddzialow. Rezerwacje i konta ze strony WWW –
 // wypozyczalnia_rezerwacje.cpp, też przez SiecOddzialow. Poprawianie i usuwanie danych – wypozyczalnia_poprawki.cpp.
+// Płatności, cofanie pomyłek, rabaty i podpowiedzi przy ladzie – wypozyczalnia_lada.cpp.
 //
 // Synchronizacja: po ustawKolejke() każda udana zmiana trafia też do KolejkaSync (wysyła ją SerwerSupabase).
 //
@@ -29,10 +29,12 @@
 #include <QString>
 #include <QStringList>
 #include <memory>
+#include <optional>
 #include <vector>
 
 #include "model/cennik.h"
 #include "model/klient.h"
+#include "model/platnosc.h"
 #include "model/rezerwacja.h"
 #include "model/sprzet.h"
 #include "model/wypozyczenie.h"
@@ -54,6 +56,7 @@ public:
         double rabat = 0.0;     // ile taniej dzięki kompletom
         QStringList komplety;   // nazwy naliczonych kompletów
         QMap<QString, double> ceny;   // UID → cena sztuki po rabacie
+        double rabatDodatkowy = 0.0;  // ręczny albo stałego klienta; też już odjęty od cen
         double doplata = 0.0;   // za sprowadzenie sprzętu z innego oddziału; jest już w cenie
         double kaucja = 0.0;
         double razem = 0.0;     // cena + kaucja – do zapłaty przy wypożyczeniu
@@ -71,6 +74,26 @@ public:
         bool wszystkoZwrocone = false;  // to była ostatnia sztuka – wypożyczenie zamknięte
         double rozliczenie = 0.0;       // gdy wszystkoZwrocone: kaucja − suma kar
                                         // (> 0 zwrot dla klienta, < 0 dopłata klienta)
+    };
+
+    // Klasa wewnętrzna: zmiany zrobione, dopóki ten obiekt istnieje, cofają się razem (cofnij()). Np. zwrot
+    // trzech sztuk i oddanie kaucji to jedna operacja. Bez niego nic się nie zapamiętuje.
+    class Operacja {
+    public:
+        Operacja(Wypozyczalnia& wypozyczalnia, const QString& opis);
+        ~Operacja();
+        Operacja(const Operacja&) = delete;
+        Operacja& operator=(const Operacja&) = delete;
+
+    private:
+        Wypozyczalnia& m_wypozyczalnia;
+    };
+
+    // Klasa wewnętrzna: czego dołożyć, żeby klient dostał rabat za komplet
+    struct Podpowiedz {
+        QString typ;             // pusty = nic się nie opłaca
+        double doplata = 0.0;    // o tyle więcej zapłaci (bez kaucji)
+        double rabat = 0.0;      // o tyle wzrośnie rabat
     };
 
     Wypozyczalnia(Repozytorium& repozytorium, const Zegar& zegar, const QString& oddzial);
@@ -115,13 +138,15 @@ public:
     const Klient* znajdzKlienta(const QString& id) const;
     std::vector<const Klient*> szukajKlientow(const QString& fraza) const;   // telefon lub nazwisko
     bool dodajKlienta(const QString& imie, const QString& nazwisko, const QString& telefon,
-                      QString* idNowego = nullptr, QString* blad = nullptr);
+                      QString* idNowego = nullptr, QString* blad = nullptr, const Klient::Dodatki& dodatki = {});
     // Klient, który już jest na liście z tym nazwiskiem i telefonem – żeby nie dodać go drugi raz; nullptr = nie ma
     const Klient* takiSamKlient(const QString& nazwisko, const QString& telefon) const;
     bool maPrzeterminowane(const QString& idKlienta) const;  // do ostrzeżenia przy wypożyczeniu
     QSet<QString> spoznieni() const;   // to samo dla całej listy klientów naraz: ID z przeterminowanym wypożyczeniem
     bool zmienKlienta(const QString& id, const QString& imie, const QString& nazwisko, const QString& telefon,
-                      QString* blad = nullptr);
+                      QString* blad = nullptr, const Klient::Dodatki* dodatki = nullptr);   // nullptr = bez zmian
+    // Dwa wpisy tej samej osoby: wypożyczenia przechodzą na pierwszy, drugi znika, a braki pierwszego uzupełnia
+    bool polaczKlientow(const QString& idZostaje, const QString& idZnika, QString* blad = nullptr);
     // Na prośbę klienta; nullptr + blad, gdy ma niezwrócony sprzęt albo rozliczenia trzeba jeszcze trzymać
     const Klient* klientDoUsuniecia(const QString& id, QString* blad = nullptr) const;
     bool usunKlienta(const QString& id, QString* blad = nullptr);
@@ -133,16 +158,20 @@ public:
     const Sprzet* sprzetDoWypozyczenia(const QString& uid, QString* blad = nullptr) const;
     // ile – liczba dni, a w taryfie godzinowej godzin; rezerwacja – wydawana rezerwacja ze strony WWW, jej cena obowiązuje
     Wycena wycen(const QStringList& uidy, int ile, const QString& taryfa = "dzienna",
-                 const Rezerwacja* rezerwacja = nullptr, bool sprowadzone = false) const;
+                 const Rezerwacja* rezerwacja = nullptr, bool sprowadzone = false,
+                 const Cennik::Rabat& rabat = {}) const;
     // Dzienna, weekendowa albo tygodniowa – ta, w której te sztuki kosztują najmniej (tak samo wybiera strona WWW)
     QString najtanszaTaryfa(const QStringList& uidy, int dni) const;
     bool zInnegoOddzialu(const QString& uid) const;   // stoi u nas, ale należy do innego oddziału
     // To samo dla dowolnych sztuk i dnia odbioru – tak liczy też strona WWW (rezerwacje)
+    // Cena rezerwacji: rodzaje zamiast konkretnych sztuk, w najtańszej taryfie (jej klucz w taryfa)
+    static Wycena wycenRezerwacje(const QList<Rezerwacja::Pozycja>& pozycje, const Cennik& cennik, const QDate& od, int dni,
+                                  QString* taryfa = nullptr);
     static Wycena wycenZestaw(const std::vector<const Sprzet*>& sztuki, const Cennik& cennik,
                               const StrategiaCeny& strategia, const QDate& od, int ile);
     bool wypozycz(const QString& idKlienta, const QStringList& uidy, int ile,
                   QString* idNowego = nullptr, QString* blad = nullptr, const QString& taryfa = "dzienna",
-                  const Rezerwacja* rezerwacja = nullptr, bool sprowadzone = false);
+                  const Rezerwacja* rezerwacja = nullptr, bool sprowadzone = false, const Cennik::Rabat& rabat = {});
     // sprowadzone – klient zamówił sprzęt z innego oddziału: dopłata z oplaty.txt za każdą taką sztukę
     // W tej samej taryfie: dodatkowe dni albo (godzinowa) godziny
     bool przedluz(const QString& idWypozyczenia, int dodatkowe,
@@ -151,6 +180,23 @@ public:
     double kosztPrzedluzenia(const QString& idWypozyczenia, int dodatkowe) const;
     // Inna sztuka tego samego typu w tej samej cenie, np. za małe buty; niesprawna = stara idzie do serwisu, bez opłaty
     bool wymien(const QString& uidStarej, const QString& uidNowej, bool niesprawna, QString* blad = nullptr);
+
+    Cennik::Rabat rabatStalegoKlienta(const QString& idKlienta) const;   // 0 %, gdy jeszcze się nie należy
+    Podpowiedz podpowiedzKompletu(const QStringList& uidy, int ile, const QString& taryfa) const;
+    // Nazwy wolnych sztuk w zamian za niedostępną: ten sam rodzaj i rozmiar, a gdy ich nie ma – najbliższe rozmiary
+    QStringList podobneWolne(const QString& uid) const;
+
+    // --- Płatności ---
+    // Kwota ujemna = oddane klientowi; zero się nie zapisuje
+    bool dodajPlatnosc(const QString& idWypozyczenia, double kwota, FormaPlatnosci forma, const QString& opis,
+                       QString* blad = nullptr);
+    const std::vector<Platnosc>& platnosci() const;
+
+    // --- Cofanie pomyłek ---
+    QString doCofniecia() const;           // opis ostatniej operacji; pusty = nie ma czego cofnąć
+    double pieniadzeDoCofniecia() const;   // ile przyjęto (+) albo oddano (−) w tej operacji
+    // Wypożyczenie zostaje jako „cofnięte” za 0 zł, zwrot otwiera umowę z powrotem, przedłużenie wraca do starego terminu
+    bool cofnij(QString* blad = nullptr);
 
     // --- Zwrot ---
     // Otwarte wypożyczenie, w którym jest niezwrócona sztuka o tym UID (nullptr = brak)
@@ -210,6 +256,20 @@ public:
     std::vector<const Wypozyczenie*> szukajOtwartych(const QString& fraza) const;
 
 private:
+    // Jedna zmiana w operacji, którą można cofnąć
+    struct Krok {
+        struct Sztuka {
+            QString uid;
+            StanSprzetu przed;
+            QString lokalizacja;   // przed zmianą
+            StanSprzetu po;
+        };
+        QString idWypozyczenia;
+        std::optional<Wypozyczenie> przed;   // brak = to było nowe wypożyczenie
+        std::vector<Sztuka> sprzet;
+    };
+    void zapamietaj(Krok krok);   // tylko w trakcie Operacja
+
     const StrategiaCeny* znajdzStrategie(const QString& klucz) const;   // nullptr = nie ma takiej
     // Ceny sztuk za okres liczony od podanego dnia, z rabatami za komplety
     Wycena policz(const QStringList& uidy, const QDate& od, int ile, const StrategiaCeny& strategia) const;
@@ -224,7 +284,8 @@ private:
     QString noweIdWypozyczenia() const;    // "<ODDZIAL>-000123"
     QString noweIdKlienta() const;         // "K000001"
     // Czyści pola i sprawdza je; wspólne dla nowego i poprawianego klienta
-    static bool sprawdzKlienta(QString& imie, QString& nazwisko, QString& telefon, QString* blad);
+    static bool sprawdzKlienta(QString& imie, QString& nazwisko, QString& telefon, bool grupa, QString* blad);
+    static Klient::Dodatki czysteDodatki(Klient::Dodatki dodatki);
     // Zapisuje m_klienci, a gdy się nie uda, przywraca listę sprzed zmiany
     bool zapiszKlientow(std::vector<Klient> poprzedni, QString* blad);
     QMap<QString, QDate> terminyDanych() const;   // ID klienta → do kiedy trzymać dane; bez wypożyczeń nie ma go na liście
@@ -255,5 +316,13 @@ private:
     std::vector<std::unique_ptr<StrategiaCeny>> m_strategie;   // pierwsza = dzienna
     KolejkaSync* m_kolejka = nullptr;
     int m_numerZSerwera = 0;
+    std::vector<Platnosc> m_platnosci;
+
+    bool m_trwaOperacja = false;
+    QString m_opisOperacji;
+    std::vector<Krok> m_kroki;             // ostatnia operacja
+    std::size_t m_platnosciPrzed = 0;      // jej płatności: od tej…
+    std::size_t m_platnosciPo = 0;         // …do tej (bez niej)
+    QMap<QString, int> m_zostaloPo;        // wypożyczenie → ile sztuk miał klient po operacji
     QList<Rezerwacja> m_rezerwacje;
 };

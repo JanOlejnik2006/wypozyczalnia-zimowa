@@ -59,7 +59,9 @@ QString Dokument::html() const
                    "<td width='50%' align='center'>%10<br><small>podpis klienta</small></td></tr></table></body></html>")
         .arg(tytul().toHtmlEscaped(), "Oddział " + m_wypozyczalnia.oddzial().toHtmlEscaped(),
              (m_wypozyczenie.otwarte() ? m_wypozyczenie.dataOd() : m_wypozyczenie.koniec()).toString("dd.MM.yyyy"), zFirmy("nazwa"), zFirmy("adres"), zFirmy("nip"),
-             klient ? klient->pelneNazwisko().toHtmlEscaped() : DO_WPISANIA,
+             klient ? klient->pelneNazwisko().toHtmlEscaped()
+                          + (klient->grupa() ? "<br>opiekun: " + klient->dodatki().opiekun.toHtmlEscaped() : QString())
+                    : DO_WPISANIA,
              klient && !klient->telefon().isEmpty() ? klient->telefon().toHtmlEscaped() : DO_WPISANIA, tresc())
         .arg(DO_WPISANIA);
 }
@@ -140,7 +142,9 @@ QString Umowa::tresc() const
                    "<li>Kaucję oddajemy po zwrocie całego sprzętu, po odjęciu naliczonych opłat.</li>"
                    "</ol>")
         .arg(tabela, m_wypozyczenie.poczatek().toString(godziny ? "dd.MM.yyyy HH:mm" : "dd.MM.yyyy"), m_wypozyczenie.opisTerminu(),
-             m_wypozyczenie.opisOkresu(), zl(m_wypozyczenie.sumaCen()), zl(m_wypozyczenie.kaucja()),
+             m_wypozyczenie.opisOkresu(), zl(m_wypozyczenie.sumaCen())
+                 + (m_wypozyczenie.uwagi().isEmpty() ? QString() : " (" + m_wypozyczenie.uwagi().toHtmlEscaped() + ")"),
+             zl(m_wypozyczenie.kaucja()),
              zl(m_wypozyczenie.sumaCen() + m_wypozyczenie.kaucja()),
              zl(m_wypozyczalnia.cennik().oplaty().zwrotWInnymOddziale));
 }

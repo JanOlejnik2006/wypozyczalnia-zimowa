@@ -210,7 +210,7 @@ void Konta::podaj(const Zapytanie& zapytanie, const Odpowiadanie& odpowiedz, boo
     // Wszystko, co strona wie o kliencie, jednym zapytaniem – oprócz skrótu hasła
     m_baza.pobierz("konta?id=eq." + sesja.idKonta
                        + "&select=email,imie,nazwisko,telefon,regulamin,utworzono,"
-                         "rezerwacje(id,oddzial,data_od,data_do,pozycje,cena,kaucja,status,utworzono),"
+                         "rezerwacje(*),"
                          "wypozyczenia(id,oddzial,data_od,data_do,kaucja,status,"
                          "pozycje_wypozyczenia(cena,kara,data_zwrotu,sprzet(nazwa)))"
                          "&rezerwacje.order=data_od.desc&wypozyczenia.order=data_od.desc",

@@ -44,3 +44,23 @@ const Cennik::Oplaty& Cennik::oplaty() const
 {
     return m_oplaty;
 }
+
+void Cennik::ustawZasady(const Zasady& zasady)
+{
+    m_zasady = zasady;
+}
+
+const Cennik::Zasady& Cennik::zasady() const
+{
+    return m_zasady;
+}
+
+void Cennik::dodajNaprawe(const Naprawa& naprawa)
+{
+    m_naprawy.push_back(naprawa);
+}
+
+const std::vector<Cennik::Naprawa>& Cennik::naprawy() const
+{
+    return m_naprawy;
+}

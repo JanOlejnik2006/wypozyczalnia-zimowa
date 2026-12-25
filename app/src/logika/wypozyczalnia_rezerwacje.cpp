@@ -8,6 +8,7 @@
 #include <iterator>
 
 #include "dane/repozytorium.h"
+#include "logika/strategia_ceny.h"
 #include "logika/zegar.h"
 
 void Wypozyczalnia::ustawRezerwacje(const QList<Rezerwacja>& rezerwacje)
@@ -86,6 +87,34 @@ void Wypozyczalnia::zastosujRezerwacje(Wycena& wycena, const QStringList& uidy, 
         wycena.cena = rezerwacja.cena();
     }
     wycena.razem = wycena.cena + wycena.kaucja;
+}
+
+Wypozyczalnia::Wycena Wypozyczalnia::wycenRezerwacje(const QList<Rezerwacja::Pozycja>& pozycje, const Cennik& cennik,
+                                                     const QDate& od, int dni, QString* taryfa)
+{
+    // Cena zależy tylko od typu sprzętu, więc zamiast konkretnych sztuk wystarczą przykładowe (UID = numer pozycji)
+    std::vector<std::unique_ptr<Sprzet>> przyklady;
+    std::vector<const Sprzet*> sztuki;
+    for (const Rezerwacja::Pozycja& p : pozycje) {
+        przyklady.push_back(Sprzet::utworz(p.typ(), QString::number(przyklady.size()), p.opis()));
+        sztuki.push_back(przyklady.back().get());
+    }
+    // Polimorfizm: ta sama wycena trzema taryfami, klient dostaje najtańszą
+    const CenaDzienna dzienna(cennik);
+    const CenaWeekendowa weekendowa(cennik);
+    const CenaTygodniowa tygodniowa(cennik);
+    Wycena najlepsza;
+    QString klucz;
+    for (const StrategiaCeny* strategia : {static_cast<const StrategiaCeny*>(&dzienna), static_cast<const StrategiaCeny*>(&weekendowa),
+                                           static_cast<const StrategiaCeny*>(&tygodniowa)}) {
+        if (!strategia->dostepna()) continue;
+        const Wycena w = wycenZestaw(sztuki, cennik, *strategia, od, dni);
+        if (!klucz.isEmpty() && w.cena >= najlepsza.cena) continue;
+        najlepsza = w;
+        klucz = strategia->klucz();
+    }
+    if (taryfa) *taryfa = klucz;
+    return najlepsza;
 }
 
 // ------------------------------------------------------------------ czy starczy sprzętu

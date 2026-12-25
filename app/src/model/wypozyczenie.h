@@ -6,10 +6,11 @@
 // Okres: od dataOd do dataDo (planowany zwrot), liczba dni = dataOd.daysTo(dataDo), co najmniej 1.
 // Zwrot po dataDo = spóźnienie. Zwrot częściowy: każda pozycja ma własną datę zwrotu.
 // Taryfa godzinowa: liczba godzin i godzina wydania; dataDo = dzień, w którym mija termin.
-// Płatność = tylko kwota (bez formy płatności).
+// Wpłaty i formy płatności: model/platnosc.h.
 //
 // Pliki (daty jako yyyy-MM-dd, kwoty z kropką):
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi
+//                     uwagi – np. "rabat 10%: stały klient"; "cofnięte" = pomyłka, wypożyczenia nie było
 //                     status: otwarte / zamkniete; taryfa: StrategiaCeny::klucz();
 //                     godzina_od (HH:mm) i godziny tylko w taryfie godzinowej
 //                     pracownik – login osoby, która wydała sprzęt
@@ -81,6 +82,8 @@ public:
     QString opisOkresu() const;       // "3 dni", "2 godz."
     QString opisTerminu() const;      // "24.12.2026", a na godziny "24.12.2026 14:30"
     double kaucja() const;
+    QString uwagi() const;
+    bool cofniete() const;            // pomyłka cofnięta zaraz po zapisaniu – raporty takie pomijają
     StatusWypozyczenia status() const;
     bool otwarte() const;
 
@@ -110,6 +113,9 @@ public:
     void ustawTaryfe(const QString& taryfa);
     void ustawGodziny(const QTime& godzinaOd, int godziny);   // przelicza też dataDo
     void ustawKaucje(double kaucja);
+    void ustawUwagi(const QString& uwagi);
+    void oznaczCofniete(const QDate& dzien);           // wszystko oddane za 0 zł, bez kaucji, zamknięte
+    void ustawKlienta(const QString& idKlienta);       // po połączeniu dwóch wpisów tej samej osoby
     void zamknij();
 
 private:
@@ -120,6 +126,7 @@ private:
     QDate m_dataDo;
     double m_kaucja = 0.0;
     QString m_pracownik;
+    QString m_uwagi;
     QString m_taryfa = "dzienna";
     QTime m_godzinaOd;
     int m_godziny = 0;

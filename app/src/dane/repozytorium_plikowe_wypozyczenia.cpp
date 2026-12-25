@@ -7,8 +7,9 @@
 //   liczba(tekst, wynik), kwota(wartosc), opisBledu(plik, rekord, opis)
 //
 // Formaty (daty yyyy-MM-dd, kwoty z kropką):
-//   klienci.txt       id;imie;nazwisko;telefon
-//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik
+//   klienci.txt       id;imie;nazwisko;telefon;konto;wzrost;but;din;opiekun
+//   wypozyczenia.txt  id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi
+//   platnosci.txt     czas;wypozyczenie;kwota;forma;opis;pracownik
 //   pozycje.txt       wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi     data_zwrotu pusta = niezwrócona
 //   pracownicy.txt    login;imie;nazwisko;skrot_pin
 
@@ -24,6 +25,7 @@ const char* PLIK_KLIENTOW = "klienci.txt";
 const char* PLIK_PRACOWNIKOW = "pracownicy.txt";
 const char* PLIK_WYPOZYCZEN = "wypozyczenia.txt";
 const char* PLIK_POZYCJI = "pozycje.txt";
+const char* PLIK_PLATNOSCI = "platnosci.txt";
 const char* FORMAT_DATY = "yyyy-MM-dd";
 const char* FORMAT_GODZINY = "HH:mm";
 
@@ -44,7 +46,7 @@ QDate dataZTekstu(const QString& tekst)
 bool RepozytoriumPlikowe::wczytajKlientow(std::vector<Klient>& wynik, QString* blad)
 {
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_KLIENTOW, {4, 5}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_KLIENTOW, {9, 5, 4}, rekordy, blad)) {
         return false;
     }
 
@@ -66,7 +68,8 @@ bool RepozytoriumPlikowe::wczytajKlientow(std::vector<Klient>& wynik, QString* b
         }
         identyfikatory.insert(id);
         klienci.emplace_back(id, rekord.pola[1], rekord.pola[2], rekord.pola[3]);
-        klienci.back().ustawKonto(rekord.pola.value(4));
+        klienci.back().ustawKonto(rekord.pola[4]);
+        klienci.back().ustawDodatki({rekord.pola[5].toInt(), rekord.pola[6], rekord.pola[7], rekord.pola[8]});
     }
 
     wynik = std::move(klienci);
@@ -77,9 +80,11 @@ bool RepozytoriumPlikowe::zapiszKlientow(const std::vector<Klient>& klienci, QSt
 {
     std::vector<QStringList> rekordy;
     for (const Klient& klient : klienci) {
-        rekordy.push_back({klient.id(), klient.imie(), klient.nazwisko(), klient.telefon(), klient.konto()});
+        rekordy.push_back({klient.id(), klient.imie(), klient.nazwisko(), klient.telefon(), klient.konto(),
+                           klient.dodatki().wzrost > 0 ? QString::number(klient.dodatki().wzrost) : QString(),
+                           klient.dodatki().but, klient.dodatki().din, klient.dodatki().opiekun});
     }
-    return zapiszRekordy(PLIK_KLIENTOW, "id;imie;nazwisko;telefon;konto", rekordy, blad);
+    return zapiszRekordy(PLIK_KLIENTOW, "id;imie;nazwisko;telefon;konto;wzrost;but;din;opiekun", rekordy, blad);
 }
 
 // ------------------------------------------------------------------ pracownicy
@@ -124,7 +129,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
 {
     // 1. Wypożyczenia
     std::vector<Rekord> rekordy;
-    if (!wczytajRekordy(PLIK_WYPOZYCZEN, {11, 10, 7}, rekordy, blad)) {
+    if (!wczytajRekordy(PLIK_WYPOZYCZEN, {12, 11, 10, 7}, rekordy, blad)) {
         return false;
     }
 
@@ -162,6 +167,7 @@ bool RepozytoriumPlikowe::wczytajWypozyczenia(std::vector<Wypozyczenie>& wynik, 
 
         Wypozyczenie wypozyczenie(id, rekord.pola[1], rekord.pola[2], od, doDnia, kaucja);
         wypozyczenie.ustawPracownika(rekord.pola[10]);
+        wypozyczenie.ustawUwagi(rekord.pola[11]);
         if (!rekord.pola[7].isEmpty()) {
             wypozyczenie.ustawTaryfe(rekord.pola[7]);   // czy taka jest, sprawdza Wypozyczalnia
         }
@@ -225,7 +231,7 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
         naglowki.push_back({w.id(), w.idKlienta(), w.oddzial(), dataNaTekst(w.dataOd()), dataNaTekst(w.dataDo()),
                             kwota(w.kaucja()), statusNaTekst(w.status()), w.taryfa(),
                             w.godziny() > 0 ? w.godzinaOd().toString(FORMAT_GODZINY) : QString(),
-                            w.godziny() > 0 ? QString::number(w.godziny()) : QString(), w.pracownik()});
+                            w.godziny() > 0 ? QString::number(w.godziny()) : QString(), w.pracownik(), w.uwagi()});
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
             pozycje.push_back({w.id(), p.uid(), kwota(p.cena()), dataNaTekst(p.dataZwrotu()), kwota(p.kara()),
                                p.pracownikZwrotu(), p.uwagi()});
@@ -234,7 +240,46 @@ bool RepozytoriumPlikowe::zapiszWypozyczenia(const std::vector<Wypozyczenie>& wy
 
     // Najpierw wypożyczenia, potem pozycje: gdyby drugi zapis się nie udał, pliki dalej dadzą się
     // wczytać (pozycja bez wypożyczenia byłaby błędem odczytu, wypożyczenie bez pozycji nie jest).
-    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik",
+    return zapiszRekordy(PLIK_WYPOZYCZEN, "id;klient;oddzial;od;do;kaucja;status;taryfa;godzina_od;godziny;pracownik;uwagi",
                          naglowki, blad)
         && zapiszRekordy(PLIK_POZYCJI, "wypozyczenie;uid;cena;data_zwrotu;kara;pracownik;uwagi", pozycje, blad);
+}
+
+// ------------------------------------------------------------------ płatności
+
+bool RepozytoriumPlikowe::wczytajPlatnosci(std::vector<Platnosc>& wynik, QString* blad)
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_PLATNOSCI, {6}, rekordy, blad)) {
+        return false;
+    }
+    std::vector<Platnosc> platnosci;
+    for (const Rekord& rekord : rekordy) {
+        Platnosc p;
+        p.czas = QDateTime::fromString(rekord.pola[0], Qt::ISODate);
+        p.wypozyczenie = rekord.pola[1];
+        p.forma = rekord.pola[3] == formaNaTekst(FormaPlatnosci::Karta) ? FormaPlatnosci::Karta : FormaPlatnosci::Gotowka;
+        p.opis = rekord.pola[4];
+        p.pracownik = rekord.pola[5];
+        QString problem;
+        if (!p.czas.isValid())                             problem = "niepoprawny czas „" + rekord.pola[0] + "”";
+        else if (!liczba(rekord.pola[2], p.kwota))         problem = "niepoprawna kwota „" + rekord.pola[2] + "”";
+        else if (rekord.pola[3] != formaNaTekst(p.forma))  problem = "nieznana forma płatności „" + rekord.pola[3] + "”";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_PLATNOSCI, rekord, problem);
+            return false;
+        }
+        platnosci.push_back(p);
+    }
+    wynik = std::move(platnosci);
+    return true;
+}
+
+bool RepozytoriumPlikowe::zapiszPlatnosci(const std::vector<Platnosc>& platnosci, QString* blad)
+{
+    std::vector<QStringList> rekordy;
+    for (const Platnosc& p : platnosci) {
+        rekordy.push_back({p.czas.toString(Qt::ISODate), p.wypozyczenie, kwota(p.kwota), formaNaTekst(p.forma), p.opis, p.pracownik});
+    }
+    return zapiszRekordy(PLIK_PLATNOSCI, "czas;wypozyczenie;kwota;forma;opis;pracownik", rekordy, blad);
 }

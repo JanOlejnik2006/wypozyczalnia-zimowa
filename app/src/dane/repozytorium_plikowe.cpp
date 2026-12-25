@@ -24,6 +24,8 @@ const char* PLIK_CENNIKA = "cennik.txt";
 const char* PLIK_KOMPLETOW = "komplety.txt";
 const char* PLIK_OPLAT = "oplaty.txt";
 const char* PLIK_ODDZIALOW = "oddzialy.txt";
+const char* PLIK_ZASAD = "zasady.txt";
+const char* PLIK_NAPRAW = "naprawy.txt";
 
 }  // namespace
 
@@ -45,7 +47,7 @@ bool RepozytoriumPlikowe::przygotuj(QString* blad, const QString& oddzial)
         noweDane = noweDane && !QFile::exists(sciezka(nazwa));
     }
     // Wypożyczenia na końcu: gdy kopiowanie się przerwie, zostaje sam sprzęt i klienci – spójne dane
-    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ODDZIALOW, "firma.txt", "pracownicy.txt", PLIK_KLIENTOW};
+    QStringList pliki{PLIK_CENNIKA, PLIK_KOMPLETOW, PLIK_OPLAT, PLIK_ZASAD, PLIK_NAPRAW, PLIK_ODDZIALOW, "firma.txt", "pracownicy.txt", PLIK_KLIENTOW};
     if (przykladDlaOddzialu(oddzial)) {
         pliki << PLIK_SPRZETU;
         if (noweDane) pliki << PLIK_WYPOZYCZEN << PLIK_POZYCJI;
@@ -174,7 +176,8 @@ bool RepozytoriumPlikowe::wczytajCennik(Cennik& wynik, QString* blad)
         if (blad) *blad = "brak cennika – plik " + sciezka(PLIK_CENNIKA) + " jest pusty albo go nie ma";
         return false;
     }
-    if (!wczytajKomplety(cennik, blad) || !wczytajOplaty(cennik, blad)) {
+    if (!wczytajKomplety(cennik, blad) || !wczytajOplaty(cennik, blad) || !wczytajZasady(cennik, blad)
+        || !wczytajNaprawy(cennik, blad)) {
         return false;
     }
     wynik = cennik;
@@ -206,6 +209,55 @@ bool RepozytoriumPlikowe::wczytajOplaty(Cennik& cennik, QString* blad) const
         }
     }
     cennik.ustawOplaty(oplaty);
+    return true;
+}
+
+bool RepozytoriumPlikowe::wczytajZasady(Cennik& cennik, QString* blad) const
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_ZASAD, {2}, rekordy, blad)) {
+        return false;
+    }
+    Cennik::Zasady zasady;
+    for (const Rekord& rekord : rekordy) {
+        const QString& nazwa = rekord.pola[0];
+        double wartosc = 0.0;
+        QString problem;
+        if (!liczba(rekord.pola[1], wartosc) || wartosc < 0 || wartosc > (nazwa == "staly_klient_rabat" ? 99 : 1000))
+                                                  problem = "niepoprawna wartość „" + rekord.pola[1] + "”";
+        else if (nazwa == "staly_klient_od")      zasady.stalyKlientOd = int(wartosc);
+        else if (nazwa == "staly_klient_rabat")   zasady.stalyKlientRabat = wartosc;
+        else if (nazwa == "przeglad_co")          zasady.przegladCo = int(wartosc);
+        else if (nazwa == "blokada_minut")        zasady.blokadaMinut = int(wartosc);
+        else                                      problem = "nieznana zasada „" + nazwa + "”";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_ZASAD, rekord, problem);
+            return false;
+        }
+    }
+    cennik.ustawZasady(zasady);
+    return true;
+}
+
+bool RepozytoriumPlikowe::wczytajNaprawy(Cennik& cennik, QString* blad) const
+{
+    std::vector<Rekord> rekordy;
+    if (!wczytajRekordy(PLIK_NAPRAW, {3}, rekordy, blad)) {
+        return false;
+    }
+    for (const Rekord& rekord : rekordy) {
+        Cennik::Naprawa naprawa{rekord.pola[0], rekord.pola[1], 0.0};
+        QString problem;
+        if (!cennik.zawiera(naprawa.typ))    problem = "brak typu „" + naprawa.typ + "” w cenniku";
+        else if (naprawa.nazwa.isEmpty())    problem = "brak nazwy naprawy";
+        else if (!liczba(rekord.pola[2], naprawa.kwota) || naprawa.kwota < 0)
+                                             problem = "niepoprawna kwota „" + rekord.pola[2] + "”";
+        if (!problem.isEmpty()) {
+            if (blad) *blad = opisBledu(PLIK_NAPRAW, rekord, problem);
+            return false;
+        }
+        cennik.dodajNaprawe(naprawa);
+    }
     return true;
 }
 

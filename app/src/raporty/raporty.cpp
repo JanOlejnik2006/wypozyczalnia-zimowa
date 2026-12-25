@@ -50,6 +50,7 @@ std::vector<Wynik> popularnoscSztuk(const Wypozyczalnia& wypozyczalnia)
         wgUid.insert(sztuka->uid(), {sztuka->nazwa(), sztuka->uid(), sztuka->typ(), 0, 0.0});
     }
     for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
+        if (w.cofniete()) continue;
         for (const Wypozyczenie::Pozycja& p : w.pozycje()) {
             const auto wynik = wgUid.find(p.uid());
             if (wynik == wgUid.end()) continue;
@@ -138,7 +139,7 @@ std::vector<Raport::Wiersz> RaportPrzychodu::wiersze(const Wypozyczalnia& wypozy
     // Od najstarszego wypożyczenia
     std::vector<const Wypozyczenie*> lista;
     for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
-        if (wOkresie(w.dataOd())) lista.push_back(&w);
+        if (!w.cofniete() && wOkresie(w.dataOd())) lista.push_back(&w);
     }
     std::stable_sort(lista.begin(), lista.end(), [](const Wypozyczenie* a, const Wypozyczenie* b) {
         return a->dataOd() < b->dataOd();
@@ -165,7 +166,7 @@ QStringList RaportPrzychodu::podsumowanie(const Wypozyczalnia& wypozyczalnia) co
     double kary = 0.0;
     int ile = 0;
     for (const Wypozyczenie& w : wypozyczalnia.wypozyczenia()) {
-        if (!wOkresie(w.dataOd())) continue;
+        if (w.cofniete() || !wOkresie(w.dataOd())) continue;
         ++ile;
         ceny += w.sumaCen();
         kary += w.sumaKar();

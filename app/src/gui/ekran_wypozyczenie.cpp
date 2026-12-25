@@ -5,6 +5,9 @@
 #include <QCheckBox>
 #include <QComboBox>
 #include <QDateEdit>
+#include <QDialogButtonBox>
+#include <QDoubleSpinBox>
+#include <QFormLayout>
 #include <QFrame>
 #include <QGroupBox>
 #include <QHBoxLayout>
@@ -13,6 +16,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMenu>
 #include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
@@ -21,8 +25,11 @@
 
 #include "dane/siec_oddzialow.h"
 #include "dokumenty/dokument.h"
+#include "gui/cofanie.h"
 #include "gui/kwota.h"
+#include "gui/okno_doboru.h"
 #include "gui/okno_klienta.h"
+#include "gui/pasek_platnosci.h"
 #include "logika/strategia_ceny.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -56,7 +63,11 @@ EkranWypozyczenie::EkranWypozyczenie(Wypozyczalnia& wypozyczalnia, QWidget* rodz
     auto* umowa = new QPushButton("Umowa (PDF)");
     auto* ukladOstatniego = new QHBoxLayout(m_ostatnie);
     ukladOstatniego->addWidget(m_opisOstatniego, 1);
+    m_cofnij = new QPushButton("Cofnij");
+    m_cofnij->setToolTip("Pomyłka: sprzęt znów jest wolny, a dane wracają do formularza");
+    ukladOstatniego->addWidget(m_cofnij);
     ukladOstatniego->addWidget(umowa);
+    connect(m_cofnij, &QPushButton::clicked, this, &EkranWypozyczenie::cofnijOstatnie);
     uklad->addWidget(m_ostatnie);
     m_ostatnie->hide();
     connect(umowa, &QPushButton::clicked, this, [this] {
@@ -146,9 +157,17 @@ QWidget* EkranWypozyczenie::zbudujSprzet()
     uklad->addWidget(m_odlozone);
 
     m_usun = new QPushButton("Usuń zaznaczone z listy");
+    auto* dobierz = new QPushButton("Dobierz rozmiar…");
+    dobierz->setToolTip("Co z wolnego sprzętu pasuje na wzrost i stopę klienta");
+    m_podpowiedz = new QLabel;
+    m_podpowiedz->setWordWrap(true);
+    m_podpowiedz->setStyleSheet(QString("color: %1;").arg(KOLOR_OK));
+    uklad->addWidget(m_podpowiedz);
     auto* przyciski = new QHBoxLayout;
+    przyciski->addWidget(dobierz);
     przyciski->addStretch();
     przyciski->addWidget(m_usun);
+    connect(dobierz, &QPushButton::clicked, this, &EkranWypozyczenie::dobierz);
     uklad->addLayout(przyciski);
 
     connect(m_usun, &QPushButton::clicked, this, &EkranWypozyczenie::usunZaznaczone);
@@ -206,9 +225,22 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
     uklad->addWidget(m_razem);
     uklad->addStretch();
 
+    m_rabat = new QPushButton("Rabat…");
+    uklad->addWidget(m_rabat);
+    uklad = new QHBoxLayout;
+    calosc->addLayout(uklad);
+    m_platnosc = new PasekPlatnosci;
+    uklad->addWidget(m_platnosc, 1);
+    m_odlozoneNaChwile = new QPushButton;
+    m_odlozoneNaChwile->setMenu(new QMenu(m_odlozoneNaChwile));
+    m_odlozoneNaChwile->hide();
+    m_odloz = new QPushButton("Odłóż na chwilę");
+    m_odloz->setToolTip("Klient jeszcze przymierza? Obsłuż następnego i wróć do tego wypożyczenia");
     auto* wyczysc = new QPushButton("Wyczyść");
     m_wypozycz = new QPushButton("Wypożycz");
     m_wypozycz->setDefault(true);
+    uklad->addWidget(m_odlozoneNaChwile);
+    uklad->addWidget(m_odloz);
     uklad->addWidget(wyczysc);
     uklad->addWidget(m_wypozycz);
 
@@ -219,6 +251,8 @@ QWidget* EkranWypozyczenie::zbudujPodsumowanie()
     });
     connect(m_sprowadzone, &QCheckBox::toggled, this, &EkranWypozyczenie::odswiezWycene);
     connect(wyczysc, &QPushButton::clicked, this, &EkranWypozyczenie::wyczysc);
+    connect(m_odloz, &QPushButton::clicked, this, &EkranWypozyczenie::odlozNaChwile);
+    connect(m_rabat, &QPushButton::clicked, this, &EkranWypozyczenie::zmienRabat);
     connect(m_wypozycz, &QPushButton::clicked, this, &EkranWypozyczenie::zatwierdz);
     return grupa;
 }
@@ -272,7 +306,9 @@ void EkranWypozyczenie::wybierzKlienta()
         m_wybranyKlient->setText(QString("<span style='color:%1'>Nie wybrano klienta</span>").arg(KOLOR_SZARY));
         m_ostrzezenie->clear();
     } else {
-        m_wybranyKlient->setText("Klient: <b>" + klient->pelneNazwisko().toHtmlEscaped() + "</b> (" + klient->id() + ")");
+        m_wybranyKlient->setText("Klient: <b>" + klient->pelneNazwisko().toHtmlEscaped() + "</b> (" + klient->id() + ")"
+                                 + (klient->grupa() ? "<br>opiekun: " + klient->dodatki().opiekun.toHtmlEscaped() : QString())
+                                 + (klient->opisMiar().isEmpty() ? QString() : "<br>" + klient->opisMiar().toHtmlEscaped()));
         // Ustalenie MVP: tylko ostrzeżenie, wypożyczyć można
         m_ostrzezenie->setText(m_wypozyczalnia.maPrzeterminowane(klient->id())
                                    ? "Uwaga: klient ma przeterminowane wypożyczenie"
@@ -399,8 +435,16 @@ void EkranWypozyczenie::obsluzTag(const QString& uid)
     QString blad;
     const Sprzet* sztuka = m_wypozyczalnia.sprzetDoWypozyczenia(u, &blad);
     if (!sztuka) {
+        const QStringList podobne = m_wypozyczalnia.podobneWolne(u);
+        if (!podobne.isEmpty()) blad += ". Podobne wolne: " + podobne.join(", ");
         emit komunikat(blad, true);
         return;
+    }
+    for (const Zaczete& z : m_zaczete) {
+        if (z.uidy.contains(u)) {
+            emit komunikat(sztuka->nazwa() + " jest w odłożonym wypożyczeniu: " + opisZaczetego(z), true);
+            return;
+        }
     }
     m_uidy.append(u);
     odswiezSprzet();
@@ -495,7 +539,7 @@ void EkranWypozyczenie::odswiezWycene()
         return m_wypozyczalnia.zInnegoOddzialu(uid);
     }));
     const QString klucz = taryfa();
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, klucz, rezerwacja, sprowadzone());
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, klucz, rezerwacja, sprowadzone(), rabat());
 
     // Ceny w tabeli zależą od taryfy, okresu i kompletów
     for (int wiersz = 0; wiersz < m_tabelaSprzetu->rowCount(); ++wiersz) {
@@ -519,6 +563,15 @@ void EkranWypozyczenie::odswiezWycene()
     const bool sama = m_taryfa->currentData().toString().isEmpty() && !m_uidy.isEmpty();
     m_cena->setText("Cena: " + zl(wycena.cena)
                     + (sama ? " (" + m_wypozyczalnia.strategia(klucz).nazwa().toLower() + ")" : QString()));
+    const Cennik::Rabat obecny = rabat();
+    m_rabat->setText(obecny.procent > 0 ? QString("Rabat %1%: %2…").arg(obecny.procent).arg(obecny.powod) : QString("Rabat…"));
+    const Wypozyczalnia::Podpowiedz podpowiedz = m_rezerwacja ? Wypozyczalnia::Podpowiedz()
+                                                              : m_wypozyczalnia.podpowiedzKompletu(m_uidy, okres, klucz);
+    m_podpowiedz->setText(QString("Z dodatkiem „%1” klient dostanie rabat %2, dopłaci tylko %3.")
+                              .arg(podpowiedz.typ, zl(podpowiedz.rabat), zl(podpowiedz.doplata)));
+    m_podpowiedz->setVisible(!podpowiedz.typ.isEmpty());
+    m_platnosc->ustawKwote(wycena.razem);
+    m_odloz->setEnabled(!pusty());
     m_kaucja->setText("Kaucja: " + zl(wycena.kaucja));
     m_razem->setText("<b style='font-size:16px'>Do zapłaty: " + zl(wycena.razem) + "</b>");
     m_wypozycz->setEnabled(!m_idKlienta.isEmpty() && !m_uidy.isEmpty());
@@ -533,16 +586,21 @@ void EkranWypozyczenie::zatwierdz()
     const int okres = m_okres->value();
     const Rezerwacja* rezerwacja = m_rezerwacja ? &*m_rezerwacja : nullptr;
     const QString klucz = taryfa();
-    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, klucz, rezerwacja, sprowadzone());
+    const Wypozyczalnia::Wycena wycena = m_wypozyczalnia.wycen(m_uidy, okres, klucz, rezerwacja, sprowadzone(), rabat());
 
     QString idNowego;
     QString blad;
-    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, klucz, rezerwacja, sprowadzone())) {
+    const Wypozyczalnia::Operacja operacja(m_wypozyczalnia, "wypożyczenie dla: " + klient->pelneNazwisko());
+    if (!m_wypozyczalnia.wypozycz(m_idKlienta, m_uidy, okres, &idNowego, &blad, klucz, rezerwacja, sprowadzone(), rabat())) {
         QMessageBox::warning(this, "Wypożyczenie", "Nie udało się wypożyczyć:\n" + blad);
         emit komunikat(blad, true);
         return;
     }
 
+    if (!m_wypozyczalnia.dodajPlatnosc(idNowego, wycena.razem, m_platnosc->forma(), "wypożyczenie i kaucja", &blad)) {
+        QMessageBox::warning(this, "Wypożyczenie", "Wypożyczenie jest zapisane, ale płatność nie:\n" + blad);
+    }
+    const Zaczete zapisane = teraz();
     const Wypozyczenie* nowe = m_wypozyczalnia.znajdzWypozyczenie(idNowego);
     const QString potwierdzenie =
         QString("Zapisano <b>%1</b>: %2, %3 szt., zwrot do %4 &nbsp;·&nbsp; cena %5 + kaucja %6 = <b style='font-size:16px'>%7</b>")
@@ -552,6 +610,8 @@ void EkranWypozyczenie::zatwierdz()
     emit komunikat("Zapisano wypożyczenie " + idNowego, false);
     wyczysc();
     m_idOstatniego = idNowego;
+    m_poprzednie = zapisane;
+    m_cofnij->show();
     m_opisOstatniego->setText(potwierdzenie);
     m_ostatnie->show();
 }
@@ -561,6 +621,8 @@ void EkranWypozyczenie::wyczysc()
     m_uidy.clear();
     m_idKlienta.clear();
     m_rezerwacja.reset();
+    m_rabatReczny.reset();
+    m_platnosc->wyczysc();
     m_sprowadzone->setChecked(false);
     m_ostatnie->hide();
     m_taryfa->setCurrentIndex(0);
@@ -569,6 +631,112 @@ void EkranWypozyczenie::wyczysc()
     szukajKlientow();
     wybierzKlienta();
     odswiezSprzet();
+}
+
+// ------------------------------------------------------------------ rabat, dobór, cofanie, odkładanie
+
+Cennik::Rabat EkranWypozyczenie::rabat() const
+{
+    return m_rabatReczny ? *m_rabatReczny : m_wypozyczalnia.rabatStalegoKlienta(m_idKlienta);
+}
+
+void EkranWypozyczenie::zmienRabat()
+{
+    const Cennik::Rabat obecny = rabat();
+    QDialog okno(this);
+    okno.setWindowTitle("Rabat");
+    auto* procent = new QDoubleSpinBox;
+    procent->setRange(0.0, 99.0);
+    procent->setDecimals(0);
+    procent->setSuffix(" %");
+    procent->setValue(obecny.procent);
+    auto* powod = new QLineEdit(obecny.powod);
+    powod->setPlaceholderText("np. znajomy, reklamacja");
+    auto* przyciski = new QDialogButtonBox(QDialogButtonBox::Ok | QDialogButtonBox::Cancel);
+    auto* uklad = new QFormLayout(&okno);
+    uklad->addRow("Rabat od ceny (nie od kaucji):", procent);
+    uklad->addRow("Powód:", powod);
+    uklad->addRow(przyciski);
+    const auto sprawdz = [=] {
+        przyciski->button(QDialogButtonBox::Ok)->setEnabled(procent->value() <= 0 || !powod->text().trimmed().isEmpty());
+    };
+    connect(procent, &QDoubleSpinBox::valueChanged, &okno, sprawdz);
+    connect(powod, &QLineEdit::textChanged, &okno, sprawdz);
+    connect(przyciski, &QDialogButtonBox::accepted, &okno, &QDialog::accept);
+    connect(przyciski, &QDialogButtonBox::rejected, &okno, &QDialog::reject);
+    sprawdz();
+    if (okno.exec() != QDialog::Accepted) return;
+    m_rabatReczny = Cennik::Rabat{procent->value(), powod->text().simplified()};
+    odswiezWycene();
+}
+
+void EkranWypozyczenie::dobierz()
+{
+    OknoDoboru(m_wypozyczalnia, m_idKlienta, this).exec();
+    wybierzKlienta();   // mogły dojść miary
+}
+
+EkranWypozyczenie::Zaczete EkranWypozyczenie::teraz() const
+{
+    return {m_idKlienta, m_uidy, m_rezerwacja, m_taryfa->currentData().toString(), m_okres->value(), m_rabatReczny};
+}
+
+QString EkranWypozyczenie::opisZaczetego(const Zaczete& zaczete) const
+{
+    const Klient* klient = m_wypozyczalnia.znajdzKlienta(zaczete.idKlienta);
+    return QString("%1, %2 szt.").arg(klient ? klient->pelneNazwisko() : QString("bez klienta")).arg(zaczete.uidy.size());
+}
+
+void EkranWypozyczenie::odlozNaChwile()
+{
+    if (pusty()) return;
+    m_zaczete.push_back(teraz());
+    emit komunikat("Odłożono na chwilę: " + opisZaczetego(m_zaczete.back()), false);
+    wyczysc();
+    pokazOdlozone();
+}
+
+void EkranWypozyczenie::pokazOdlozone()
+{
+    QMenu* menu = m_odlozoneNaChwile->menu();
+    menu->clear();
+    for (std::size_t i = 0; i < m_zaczete.size(); ++i) {
+        connect(menu->addAction(opisZaczetego(m_zaczete[i])), &QAction::triggered, this, [this, i] {
+            const Zaczete wybrane = m_zaczete[i];
+            m_zaczete.erase(m_zaczete.begin() + std::ptrdiff_t(i));
+            if (!pusty()) m_zaczete.push_back(teraz());   // zamiana, nic nie ginie
+            wroc(wybrane);
+            QMetaObject::invokeMethod(this, &EkranWypozyczenie::pokazOdlozone, Qt::QueuedConnection);   // menu jeszcze się zamyka
+        });
+    }
+    m_odlozoneNaChwile->setText(QString("Odłożone (%1)").arg(m_zaczete.size()));
+    m_odlozoneNaChwile->setVisible(!m_zaczete.empty());
+}
+
+void EkranWypozyczenie::wroc(const Zaczete& zaczete)
+{
+    wyczysc();
+    m_rezerwacja = zaczete.rezerwacja;
+    m_rabatReczny = zaczete.rabat;
+    m_uidy = zaczete.uidy;
+    m_taryfa->setCurrentIndex(std::max(0, m_taryfa->findData(zaczete.taryfa)));
+    m_okres->setValue(zaczete.okres);
+    if (m_wypozyczalnia.znajdzKlienta(zaczete.idKlienta)) pokazKlienta(zaczete.idKlienta);
+    odswiezSprzet();
+}
+
+void EkranWypozyczenie::cofnijOstatnie()
+{
+    if (!cofnijZPytaniem(this, m_wypozyczalnia)) return;
+    // Na ekranie Zwrot mogła być późniejsza operacja – wtedy cofnęła się ona, a nie to wypożyczenie
+    const Wypozyczenie* w = m_wypozyczalnia.znajdzWypozyczenie(m_idOstatniego);
+    if (w && w->cofniete()) {
+        wroc(m_poprzednie);
+        emit komunikat("Cofnięto wypożyczenie " + m_idOstatniego, false);
+    } else {
+        m_cofnij->hide();
+        emit komunikat("Cofnięto ostatnią operację", false);
+    }
 }
 
 void EkranWypozyczenie::showEvent(QShowEvent* zdarzenie)

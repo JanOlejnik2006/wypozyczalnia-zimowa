@@ -138,7 +138,7 @@ function teraz() {
 const minuty = godzina => { const [h, m] = godzina.split(':'); return h * 60 + Number(m); };
 const dzienTygodnia = dzien => (data(dzien).getDay() + 6) % 7;   // 0 = poniedziałek
 const swieto = (o, dzien) => [dzien, dzien.slice(5)].find(klucz => klucz in o.swieta);
-const godziny = (o, dzien) => swieto(o, dzien) ? o.swieta[swieto(o, dzien)] : o.godziny[dzienTygodnia(dzien)];   // null = zamknięte
+export const godziny = (o, dzien) => swieto(o, dzien) ? o.swieta[swieto(o, dzien)] : o.godziny[dzienTygodnia(dzien)];   // null = zamknięte
 
 // „otwarte do 18:00” albo „zamknięte, otwieramy jutro o 8:00”
 function czyOtwarte(o) {

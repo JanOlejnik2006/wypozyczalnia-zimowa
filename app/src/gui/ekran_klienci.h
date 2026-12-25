@@ -36,6 +36,7 @@ private:
     void dodajKlienta();
     void poprawKlienta();
     void usunKlienta();
+    void polacz();   // dwa wpisy tej samej osoby w jeden
 
     static constexpr int MAKS_WIERSZY = 200;
 
@@ -48,6 +49,8 @@ private:
     QPushButton* m_wypozycz = nullptr;
     QPushButton* m_popraw = nullptr;
     QPushButton* m_usun = nullptr;
+    QPushButton* m_wplaty = nullptr;
+    QPushButton* m_polacz = nullptr;
     QLabel* m_ostrzezenie = nullptr;
     QTableWidget* m_wypozyczenia = nullptr;
 };

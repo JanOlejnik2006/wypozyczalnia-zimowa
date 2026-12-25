@@ -21,7 +21,7 @@ OknoKartySprzetu::OknoKartySprzetu(const Wypozyczalnia& wypozyczalnia, const Spr
     const std::vector<Wypozyczenie>& wszystkie = wypozyczalnia.wypozyczenia();
     for (auto w = wszystkie.rbegin(); w != wszystkie.rend(); ++w) {
         const Wypozyczenie::Pozycja* p = w->pozycja(sztuka.uid());
-        if (!p) continue;
+        if (!p || w->cofniete()) continue;
         ++razy;
         przychod += p->cena() + p->kara();
         const Klient* klient = wypozyczalnia.znajdzKlienta(w->idKlienta());

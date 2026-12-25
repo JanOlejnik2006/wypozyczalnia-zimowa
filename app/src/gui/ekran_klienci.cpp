@@ -3,6 +3,7 @@
 #include <QGroupBox>
 #include <QHash>
 #include <QHBoxLayout>
+#include <QInputDialog>
 #include <QLabel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -11,6 +12,7 @@
 
 #include "gui/kwota.h"
 #include "gui/okno_klienta.h"
+#include "gui/okno_wplat.h"
 #include "gui/tabela.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -21,6 +23,15 @@ const char* KOLOR_UWAGA = "#bc4c00";
 
 enum KolumnaKlienta { KolId, KolImie, KolNazwisko, KolTelefon, KolOtwarte, KolUwagi, LiczbaKolumnKlienta };
 enum KolumnaWypozyczenia { KolWId, KolWOd, KolWDo, KolWSprzet, KolWStatus, KolWKwota, LiczbaKolumnWypozyczenia };
+
+QString uwagiKlienta(const Klient& klient)
+{
+    QStringList uwagi;
+    if (klient.grupa()) uwagi << "grupa, opiekun: " + klient.dodatki().opiekun;
+    if (!klient.opisMiar().isEmpty()) uwagi << klient.opisMiar();
+    if (!klient.konto().isEmpty()) uwagi << "konto na stronie";
+    return uwagi.join(", ");
+}
 
 }  // namespace
 
@@ -50,11 +61,16 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     m_wypozyczenia->setToolTip("Dwuklik otwiera wypożyczenie na ekranie Zwrot");
     m_wypozycz = new QPushButton("Wypożycz temu klientowi");
     m_popraw = new QPushButton("Popraw dane…");
+    m_wplaty = new QPushButton("Wpłaty i kary…");
+    m_polacz = new QPushButton("Połącz z innym…");
+    m_polacz->setToolTip("Gdy ta sama osoba jest na liście dwa razy");
     m_usun = new QPushButton("Usuń…");
     auto* wybrany = new QHBoxLayout;
     wybrany->addWidget(m_wybrany, 1);
     wybrany->addWidget(m_wypozycz);
+    wybrany->addWidget(m_wplaty);
     wybrany->addWidget(m_popraw);
+    wybrany->addWidget(m_polacz);
     wybrany->addWidget(m_usun);
     ukladGrupy->addLayout(wybrany);
     ukladGrupy->addWidget(m_ostrzezenie);
@@ -74,6 +90,8 @@ EkranKlienci::EkranKlienci(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
         emit otworz(m_wypozyczenia->item(wiersz, KolWId)->text());
     });
     connect(m_popraw, &QPushButton::clicked, this, &EkranKlienci::poprawKlienta);
+    connect(m_polacz, &QPushButton::clicked, this, &EkranKlienci::polacz);
+    connect(m_wplaty, &QPushButton::clicked, this, [this] { OknoWplat(m_wypozyczalnia, zaznaczonyId(), this).exec(); });
     connect(m_usun, &QPushButton::clicked, this, &EkranKlienci::usunKlienta);
     connect(m_klienci, &QTableWidget::itemSelectionChanged, this, &EkranKlienci::pokazWypozyczenia);
     // Zmiana daty (symulacja czasu) zmienia, kto ma przeterminowane wypożyczenia
@@ -105,7 +123,7 @@ void EkranKlienci::odswiez()
         m_klienci->setItem(wiersz, KolTelefon, new QTableWidgetItem(klient->telefon()));
         const int ile = otwarte.value(klient->id());
         m_klienci->setItem(wiersz, KolOtwarte, new QTableWidgetItem(ile ? QString::number(ile) : QString()));
-        auto* uwagi = new QTableWidgetItem(klient->konto().isEmpty() ? QString() : "konto na stronie");
+        auto* uwagi = new QTableWidgetItem(uwagiKlienta(*klient));
         if (spoznieni.contains(klient->id())) {
             uwagi->setText("⚠ przeterminowane wypożyczenie" + (uwagi->text().isEmpty() ? QString() : ", " + uwagi->text()));
             uwagi->setForeground(QColor(KOLOR_UWAGA));
@@ -136,6 +154,8 @@ void EkranKlienci::pokazWypozyczenia()
     m_wypozycz->setEnabled(klient);
     m_popraw->setEnabled(klient);
     m_usun->setEnabled(klient);
+    m_wplaty->setEnabled(klient);
+    m_polacz->setEnabled(klient);
     if (!klient) {
         m_wybrany->setText("Wybierz klienta z listy.");
         m_ostrzezenie->clear();
@@ -162,7 +182,7 @@ void EkranKlienci::pokazWypozyczenia()
             sprzet.append(sztuka ? sztuka->nazwa() : p.uid());
         }
 
-        QString status = w.otwarte() ? "otwarte" : "zamknięte";
+        QString status = w.otwarte() ? "otwarte" : w.cofniete() ? "cofnięte" : "zamknięte";
         if (w.przeterminowane(teraz)) {
             status = "spóźnienie " + w.opisSpoznienia(teraz);
         }
@@ -211,6 +231,39 @@ void EkranKlienci::poprawKlienta()
     }
     odswiez();
     emit komunikat("Zapisano dane klienta " + okno.idKlienta(), false);
+}
+
+void EkranKlienci::polacz()
+{
+    const QString tytul = "Połączenie wpisów";
+    const Klient* zostaje = m_wypozyczalnia.znajdzKlienta(zaznaczonyId());
+    if (!zostaje) return;
+    const QString id = zostaje->id();
+    QStringList opisy;
+    QStringList numery;
+    for (const Klient* k : m_wypozyczalnia.szukajKlientow(QString())) {
+        const bool podobny = k->nazwisko().compare(zostaje->nazwisko(), Qt::CaseInsensitive) == 0
+                             || (!k->telefon().isEmpty() && k->telefon() == zostaje->telefon());
+        if (k == zostaje || !podobny) continue;
+        opisy << QString("%1, tel. %2 (%3)").arg(k->pelneNazwisko(), k->telefon().isEmpty() ? "–" : k->telefon(), k->id());
+        numery << k->id();
+    }
+    if (opisy.isEmpty()) {
+        QMessageBox::information(this, tytul, "Nie ma drugiego wpisu z tym samym nazwiskiem albo telefonem.");
+        return;
+    }
+    bool ok = false;
+    const QString wybrany = QInputDialog::getItem(
+        this, tytul, QString("Zostanie: %1 (%2).\nWypożyczenia z wybranego wpisu przejdą na niego, a wybrany wpis zniknie.\n"
+                             "Tego nie da się cofnąć.").arg(zostaje->pelneNazwisko(), id), opisy, 0, false, &ok);
+    if (!ok) return;
+    QString blad;
+    if (!m_wypozyczalnia.polaczKlientow(id, numery[opisy.indexOf(wybrany)], &blad)) {
+        QMessageBox::warning(this, tytul, "Nie połączono: " + blad);
+        return;
+    }
+    odswiez();
+    emit komunikat("Połączono wpisy klienta " + id, false);
 }
 
 void EkranKlienci::usunKlienta()
