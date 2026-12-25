@@ -52,6 +52,11 @@ Zanim strona trafi do klientów:
 
 ## Historia wersji
 
+### 1.9.0 (2026-12-25)
+- symulacja ruchu z zegarem 20 razy szybszym: tłok rano i po południu, noc i święta pomijane; z menu trybu debugowania albo `--symulacja 20`
+- pasek stanu pokazuje symulowaną datę i godzinę, pauza zatrzymuje też zegar
+- towar w trzech oddziałach: 522 sztuki w pełnych rozmiarówkach (`db/towar.sql`)
+
 ### 1.8.2 (2026-12-25) – hotfix
 - podgląd wpisywanego PIN-u przy jego ustawianiu i zmianie
 - kierownik nadaje role pracownikom i kierownikom; konta administratorów zmienia tylko administrator
