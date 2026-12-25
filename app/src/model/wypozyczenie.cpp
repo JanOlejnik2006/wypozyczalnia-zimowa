@@ -251,6 +251,18 @@ bool Wypozyczenie::przeterminowane(const QDate& dzis) const
     return otwarte() && dzis > m_dataDo && liczbaNiezwroconych() > 0;
 }
 
+bool Wypozyczenie::przeterminowane(const QDateTime& teraz) const
+{
+    return przeterminowane(teraz.date()) || (otwarte() && liczbaNiezwroconych() > 0 && godzinySpoznienia(teraz) > 0);
+}
+
+QString Wypozyczenie::opisSpoznienia(const QDateTime& teraz) const
+{
+    const int dni = dniSpoznienia(teraz.date());
+    if (dni == 0) return QString("%1 godz.").arg(godzinySpoznienia(teraz));
+    return dni == 1 ? QString("1 dzień") : QString("%1 dni").arg(dni);
+}
+
 int Wypozyczenie::dniSpoznienia(const QDate& dzis) const
 {
     return std::max<int>(0, static_cast<int>(m_dataDo.daysTo(dzis)));

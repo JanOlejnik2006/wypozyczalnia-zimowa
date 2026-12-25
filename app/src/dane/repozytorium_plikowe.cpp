@@ -98,6 +98,28 @@ bool RepozytoriumPlikowe::kopiujPrzyklad(const QString& plik, QString* blad) con
     return true;
 }
 
+bool RepozytoriumPlikowe::zrobKopie(const QDate& dzis, QString* blad) const
+{
+    const QDir kopie(QDir(m_folderDanych).filePath("kopie"));
+    for (const QString& nazwa : kopie.entryList(QDir::Dirs | QDir::NoDotAndDotDot)) {
+        const QDate dzien = QDate::fromString(nazwa, Qt::ISODate);
+        if (dzien.isValid() && dzien.daysTo(dzis) > DNI_KOPII) QDir(kopie.filePath(nazwa)).removeRecursively();
+    }
+    const QString gotowa = kopie.filePath(dzis.toString(Qt::ISODate));
+    if (QDir(gotowa).exists()) return true;
+
+    // Najpierw pod inną nazwą: przerwane kopiowanie nie może udawać całej kopii
+    QDir robocza(gotowa + ".w-trakcie");
+    robocza.removeRecursively();
+    bool ok = QDir().mkpath(robocza.path());
+    for (const QString& plik : QDir(m_folderDanych).entryList({"*.txt"}, QDir::Files)) {
+        ok = ok && QFile::copy(sciezka(plik), robocza.filePath(plik));
+    }
+    ok = ok && QDir().rename(robocza.path(), gotowa);
+    if (!ok && blad) *blad = "nie zrobiono kopii danych w " + QDir::toNativeSeparators(kopie.absolutePath());
+    return ok;
+}
+
 QString RepozytoriumPlikowe::opis() const
 {
     return "pliki: " + QDir(m_folderDanych).path() + "/";

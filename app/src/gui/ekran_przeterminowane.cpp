@@ -5,7 +5,7 @@
 #include <QTableWidget>
 #include <QVBoxLayout>
 
-#include "logika/strategia_ceny.h"
+#include "gui/kwota.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -14,11 +14,6 @@ namespace {
 const char* KOLOR_BLAD = "#cf222e";
 
 enum Kolumna { KolId, KolKlient, KolTelefon, KolTermin, KolDni, KolSprzet, KolKara, LiczbaKolumn };
-
-QString zl(double kwota)
-{
-    return QString::number(kwota, 'f', 2) + " zł";
-}
 
 }  // namespace
 
@@ -29,7 +24,7 @@ EkranPrzeterminowane::EkranPrzeterminowane(Wypozyczalnia& wypozyczalnia, QWidget
 
     m_tabela = new QTableWidget(0, LiczbaKolumn);
     m_tabela->setHorizontalHeaderLabels(
-        {"Wypożyczenie", "Klient", "Telefon", "Termin", "Dni spóźnienia", "Sprzęt", "Kara do dziś"});
+        {"Wypożyczenie", "Klient", "Telefon", "Termin", "Spóźnienie", "Sprzęt", "Kara do dziś"});
     m_tabela->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_tabela->horizontalHeader()->setSectionResizeMode(KolSprzet, QHeaderView::Stretch);
     m_tabela->verticalHeader()->hide();
@@ -45,36 +40,33 @@ EkranPrzeterminowane::EkranPrzeterminowane(Wypozyczalnia& wypozyczalnia, QWidget
     uklad->addWidget(m_tabela, 1);
     uklad->addWidget(m_podsumowanie);
 
+    connect(m_tabela, &QTableWidget::cellDoubleClicked, this, [this](int wiersz) {
+        emit otworz(m_tabela->item(wiersz, KolId)->text());
+    });
     connect(&m_wypozyczalnia.zegar(), &Zegar::zmieniono, this, &EkranPrzeterminowane::odswiez);
     odswiez();
 }
 
 void EkranPrzeterminowane::odswiez()
 {
-    const QDate dzis = m_wypozyczalnia.zegar().dzis();
-    m_naglowek->setText("Wypożyczenia po terminie na dzień " + dzis.toString("dd.MM.yyyy")
-                        + (m_wypozyczalnia.zegar().symulacja() ? " (symulacja czasu)" : ""));
+    const QDateTime teraz = m_wypozyczalnia.zegar().teraz();
+    m_naglowek->setText("Wypożyczenia po terminie na " + teraz.toString("dd.MM.yyyy HH:mm")
+                        + (m_wypozyczalnia.zegar().symulacja() ? " (symulacja czasu)" : "") + ". Dwuklik otwiera wypożyczenie.");
 
     m_tabela->setRowCount(0);
     double sumaKar = 0.0;
     const std::vector<const Wypozyczenie*> lista = m_wypozyczalnia.przeterminowane();
     for (const Wypozyczenie* w : lista) {
         const Klient* klient = m_wypozyczalnia.znajdzKlienta(w->idKlienta());
-        const int dni = w->dniSpoznienia(dzis);
-        const StrategiaCeny& strategia = m_wypozyczalnia.strategia(w->taryfa());
 
-        // Tylko sztuki jeszcze u klienta; kara – gdyby oddał je dziś
+        // Tylko sztuki jeszcze u klienta; kara – gdyby oddał je teraz
         QStringList sprzet;
         double kara = 0.0;
         for (const Wypozyczenie::Pozycja& p : w->pozycje()) {
             if (p.zwrocona()) continue;
             const Sprzet* sztuka = m_wypozyczalnia.znajdzSprzet(p.uid());
-            if (!sztuka) {
-                sprzet.append(p.uid());
-                continue;
-            }
-            sprzet.append(sztuka->nazwa());
-            kara += strategia.karaZaSpoznienie(*sztuka, dni);
+            sprzet.append(sztuka ? sztuka->nazwa() : p.uid());
+            kara += m_wypozyczalnia.kosztZwrotu(p.uid(), StanSprzetu::Dostepny).karaSpoznienie;
         }
         sumaKar += kara;
 
@@ -84,7 +76,7 @@ void EkranPrzeterminowane::odswiez()
         m_tabela->setItem(wiersz, KolKlient, new QTableWidgetItem(klient ? klient->pelneNazwisko() : w->idKlienta()));
         m_tabela->setItem(wiersz, KolTelefon, new QTableWidgetItem(klient ? klient->telefon() : QString()));
         m_tabela->setItem(wiersz, KolTermin, new QTableWidgetItem(w->opisTerminu()));
-        auto* poleDni = new QTableWidgetItem(QString::number(dni));
+        auto* poleDni = new QTableWidgetItem(w->opisSpoznienia(teraz));
         poleDni->setForeground(QColor(KOLOR_BLAD));
         m_tabela->setItem(wiersz, KolDni, poleDni);
         m_tabela->setItem(wiersz, KolSprzet, new QTableWidgetItem(sprzet.join(", ")));
@@ -98,6 +90,7 @@ void EkranPrzeterminowane::odswiez()
                                     .arg(lista.size())
                                     .arg(zl(sumaKar)));
     }
+    emit ile(static_cast<int>(lista.size()));
 }
 
 void EkranPrzeterminowane::showEvent(QShowEvent* zdarzenie)

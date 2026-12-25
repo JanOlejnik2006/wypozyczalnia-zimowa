@@ -15,6 +15,7 @@
 #include "dane/repozytorium_plikowe.h"
 #include "dane/serwer_supabase.h"
 #include "dane/siec_oddzialow.h"
+#include "gui/ekran_dzis.h"
 #include "gui/ekran_klienci.h"
 #include "gui/ekran_oddzialy.h"
 #include "gui/ekran_przeterminowane.h"
@@ -23,8 +24,10 @@
 #include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
+#include "gui/kierunek_skanu.h"
 #include "gui/okno_glowne.h"
 #include "gui/okno_logowania.h"
+#include "gui/polskie_przyciski.h"
 #include "konfiguracja.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
@@ -35,6 +38,8 @@
 int main(int argc, char* argv[])
 {
     QApplication aplikacja(argc, argv);
+    PolskiePrzyciski przyciski;
+    aplikacja.installTranslator(&przyciski);
 
     Konfiguracja konfiguracja;
     QString bladKonfiguracji;
@@ -76,6 +81,9 @@ int main(int argc, char* argv[])
         }
         return 1;
     }
+    // Kopia z początku dnia, zanim cokolwiek się zmieni
+    QString bladKopii;
+    if (!zrzut) pliki.zrobKopie(QDate::currentDate(), &bladKopii);
     // RODO: dane klientów sprzed ponad 6 lat znikają same
     const int usunietych = zrzut ? 0 : wypozyczalnia.usunStareDane(&bladDanych);
 
@@ -156,38 +164,35 @@ int main(int argc, char* argv[])
     }
     odswiezStanSerwera();
 
-    // Gotowe ekrany zamiast zaślepek; skan trafia do ekranu, który jest widoczny
+    // Gotowe ekrany zamiast zaślepek
+    auto* ekranDzis = new EkranDzis(wypozyczalnia);
+    okno.ustawEkran(OknoGlowne::Ekran::Dzis, ekranDzis);
+
     auto* ekranWypozyczenie = new EkranWypozyczenie(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Wypozyczenie, ekranWypozyczenie);
     QObject::connect(ekranWypozyczenie, &EkranWypozyczenie::komunikat, &okno, &OknoGlowne::pokazKomunikat);
-    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranWypozyczenie, [&okno, ekranWypozyczenie](const QString& uid) {
-        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Wypozyczenie) ekranWypozyczenie->obsluzTag(uid);
-    });
 
     auto* ekranRezerwacje = new EkranRezerwacje(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Rezerwacje, ekranRezerwacje);
     QObject::connect(ekranRezerwacje, &EkranRezerwacje::komunikat, &okno, &OknoGlowne::pokazKomunikat);
-    QObject::connect(ekranRezerwacje, &EkranRezerwacje::naDzis, &okno, [&okno](int ile) {
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::naDzis, &okno, [&okno, ekranDzis](int ile) {
         okno.ustawLicznik(OknoGlowne::Ekran::Rezerwacje, ile);
+        ekranDzis->odswiez();
     });
-    QObject::connect(ekranRezerwacje, &EkranRezerwacje::wydaj, ekranWypozyczenie, [&okno, ekranWypozyczenie](const Rezerwacja& r) {
+    const auto wydajRezerwacje = [&okno, ekranWypozyczenie](const Rezerwacja& r) {
         okno.przejdzDo(OknoGlowne::Ekran::Wypozyczenie);
         ekranWypozyczenie->zacznijRezerwacje(r);
-    });
+    };
+    QObject::connect(ekranRezerwacje, &EkranRezerwacje::wydaj, &okno, wydajRezerwacje);
+    QObject::connect(ekranDzis, &EkranDzis::wydaj, &okno, wydajRezerwacje);
 
     auto* ekranZwrot = new EkranZwrot(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Zwrot, ekranZwrot);
     QObject::connect(ekranZwrot, &EkranZwrot::komunikat, &okno, &OknoGlowne::pokazKomunikat);
-    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranZwrot, [&okno, ekranZwrot](const QString& uid) {
-        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Zwrot) ekranZwrot->obsluzTag(uid);
-    });
 
     auto* ekranSprzet = new EkranSprzet(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Sprzet, ekranSprzet);
     QObject::connect(ekranSprzet, &EkranSprzet::komunikat, &okno, &OknoGlowne::pokazKomunikat);
-    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranSprzet, [&okno, ekranSprzet](const QString& uid) {
-        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Sprzet) ekranSprzet->obsluzTag(uid);
-    });
 
     auto* ekranKlienci = new EkranKlienci(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Klienci, ekranKlienci);
@@ -199,9 +204,47 @@ int main(int argc, char* argv[])
     auto* ekranOddzialy = new EkranOddzialy(wypozyczalnia);
     okno.ustawEkran(OknoGlowne::Ekran::Oddzialy, ekranOddzialy);
     QObject::connect(ekranOddzialy, &EkranOddzialy::komunikat, &okno, &OknoGlowne::pokazKomunikat);
-    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, ekranOddzialy, [&okno, ekranOddzialy](const QString& uid) {
-        if (okno.aktualnyEkran() == OknoGlowne::Ekran::Oddzialy) ekranOddzialy->obsluzTag(uid);
+
+    // Skan: zakładka, która nie obsługuje skanowania, ustępuje tej, na której ze sprzętem coś się da zrobić
+    QObject::connect(&okno, &OknoGlowne::tagZeskanowany, &okno, [=, &okno, &wypozyczalnia](const QString& uid) {
+        const OknoGlowne::Ekran otwarty = okno.aktualnyEkran();
+        const bool pusty = otwarty == OknoGlowne::Ekran::Wypozyczenie ? ekranWypozyczenie->pusty() : ekranZwrot->pusty();
+        const OknoGlowne::Ekran ekran = ekranDlaSkanu(wypozyczalnia, uid, otwarty, pusty);
+        okno.przejdzDo(ekran);
+        switch (ekran) {
+        case OknoGlowne::Ekran::Wypozyczenie: ekranWypozyczenie->obsluzTag(uid); break;
+        case OknoGlowne::Ekran::Zwrot: ekranZwrot->obsluzTag(uid); break;
+        case OknoGlowne::Ekran::Oddzialy: ekranOddzialy->obsluzTag(uid); break;
+        default: ekranSprzet->obsluzTag(uid); break;
+        }
     });
+
+    // Przejścia między ekranami
+    const auto otworzWypozyczenie = [=, &okno](const QString& id) {
+        okno.przejdzDo(OknoGlowne::Ekran::Zwrot);
+        ekranZwrot->otworz(id);
+    };
+    QObject::connect(ekranKlienci, &EkranKlienci::otworz, &okno, otworzWypozyczenie);
+    QObject::connect(ekranDzis, &EkranDzis::otworz, &okno, otworzWypozyczenie);
+    QObject::connect(ekranPrzeterminowane, &EkranPrzeterminowane::otworz, &okno, otworzWypozyczenie);
+    QObject::connect(ekranKlienci, &EkranKlienci::wypozycz, &okno, [=, &okno](const QString& idKlienta) {
+        okno.przejdzDo(OknoGlowne::Ekran::Wypozyczenie);
+        ekranWypozyczenie->pokazKlienta(idKlienta);
+    });
+
+    // Pulpit i liczba spóźnionych na zakładce: po każdej zmianie danych i co minutę (wypożyczenia na godziny)
+    QObject::connect(ekranPrzeterminowane, &EkranPrzeterminowane::ile, &okno, [&okno](int ile) {
+        okno.ustawLicznik(OknoGlowne::Ekran::Przeterminowane, ile);
+    });
+    const auto odswiezDzis = [=] {
+        ekranPrzeterminowane->odswiez();
+        ekranDzis->odswiez();
+    };
+    odswiezDzis();
+    QObject::connect(&kolejka, &KolejkaSync::zmieniono, &okno, odswiezDzis);
+    QTimer coMinute;
+    QObject::connect(&coMinute, &QTimer::timeout, &okno, odswiezDzis);
+    coMinute.start(60 * 1000);
 
     // Raporty przez Raport* – ekran nie wie, który to raport (polimorfizm)
     auto* ekranRaporty = new EkranRaporty(wypozyczalnia);
@@ -221,6 +264,7 @@ int main(int argc, char* argv[])
         ekranOddzialy->ustawSiec(zrodlo);
     };
     pokaz = std::make_unique<Pokaz>(okno, wypozyczalnia, repozytorium, jestKolejka ? &kolejka : nullptr);
+    pokaz->dodajEkran(ekranDzis, [=] { ekranDzis->odswiez(); });
     pokaz->dodajEkran(ekranZwrot, [=] { ekranZwrot->odswiez(); });
     pokaz->dodajEkran(ekranSprzet, [=] { ekranSprzet->odswiez(); });
     pokaz->dodajEkran(ekranKlienci, [=] { ekranKlienci->odswiez(); });
@@ -244,7 +288,7 @@ int main(int argc, char* argv[])
         QObject::connect(siec.get(), &SiecOddzialow::zmieniono, &okno, [=, &okno](const QStringList& opisy) {
             ekranZwrot->odswiez();
             ekranSprzet->odswiez();
-            ekranPrzeterminowane->odswiez();
+            odswiezDzis();
             okno.pokazKomunikat(opisy.size() == 1 ? "Z serwera: " + opisy.first()
                                                   : QString("Z serwera: %1 zmian, m.in. %2").arg(opisy.size()).arg(opisy.first()));
         });
@@ -255,6 +299,8 @@ int main(int argc, char* argv[])
 
     if (!jestKonfiguracja) {
         okno.pokazKomunikat(bladKonfiguracji, true);
+    } else if (!bladKopii.isEmpty()) {
+        okno.pokazKomunikat(bladKopii, true);
     } else {
         okno.pokazKomunikat(QString("Wczytano: %1 szt. sprzętu, %2 klientów, %3 wypożyczeń")
                                 .arg(wypozyczalnia.sprzet().size())

@@ -3,6 +3,8 @@
 
 #include <QtTest>
 
+#include <QCheckBox>
+#include <QComboBox>
 #include <QCompleter>
 #include <QDateEdit>
 #include <QDoubleSpinBox>
@@ -13,6 +15,7 @@
 #include <QLabel>
 #include <QLineEdit>
 #include <QListWidget>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QSpinBox>
 #include <QTableWidget>
@@ -23,15 +26,19 @@
 #include "dane/kolejka_sync.h"
 #include "dane/repozytorium_plikowe.h"
 #include "dokumenty/dokument.h"
+#include "gui/ekran_dzis.h"
 #include "gui/ekran_klienci.h"
 #include "gui/ekran_sprzet.h"
 #include "gui/ekran_wypozyczenie.h"
 #include "gui/ekran_zwrot.h"
+#include "gui/kierunek_skanu.h"
 #include "gui/okno_glowne.h"
+#include "gui/okno_klienta.h"
 #include "gui/kwota.h"
 #include "gui/okno_obnizki.h"
 #include "gui/okno_sprzetu.h"
 #include "gui/okno_wymiany.h"
+#include "gui/polskie_przyciski.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -132,9 +139,10 @@ private slots:
         OknoSprzetu okno(*m_w, NARTY);
         okno.show();
         const QList<QLineEdit*> pola = okno.findChildren<QLineEdit*>();
-        QCOMPARE(pola.size(), 3);   // UID, nazwa, cechy
+        QCOMPARE(pola.size(), 4);   // UID, nazwa, długość, DIN
         QCOMPARE(pola[1]->text(), QString("Narty allmountain 170"));
-        QCOMPARE(pola[2]->text(), QString("dlugosc=170,din=8"));
+        QCOMPARE(pola[2]->text(), QString("170"));
+        QCOMPARE(pola[3]->text(), QString("8"));
         QVERIFY(okno.przyjmijSkan("AABBCCDD"));
         QTest::keyClick(pola[1], Qt::Key_Return);
         QCOMPARE(okno.result(), int(QDialog::Accepted));
@@ -349,6 +357,111 @@ private slots:
         }
         QCOMPARE(wyniki->count(), 1);
         QVERIFY(wyniki->currentItem() && wyniki->currentItem()->text().startsWith("Ewa Nowa"));
+    }
+
+    // Seria takich samych sztuk: po wpisaniu danych wystarcza skanowanie
+    void seriaSprzetu()
+    {
+        const std::size_t przedtem = m_w->sprzet().size();
+        OknoSprzetu okno(*m_w, "AABBCC01");
+        okno.show();
+        const QList<QLineEdit*> pola = okno.findChildren<QLineEdit*>();
+        okno.findChild<QComboBox*>()->setCurrentText("kask");
+        QVERIFY(!pola[3]->isVisible());   // DIN tylko przy nartach
+        pola[1]->setText("Kask Uvex");
+        pola[2]->setText("M");
+        okno.findChild<QCheckBox*>()->setChecked(true);
+        for (const char* uid : {"AABBCC01", "AABBCC02", "AABBCC02", "AABBCC03"}) okno.przyjmijSkan(uid);
+        QVERIFY(!QApplication::activeModalWidget());
+        QCOMPARE(okno.dodane(), (QStringList{"AABBCC01", "AABBCC02", "AABBCC03"}));   // ta sama naklejka dwa razy = raz
+        QCOMPARE(m_w->sprzet().size(), przedtem + 3);
+        QCOMPARE(m_w->znajdzSprzet("AABBCC03")->cechyTekst(), QString("rozmiar=M"));
+    }
+
+    // Skan z dowolnej zakładki trafia tam, gdzie ze sprzętem można coś zrobić
+    void kierunekSkanu()
+    {
+        using Ekran = OknoGlowne::Ekran;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY}, 1));
+        QVERIFY(m_w->zmienStan(KASK, StanSprzetu::WSerwisie));
+        QCOMPARE(ekranDlaSkanu(*m_w, NARTY, Ekran::Dzis, true), Ekran::Zwrot);
+        QCOMPARE(ekranDlaSkanu(*m_w, BUTY, Ekran::Klienci, true), Ekran::Wypozyczenie);
+        QCOMPARE(ekranDlaSkanu(*m_w, KASK, Ekran::Raporty, true), Ekran::Sprzet);
+        QCOMPARE(ekranDlaSkanu(*m_w, "AABBCCDD", Ekran::Dzis, true), Ekran::Zwrot);   // może być z innego oddziału
+        QCOMPARE(ekranDlaSkanu(*m_w, NARTY, Ekran::Sprzet, true), Ekran::Sprzet);
+        QCOMPARE(ekranDlaSkanu(*m_w, NARTY, Ekran::Wypozyczenie, true), Ekran::Zwrot);
+        QCOMPARE(ekranDlaSkanu(*m_w, NARTY, Ekran::Wypozyczenie, false), Ekran::Wypozyczenie);   // zaczęte zostaje
+        QCOMPARE(ekranDlaSkanu(*m_w, BUTY, Ekran::Zwrot, true), Ekran::Wypozyczenie);
+        QCOMPARE(ekranDlaSkanu(*m_w, BUTY, Ekran::Zwrot, false), Ekran::Zwrot);
+    }
+
+    // Odmowa jest widoczna na całej szerokości okna, następny dobry komunikat ją zdejmuje
+    void pasekBledu()
+    {
+        OknoGlowne okno("ZAKOPANE", "brak", *m_zegar);
+        okno.show();
+        okno.pokazKomunikat("Narty są w serwisie", true);
+        int widoczne = 0;
+        for (const QLabel* napis : okno.findChildren<QLabel*>()) widoczne += napis->isVisible() && napis->text() == "Narty są w serwisie";
+        QCOMPARE(widoczne, 1);
+        okno.pokazKomunikat("Zeskanowano");
+        QVERIFY(!widac(okno, "Narty są w serwisie"));
+    }
+
+    void ekranDzis()
+    {
+        QString id;
+        QVERIFY(m_w->wypozycz("K000001", {NARTY}, 1, &id));
+        EkranDzis ekran(*m_w);
+        ekran.show();
+        const QList<QTableWidget*> tabele = ekran.findChildren<QTableWidget*>();   // wydania, zwroty, spóźnione
+        QCOMPARE(tabele[1]->rowCount(), 0);
+        m_zegar->przesun(1);
+        QCOMPARE(tabele[1]->rowCount(), 1);
+        m_zegar->przesun(2);
+        QCOMPARE(tabele[1]->rowCount(), 0);
+        QCOMPARE(tabele[2]->rowCount(), 1);
+        QCOMPARE(tabele[2]->item(0, 2)->text(), QString("2 dni"));
+        QStringList otwarte;
+        connect(&ekran, &EkranDzis::otworz, this, [&otwarte](const QString& w) { otwarte << w; });
+        emit tabele[2]->cellDoubleClicked(0, 0);
+        QCOMPARE(otwarte, QStringList{id});
+
+        EkranZwrot zwrot(*m_w);
+        zwrot.show();
+        QVERIFY(zwrot.pusty());
+        zwrot.otworz(id);
+        QVERIFY(!zwrot.pusty());
+    }
+
+    // Ten sam klient dodawany drugi raz: program proponuje tego z listy
+    void klientJuzJest()
+    {
+        const Klient znany = *m_w->znajdzKlienta("K000001");
+        const std::size_t przedtem = m_w->klienci().size();
+        OknoKlienta okno(*m_w, QString());
+        okno.show();
+        const QList<QLineEdit*> pola = okno.findChildren<QLineEdit*>();
+        pola[0]->setText("Ktoś");
+        pola[1]->setText(znany.nazwisko().toUpper());
+        pola[2]->setText("+48 " + znany.telefon());
+        QTimer::singleShot(200, this, [] {
+            auto* pytanie = qobject_cast<QMessageBox*>(QApplication::activeModalWidget());
+            QVERIFY(pytanie);
+            pytanie->button(QMessageBox::Yes)->click();
+        });
+        QTest::keyClick(pola[2], Qt::Key_Return);
+        QCOMPARE(okno.idKlienta(), QString("K000001"));
+        QVERIFY(okno.istnial());
+        QCOMPARE(m_w->klienci().size(), przedtem);
+    }
+
+    void polskiePrzyciski()
+    {
+        PolskiePrzyciski polski;
+        QCOMPARE(polski.translate("QPlatformTheme", "Cancel"), QString("Anuluj"));
+        QCOMPARE(polski.translate("QPlatformTheme", "&Yes"), QString("Tak"));
+        QVERIFY(polski.translate("QLineEdit", "Cancel").isEmpty());
     }
 
     // Gdy okienko czeka na odpowiedź, serwer może podmienić sprzęt, którego dotyczy

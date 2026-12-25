@@ -5,6 +5,7 @@
 #include <QHBoxLayout>
 #include <QHeaderView>
 #include <QLabel>
+#include <QLineEdit>
 #include <QLocale>
 #include <QMessageBox>
 #include <QPushButton>
@@ -12,6 +13,7 @@
 #include <QVBoxLayout>
 
 #include "dane/siec_oddzialow.h"
+#include "gui/kwota.h"
 #include "logika/wypozyczalnia.h"
 #include "logika/zegar.h"
 
@@ -34,6 +36,9 @@ EkranRezerwacje::EkranRezerwacje(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
     : QWidget(rodzic), m_wypozyczalnia(wypozyczalnia)
 {
     m_stan = new QLabel;
+    m_szukaj = new QLineEdit;
+    m_szukaj->setPlaceholderText("Szukaj: nazwisko, telefon albo numer rezerwacji");
+    m_szukaj->setClearButtonEnabled(true);
     auto* odswiez = new QPushButton("Odśwież");
     auto* gora = new QHBoxLayout;
     gora->addWidget(m_stan, 1);
@@ -58,9 +63,11 @@ EkranRezerwacje::EkranRezerwacje(Wypozyczalnia& wypozyczalnia, QWidget* rodzic)
 
     auto* uklad = new QVBoxLayout(this);
     uklad->addLayout(gora);
+    uklad->addWidget(m_szukaj);
     uklad->addWidget(m_tabela, 1);
     uklad->addLayout(akcje);
 
+    connect(m_szukaj, &QLineEdit::textChanged, this, &EkranRezerwacje::filtruj);
     connect(odswiez, &QPushButton::clicked, this, &EkranRezerwacje::pobierz);
     connect(m_tabela, &QTableWidget::itemSelectionChanged, this, &EkranRezerwacje::odswiezPrzyciski);
     connect(m_tabela, &QTableWidget::cellDoubleClicked, this, &EkranRezerwacje::wydajZaznaczona);
@@ -110,7 +117,7 @@ void EkranRezerwacje::pokaz()
         const bool dzisiaj = r.dataOd() == dzis;
         naDzisiaj += dzisiaj ? 1 : 0;
         const QStringList komorki{r.id(), dzisiaj ? "dziś" : dzien(r.dataOd()), dzien(r.dataDo()), r.klient().pelneNazwisko(),
-                                  r.klient().telefon(), r.opisSprzetu(), QString::number(r.cena(), 'f', 2) + " zł",
+                                  r.klient().telefon(), r.opisSprzetu(), zl(r.cena()),
                                   zagrozone.contains(r.id()) ? "⚠ zabraknie sprzętu" : QString()};
         const int wiersz = m_tabela->rowCount();
         m_tabela->insertRow(wiersz);
@@ -123,7 +130,7 @@ void EkranRezerwacje::pokaz()
         if (r.id() == zaznaczony) m_tabela->selectRow(wiersz);
     }
     m_tabela->blockSignals(false);
-    odswiezPrzyciski();
+    filtruj();
 
     if (m_pobrano.isValid()) {
         const qsizetype ile = m_wypozyczalnia.rezerwacje().size();
@@ -133,6 +140,26 @@ void EkranRezerwacje::pokaz()
                                  m_pobrano.toString("HH:mm:ss")));
     }
     emit naDzis(naDzisiaj);
+}
+
+void EkranRezerwacje::filtruj()
+{
+    const QString fraza = m_szukaj->text().simplified();
+    const QString cyfry = QString(fraza).remove(' ');
+    for (int wiersz = 0; wiersz < m_tabela->rowCount(); ++wiersz) {
+        const QString telefon = m_tabela->item(wiersz, KolTelefon)->text().remove(' ');
+        const bool pasuje = m_tabela->item(wiersz, KolNumer)->text().contains(fraza, Qt::CaseInsensitive)
+                         || m_tabela->item(wiersz, KolKlient)->text().contains(fraza, Qt::CaseInsensitive)
+                         || telefon.contains(cyfry);
+        m_tabela->setRowHidden(wiersz, !pasuje);
+    }
+    // Ukryty wiersz nie może zostać zaznaczony – „Wydaj” dotyczyłoby rezerwacji, której nie widać
+    const int wybrany = m_tabela->currentRow();
+    if (wybrany >= 0 && m_tabela->isRowHidden(wybrany)) {
+        m_tabela->clearSelection();
+        m_tabela->setCurrentCell(-1, -1);
+    }
+    odswiezPrzyciski();
 }
 
 void EkranRezerwacje::odswiezPrzyciski()

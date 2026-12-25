@@ -795,12 +795,21 @@ const Wypozyczenie* Wypozyczalnia::znajdzWypozyczenie(const QString& id) const
     return nullptr;
 }
 
+const Klient* Wypozyczalnia::takiSamKlient(const QString& nazwisko, const QString& telefon) const
+{
+    const Klient szukany({}, {}, nazwisko.simplified(), telefon.simplified());
+    const auto znaleziony = std::find_if(m_klienci.begin(), m_klienci.end(), [&szukany](const Klient& k) {
+        return !k.usuniety() && k.taSamaOsoba(szukany);
+    });
+    return znaleziony == m_klienci.end() ? nullptr : &*znaleziony;
+}
+
 bool Wypozyczalnia::maPrzeterminowane(const QString& idKlienta) const
 {
     const QString szukany = idKlienta.trimmed().toUpper();
-    const QDate dzis = m_zegar.dzis();
+    const QDateTime teraz = m_zegar.teraz();
     for (const Wypozyczenie& w : m_wypozyczenia) {
-        if (w.idKlienta() == szukany && w.przeterminowane(dzis)) {
+        if (w.idKlienta() == szukany && w.przeterminowane(teraz)) {
             return true;
         }
     }
@@ -819,9 +828,9 @@ QSet<QString> Wypozyczalnia::spoznieni() const
 std::vector<const Wypozyczenie*> Wypozyczalnia::przeterminowane() const
 {
     std::vector<const Wypozyczenie*> wynik;
-    const QDate dzis = m_zegar.dzis();
+    const QDateTime teraz = m_zegar.teraz();
     for (const Wypozyczenie& w : m_wypozyczenia) {
-        if (w.przeterminowane(dzis)) {
+        if (w.przeterminowane(teraz)) {
             wynik.push_back(&w);
         }
     }

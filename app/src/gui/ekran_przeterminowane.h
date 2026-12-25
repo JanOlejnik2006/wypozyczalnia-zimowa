@@ -1,9 +1,9 @@
 // Ekran Przeterminowane: wypożyczenia po terminie – klient, telefon, sprzęt, dni spóźnienia,
-// kara naliczona do dziś. Odświeża się po zmianie daty w symulacji czasu.
+// kara naliczona do teraz. Dwuklik otwiera wypożyczenie na ekranie Zwrot. Liczba spóźnionych jest też na zakładce.
 //
 // Wymagania prowadzącego:
 //   - PREZENTACJA DANYCH Z UŻYCIEM BIBLIOTEKI GRAFICZNEJ – Qt Widgets;
-//   - POLIMORFIZM – karę liczy StrategiaCeny& dla każdej sztuki przez Sprzet&.
+//   - POLIMORFIZM – karę liczy Wypozyczalnia przez StrategiaCeny& dla każdej sztuki.
 
 #pragma once
 
@@ -20,6 +20,10 @@ public:
     explicit EkranPrzeterminowane(Wypozyczalnia& wypozyczalnia, QWidget* rodzic = nullptr);
 
     void odswiez();
+
+signals:
+    void otworz(const QString& idWypozyczenia);
+    void ile(int spoznionych);
 
 protected:
     void showEvent(QShowEvent* zdarzenie) override;

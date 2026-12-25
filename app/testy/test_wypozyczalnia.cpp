@@ -9,6 +9,8 @@
 
 #include <QtTest>
 
+#include <QRegularExpression>
+
 #include <QDir>
 #include <QFile>
 #include <QTemporaryDir>
@@ -470,6 +472,37 @@ private slots:
         const QString podsumowanie = raport.podsumowanie(*m_w).join('\n');
         QVERIFY(podsumowanie.contains("do wypożyczenia: 9"));
         QVERIFY(podsumowanie.contains("Narty z daleka 160 (AABBCCDD) – SZCZYRK"));
+    }
+
+    void raportPrzychoduZaOkres()
+    {
+        QVERIFY(m_w->wypozycz("K000001", {"6CB3DC42"}, 1));
+        m_zegar->przesun(10);
+        QVERIFY(m_w->wypozycz("K000002", {"A214986A"}, 1));
+        RaportPrzychodu raport;
+        QCOMPARE(raport.wiersze(*m_w).size(), std::size_t(2));
+        QVERIFY(raport.tekst(*m_w).contains("Okres: cały czas"));
+        raport.ustawOkres(m_zegar->dzis(), m_zegar->dzis());
+        QCOMPARE(raport.wiersze(*m_w).size(), std::size_t(1));
+        QVERIFY(raport.podsumowanie(*m_w).contains("Wypożyczeń: 1"));
+
+        QVERIFY(raport.csv(*m_w).startsWith("\xEF\xBB\xBF"));   // bez tego Excel psuje polskie litery
+        const QString csv = QString::fromUtf8(raport.csv(*m_w));
+        QCOMPARE(csv.count("\r\n"), 2);   // nagłówek i jeden wiersz
+        QVERIFY2(csv.contains(QRegularExpression(";\\d+,\\d\\d;0,00;")), qPrintable(csv));   // kwoty z przecinkiem
+    }
+
+    // Wypożyczenie na godziny jest spóźnione już tego samego dnia
+    void spoznienieWGodzinach()
+    {
+        Wypozyczenie w("Z-1", "K1", "ZAKOPANE", QDate(2026, 1, 10), QDate(2026, 1, 10), 0);
+        w.dodajPozycje(Wypozyczenie::Pozycja("AA", 10));
+        w.ustawGodziny(QTime(10, 0), 2);
+        const auto o = [](int godzina, int minuta) { return QDateTime(QDate(2026, 1, 10), QTime(godzina, minuta)); };
+        QVERIFY(!w.przeterminowane(o(12, 10)));   // kwadrans tolerancji
+        QVERIFY(w.przeterminowane(o(12, 30)));
+        QCOMPARE(w.opisSpoznienia(o(13, 30)), QString("2 godz."));
+        QCOMPARE(w.opisSpoznienia(o(9, 0).addDays(1)), QString("1 dzień"));
     }
 
     void raportPopularnosci()

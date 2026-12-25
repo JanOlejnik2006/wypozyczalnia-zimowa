@@ -29,6 +29,7 @@ class QLineEdit;
 class QMenu;
 class QPushButton;
 class QTabWidget;
+class QTimer;
 class CzytnikKlawiatura;
 class CzytnikSerial;
 class Zegar;
@@ -38,6 +39,7 @@ class OknoGlowne : public QMainWindow {
 
 public:
     enum class Ekran {
+        Dzis,
         Wypozyczenie,
         Rezerwacje,
         Zwrot,
@@ -58,7 +60,7 @@ public:
     void przejdzDo(Ekran ekran);
     void ustawLicznik(Ekran ekran, int ile);   // liczba na zakładce, np. „Rezerwacje (2)”; 0 = bez liczby
 
-    // Komunikat w pasku stanu (na dole po lewej); blad = na czerwono
+    // Komunikat w pasku stanu (na dole po lewej); blad = także duży czerwony pasek pod zakładkami i dźwięk
     void pokazKomunikat(const QString& tekst, bool blad = false);
 
     // Pasek stanu: serwer i kolejka synchronizacji, np. "Serwer: offline · w kolejce: 3";
@@ -111,6 +113,9 @@ private:
     QLineEdit* m_poleUid = nullptr;
     QLabel* m_ostatniTag = nullptr;
 
+    static constexpr int CZAS_BLEDU_MS = 8000;
+    QLabel* m_blad = nullptr;                  // duży komunikat o odmowie; znika po czasie albo po kolejnym skanie
+    QTimer* m_koniecBledu = nullptr;
     QLabel* m_komunikat = nullptr;
     QLabel* m_znacznikDebug = nullptr;
     QLabel* m_stanPracownika = nullptr;

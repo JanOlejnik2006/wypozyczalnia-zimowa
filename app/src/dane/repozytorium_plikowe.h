@@ -27,6 +27,7 @@
 
 #pragma once
 
+#include <QDate>
 #include <QStringList>
 
 #include "dane/repozytorium.h"
@@ -42,6 +43,11 @@ public:
     // oddzial – gdy przykładowy sprzęt należy do innego oddziału, nie jest kopiowany
     // (sprzęt tego oddziału przyjdzie z serwera); pusty = kopiowany zawsze.
     bool przygotuj(QString* blad = nullptr, const QString& oddzial = {});
+
+    // Codzienna kopia plików do <folder danych>/kopie/RRRR-MM-DD, raz na dzień; starsze niż DNI_KOPII znikają,
+    // żeby dane usuniętego klienta nie zostawały w nich na zawsze. Wołać po udanym wczytaniu.
+    bool zrobKopie(const QDate& dzis, QString* blad = nullptr) const;
+    static constexpr int DNI_KOPII = 14;
 
     QString opis() const override;
 

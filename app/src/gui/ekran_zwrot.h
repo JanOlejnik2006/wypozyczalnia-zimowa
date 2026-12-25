@@ -41,6 +41,9 @@ public:
     // Dane innych oddziałów; bez tego (nullptr) przyjmuje tylko własne wypożyczenia
     void ustawSiec(SiecOddzialow* siec);
 
+    void otworz(const QString& id);   // wypożyczenie bez skanowania: z pola na górze albo z innego ekranu
+    bool pusty() const;               // żadne wypożyczenie nie jest otwarte
+
     void odswiez();
     void wyczysc();
 
@@ -55,7 +58,6 @@ private:
     void zwrocObce(ObceWypozyczenie& obce, const QString& uid);
     void ustawWypozyczenie(const QString& id);   // nowe wypożyczenie – czyści zaznaczenia
     void szukajBezSkanu(const QString& fraza);   // podpowiedzi pod polem
-    void wybierzBezSkanu(const QString& id);
     QStringList zaznaczone() const;              // zaznaczone i jeszcze niezwrócone, w kolejności tabeli
     void zaznaczWszystkie();
     void oznaczUszkodzony(const QString& uid);   // pyta o opłatę

@@ -37,6 +37,26 @@ private slots:
         QVERIFY(m_folder->isValid());
     }
 
+    // Kopia raz na dzień, starsze niż dwa tygodnie znikają, obce foldery zostają
+    void codziennaKopia()
+    {
+        const QDate dzis(2026, 1, 20);
+        const RepozytoriumPlikowe repozytorium = puste();
+        zapisz("klienci.txt", "rano");
+        QVERIFY(repozytorium.zrobKopie(dzis.addDays(-15)));
+        QVERIFY(repozytorium.zrobKopie(dzis.addDays(-14)));
+        QVERIFY(QDir().mkpath(sciezka("kopie/moje")));
+        QVERIFY(repozytorium.zrobKopie(dzis));
+        zapisz("klienci.txt", "wieczorem");
+        QVERIFY(repozytorium.zrobKopie(dzis));
+
+        QFile kopia(sciezka("kopie/2026-01-20/klienci.txt"));
+        QVERIFY(kopia.open(QIODevice::ReadOnly));
+        QCOMPARE(kopia.readAll(), QByteArray("rano"));
+        QCOMPARE(QDir(sciezka("kopie")).entryList(QDir::Dirs | QDir::NoDotAndDotDot),
+                 (QStringList{"2026-01-06", "2026-01-20", "moje"}));
+    }
+
     void danePrzykladowe()
     {
         RepozytoriumPlikowe repozytorium(m_folder->path(), DANE_PRZYKLADOWE);

@@ -41,6 +41,9 @@ public:
     // Wydanie rezerwacji: klient, taryfa i liczba dni z rezerwacji, sprzęt dochodzi ze skanów
     void zacznijRezerwacje(const Rezerwacja& rezerwacja);
 
+    void pokazKlienta(const QString& id);   // wybiera klienta, np. z ekranu Klienci
+    bool pusty() const;                     // nie wybrano klienta ani sprzętu
+
     void wyczysc();
 
 signals:
@@ -59,7 +62,6 @@ private:
     void wybierzEnterem();       // jedyny wynik od razu, przy kilku przejście na listę
     void dodajKlienta();
     void znajdzKonto();          // klient, który założył konto na stronie
-    void pokazKlienta(const QString& id);
     void usunZaznaczone();
     void odswiezSprzet();
     void odswiezWycene();
